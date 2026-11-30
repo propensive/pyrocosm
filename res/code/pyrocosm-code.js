@@ -530,58 +530,41 @@
       return out;
     }
 
-    function linesIn(chars) {
-      var lines = [[]];
-      chars.forEach(function (item) { if (item.ch === "\n") lines.push([]); else lines[lines.length - 1].push(item); });
-      return lines;
-    }
-
-    function textIn(items) { return items.map(function (item) { return item.ch; }).join(""); }
-
     // The edits which turn the characters `a` into `b`, as an editor's user would make them,
     // in order: each a place in `a`, a number of characters to erase there, and the
-    // characters to type. Lines which are in both stay; a line which changes keeps what it
-    // begins and ends with, and has what is between replaced; a line which goes is erased
-    // with its end, and one which comes is typed with its own.
+    // characters to type. The difference is found character by character, across lines: what
+    // the two begin and end with stays; of what is between, the longest run they share stays
+    // (counted by its characters which are not spaces, of which it must have KEEP, so that
+    // nothing is kept for a stray letter or an indent), and what is to either side of it is
+    // treated likewise. So a line which gains a word has the word typed into it, and one
+    // which is indented, or has a line put before it, is not typed again.
+    var KEEP = 3;
     function hunks(a, b) {
-      var la = linesIn(a), lb = linesIn(b);
-      var ta = la.map(textIn), tb = lb.map(textIn);
-      var starts = [], offset = 0;
-      la.forEach(function (line) { starts.push(offset); offset += line.length + 1; });
-      var n = la.length, m = lb.length, i, j;
-      var table = [];
-      for (i = 0; i <= n; i++) { table.push(new Array(m + 1).fill(0)); }
-      for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--)
-        table[i][j] = ta[i] === tb[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
       var result = [];
-      var newline = { ch: "\n", cls: "", atom: null };
-      function change(ai, bj) {
-        var x = la[ai], y = lb[bj], head = 0, tail = 0;
-        while (head < x.length && head < y.length && x[head].ch === y[head].ch) head++;
-        while (tail < x.length - head && tail < y.length - head && x[x.length - 1 - tail].ch === y[y.length - 1 - tail].ch) tail++;
-        result.push({ at: starts[ai] + head, remove: x.length - head - tail, insert: y.slice(head, y.length - tail) });
-      }
-      function between(a0, a1, b0, b1) {
-        var paired = Math.min(a1 - a0, b1 - b0), k;
-        for (k = 0; k < paired; k++) change(a0 + k, b0 + k);
-        for (k = a0 + paired; k < a1; k++) {
-          if (k + 1 < n) result.push({ at: starts[k], remove: la[k].length + 1, insert: [] });
-          else result.push({ at: Math.max(starts[k] - 1, 0), remove: la[k].length + (k > 0 ? 1 : 0), insert: [] });
+      function blank(ch) { return ch === " " || ch === "\n"; }
+      function differ(a0, a1, b0, b1) {
+        while (a0 < a1 && b0 < b1 && a[a0].ch === b[b0].ch) { a0++; b0++; }
+        while (a1 > a0 && b1 > b0 && a[a1 - 1].ch === b[b1 - 1].ch) { a1--; b1--; }
+        if (a0 === a1 && b0 === b1) return;
+        var best = 0, length = 0, ai = 0, bi = 0, width = b1 - b0;
+        if (a1 > a0 && width > 0) {
+          var runs = new Array(width + 1).fill(0), solids = new Array(width + 1).fill(0);
+          for (var i = a0; i < a1; i++) {
+            var nextRuns = new Array(width + 1).fill(0), nextSolids = new Array(width + 1).fill(0);
+            for (var j = 0; j < width; j++) {
+              if (a[i].ch !== b[b0 + j].ch) continue;
+              var run = runs[j] + 1, solid = solids[j] + (blank(a[i].ch) ? 0 : 1);
+              nextRuns[j + 1] = run; nextSolids[j + 1] = solid;
+              if (solid > best || (solid === best && run > length)) { best = solid; length = run; ai = i - run + 1; bi = b0 + j - run + 1; }
+            }
+            runs = nextRuns; solids = nextSolids;
+          }
         }
-        for (k = b0 + paired; k < b1; k++) {
-          if (a1 < n) result.push({ at: starts[a1], remove: 0, insert: lb[k].concat([newline]) });
-          else result.push({ at: a.length, remove: 0, insert: [newline].concat(lb[k]) });
-        }
+        if (best >= KEEP) { differ(a0, ai, b0, bi); differ(ai + length, a1, bi + length, b1); }
+        else result.push({ at: a0, remove: a1 - a0, insert: b.slice(b0, b1) });
       }
-      i = 0; j = 0;
-      var a0 = 0, b0 = 0;
-      while (i < n && j < m) {
-        if (ta[i] === tb[j]) { between(a0, i, b0, j); i++; j++; a0 = i; b0 = j; }
-        else if (table[i + 1][j] >= table[i][j + 1]) i++;
-        else j++;
-      }
-      between(a0, n, b0, m);
-      return result.filter(function (hunk) { return hunk.remove > 0 || hunk.insert.length > 0; });
+      differ(0, a.length, 0, b.length);
+      return result;
     }
 
     // A source of numbers between 0 and 1 which is the same each time it is made from the
