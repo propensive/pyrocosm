@@ -299,6 +299,7 @@ object CodeStyles:
         css"""
           .pyro-marker-erroneous { color: var(--pyro-code-accent-error) }
           .pyro-marker-caution { color: var(--pyro-tone-warning) }
+          .pyro-marker-sound { color: var(--pyro-tone-success) }
         """ +
         css"""
           .pyro-marker-highlight { color: var(--pyro-tone-accent) }

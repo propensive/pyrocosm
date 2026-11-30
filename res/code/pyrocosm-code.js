@@ -312,14 +312,15 @@
       notes.forEach(function (note) {
         var last = note.last === null ? note.line : note.last;
         var caret = note.last === null && note.start === note.end;
-        if (last !== line || !((caret && !pointed(note)) || note.caption)) return;
+        if (last !== line || !((caret && !pointed(note) && note.style !== "sound") || note.caption)) return;
         var range = rangeOf(note, line, length) || [0, 0];
         var pad = caret ? Math.max(range[0] - 1, 0) : range[0];
         var mark = caret ? "╱╲" : "‾".repeat(Math.max(range[1] - range[0], 1));
         var caption = document.createElement("span");
         if (note.caption) caption.innerHTML = note.caption;
-        if (note.style === "erroneous" || note.style === "caution") {
-          // A diagnostic's place is marked on its line, so it has its caption alone beneath.
+        if (note.style === "erroneous" || note.style === "caution" || note.style === "sound") {
+          // A diagnostic's place is marked on its line, so it has its caption alone beneath;
+          // what is sound has no place to mark, and has its caption likewise.
           if (note.caption) {
             caption.className = "pyro-marker-caption";
             row(note, indent).appendChild(caption);

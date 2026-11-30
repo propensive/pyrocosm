@@ -271,7 +271,8 @@ trait CodeRenderer:
   // or a captioned note.
   private def markers(notes: List[Block.Note], index: Int, length: Int): List[Block.Note] =
     notes.filter: (note: Block.Note) =>
-      note.lastLine == index && ((note.caret && !pointed(note)) || !note.caption.nil)
+      val pointer: Boolean = note.caret && !pointed(note) && note.style != Block.Note.Style.Sound
+      note.lastLine == index && (pointer || !note.caption.nil)
 
   // The space which leads a line's text, which a diagnostic's caption is set after.
   private def indentation(text: Text): Text = text.s.takeWhile(_.isWhitespace).tt
@@ -280,7 +281,8 @@ trait CodeRenderer:
   // `pre` keeps them; `margin` is what stands where the line's number does, so they align. A
   // diagnostic's span is already marked by its own style, and one without a width by the mark
   // of the character at its position, so it has no row of marks; its caption has a row of its
-  // own, smaller, at the line's indentation wherever on the line the span is. Any other note
+  // own, smaller, at the line's indentation wherever on the line the span is; what is sound
+  // has such a caption too, and no mark at all. Any other note
   // has `╱╲` or `‾` under each marked column, then its caption, on one row.
   private def marker
     ( note:   Block.Note,
@@ -297,7 +299,7 @@ trait CodeRenderer:
     val marked: Html of Phrasing = Span(`class` = cls(t"pyro-marks"))(marks)
 
     note.style match
-      case Block.Note.Style.Erroneous | Block.Note.Style.Caution =>
+      case Block.Note.Style.Erroneous | Block.Note.Style.Caution | Block.Note.Style.Sound =>
         if note.caption.nil then Nil else
           val text: Html of Phrasing =
             Span(`class` = cls(t"pyro-marker-caption"))(phrase(note.caption))
