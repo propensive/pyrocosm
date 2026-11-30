@@ -107,6 +107,10 @@ object WebStyles:
       }
     """ +
     css".pyro-code-ran > .pyro-output-stderr { color: var(--pyro-tone-failure) }" +
+    // What an animated block wrote is due until its last slide is shown: it keeps its room,
+    // so that the block does not move when it is seen.
+    css".pyro-code-ran > .pyro-output { transition: opacity 0.4s ease }" +
+    css".pyro-code-ran.pyro-output-due > .pyro-output { opacity: 0 }" +
     css".pyro-diagnostic .pyro-code-ran { margin-left: 0; margin-right: 0 }" +
     css".pyro-role-transcript .pyro-code-ran { margin-left: 0; margin-right: 0 }"
 

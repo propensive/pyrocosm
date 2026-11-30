@@ -153,6 +153,12 @@
     var timer = null;
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    // What the block wrote when it was run is what its last slide writes, and is beneath the
+    // block: seen once the last slide has arrived, and unseen as soon as the block leaves it.
+    var ran = block.closest(".pyro-code-ran");
+    function reveal(index) { if (ran) ran.classList.toggle("pyro-output-due", index < data.slides.length - 1); }
+    reveal(0);
+
     // The step of the slide shown, or being moved to, marked as current; the others not.
     function mark(index) {
       steps.forEach(function (step) {
@@ -764,10 +770,11 @@
         busy = false;
         var chosen = pending;
         pending = null;
-        if (chosen !== null && chosen !== frame) show(chosen, true); else mark(frame);
+        if (chosen !== null && chosen !== frame) show(chosen, true); else { mark(frame); reveal(frame); }
       }
 
       mark(target);
+      if (target < data.slides.length - 1) reveal(target);
 
       if (!moving) {
         Object.keys(current).forEach(function (id) { current[id].className = current[id].className.replace(/ ?pyro-marked\S*/g, ""); });
