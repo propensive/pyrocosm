@@ -664,7 +664,7 @@ extends pyrocosm.Frontend:
     bound = if port == 0 then Port[Tcp]().number else port
     presence.web() = bound
 
-    val service = SocketServer(bound).handle:
+    def answer(using connection: Http.Connection): Http.Response^{connection} =
       val target: Text = strip(request.target)
       val path: Text = target.cut(t"?").at(Prim).or(t"/")
 
@@ -742,24 +742,29 @@ extends pyrocosm.Frontend:
 
         case t"/socket" =>
           sessionFor(target, fresh = false).lay(unsessioned): session =>
-            Http.Response:
-              val id = counter.incrementAndGet()
+            val request0: Http.Request = caps.unsafe.unsafeAssumePure(summon[Http.Request])
 
-              // As flame's web front-end: the handler is vouched pure, the request sealed, and
-              // the websocket's tracked captures discarded so it can be the response body.
-              val handler: Message -> coaxial.Control[Unit] =
-                caps.unsafe.unsafeAssumePure: (message: Message) =>
-                  message match
-                    case Message.Text(payload) => session.receive(id, payload)
-                    case _                     => ()
+            // The key is the client's to send: a request to upgrade without one is a bad request.
+            def keyless: Http.Response = Http.Response(Http.BadRequest)(t"No Sec-WebSocket-Key")
 
-                  coaxial.Control.Continue(())
+            safely(Websocket.key(request0)).lay(keyless): (key: Text) =>
+              Http.Response:
+                val id = counter.incrementAndGet()
 
-              val handle0: (state: Unit) ?=> Message -> coaxial.Control[Unit] = handler
-              val request0: Http.Request = caps.unsafe.unsafeAssumePure(summon[Http.Request])
-              val ws = Websocket(request0, (), (message: Message) => message, handle0)
-              session.attach(id, ws.channel)
-              ws.asInstanceOf[Websocket[Message, Unit]]
+                // As flame's web front-end: the handler is vouched pure, the request sealed, and
+                // the websocket's tracked captures discarded so it can be the response body.
+                val handler: Message -> coaxial.Control[Unit] =
+                  caps.unsafe.unsafeAssumePure: (message: Message) =>
+                    message match
+                      case Message.Text(payload) => session.receive(id, payload)
+                      case _                     => ()
+
+                    coaxial.Control.Continue(())
+
+                val handle0: (state: Unit) ?=> Message -> coaxial.Control[Unit] = handler
+                val ws = Websocket(request0, key, (), (message: Message) => message, handle0)
+                session.attach(id, ws.channel)
+                ws.asInstanceOf[Websocket[Message, Unit]]
 
         // Any other path is the fallback's; declined, it is a page of the application if a
         // browser is navigating to it (which the `Accept` header says), as a local destination
@@ -785,6 +790,12 @@ extends pyrocosm.Frontend:
 
           fallback(request1).or:
             if navigating(request0) then page(path) else Http.Response(Http.NotFound)(t"Not found")
+
+    // The server is under no supervisor, and is stopped through its handle below: a `supervise`
+    // block which ended while it was stopping would wait for it to stop accepting connections,
+    // having cancelled the task which was to close its socket.
+    val unsupervised: Monitor = soundness.unsupervised.orphanMonitor
+    val service = SocketServer(bound).handle(answer)(using unsupervised, probate)
 
     try stopped.await()
     finally

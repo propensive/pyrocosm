@@ -61,4 +61,5 @@ object Digests:
       Filing.data(path).lay(of(t"absent", path.encode))(of(_))
 
   def classpath(entries: List[Text]): Text =
-    of(entries.map { (entry: Text) => tree(unsafely(entry.as[Path on Linux])) }*)
+    val trees: List[Text] = entries.map { (entry: Text) => tree(unsafely(entry.as[Path on Linux])) }
+    of(trees*)

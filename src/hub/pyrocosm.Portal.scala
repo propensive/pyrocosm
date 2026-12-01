@@ -158,7 +158,12 @@ class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
   // by a session scope on a task of its own, which reads it message by message (one refill
   // window is one message, as coaxial's own `react` reads) until the tool closes; the browser's
   // handler waits for that connection before it sends.
+  // The key is the browser's to send: a request to upgrade without one is a bad request.
   private def tunnel(tool: Text, port: Int, request: Http.Request): Http.Response =
+    def keyless: Http.Response = Http.Response(Http.BadRequest)(t"No Sec-WebSocket-Key")
+    safely(Websocket.key(request)).lay(keyless)(tunnel(tool, port, request, _))
+
+  private def tunnel(tool: Text, port: Int, request: Http.Request, key: Text): Http.Response =
     val url: Websocket.Url = t"ws://127.0.0.1:${port.show}${request.target}".as[Websocket.Url]
     val transmissible: Message is Transmissible = summon[Message is Transmissible]
     val upstream: Promise[Websocket.Connection] = Promise()
@@ -167,7 +172,7 @@ class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
       safely(upstream.await(Portal.patience)).let(_.send(transmissible.serialize(message)))
       coaxial.Control.Continue(())
 
-    val websocket: Websocket[Message, Unit] = Websocket(request, (), identity, handler)
+    val websocket: Websocket[Message, Unit] = Websocket(request, key, (), identity, handler)
 
     async:
       try
