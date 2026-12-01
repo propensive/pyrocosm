@@ -1134,6 +1134,17 @@
     var changing = false;
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    // The deck's pace: how fast its steps are played, where it says. A change of slide takes
+    // its time divided by it, and so do the stylesheet's fades, through this property.
+    var pace = parseFloat(deck.dataset.pace) || 1;
+    var slide = SLIDE / pace;
+    if (pace !== 1) deck.style.setProperty("--pyro-pace", String(pace));
+
+    // The deck's shape, where it says one: its slides' width over their height, by which the
+    // stylesheet shapes the stage.
+    var aspect = parseFloat(deck.dataset.aspect);
+    if (aspect > 0) deck.style.setProperty("--pyro-aspect", String(aspect));
+
     // A slide's videos are played from their start when it is shown, and stopped as it goes.
     function videos(leaf) {
       return Array.prototype.slice.call(leaf.querySelectorAll(".pyro-video video"));
@@ -1171,14 +1182,14 @@
       if (!animated || reduced) { enter(); return Promise.resolve(); }
       changing = true;
       from.classList.add("pyro-leaving");
-      return after(SLIDE).then(function () {
+      return after(slide).then(function () {
         to.classList.add("pyro-arriving");
         enter();
-        return after(SLIDE);
+        return after(slide);
       }).then(function () {
         void to.offsetHeight;
         to.classList.remove("pyro-arriving");
-        return after(SLIDE);
+        return after(slide);
       }).then(function () { changing = false; });
     }
 
@@ -1192,7 +1203,7 @@
       }
       if (index < leaves.length - 1) {
         var next = index + 1;
-        return { lead: reduced ? 0 : 3 * SLIDE, run: function () { return go(next, false, true); } };
+        return { lead: reduced ? 0 : 3 * slide, run: function () { return go(next, false, true); } };
       }
       return null;
     }

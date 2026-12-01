@@ -109,7 +109,7 @@ object WebStyles:
     css".pyro-code-ran > .pyro-output-stderr { color: var(--pyro-tone-failure) }" +
     // What an animated block wrote is due until its last slide is shown: it keeps its room,
     // so that the block does not move when it is seen.
-    css".pyro-code-ran > .pyro-output { transition: opacity 0.4s ease }" +
+    css".pyro-code-ran > .pyro-output { transition: opacity calc(0.4s / var(--pyro-pace, 1)) ease }" +
     css".pyro-code-ran.pyro-output-due > .pyro-output { opacity: 0 }" +
     css".pyro-diagnostic .pyro-code-ran { margin-left: 0; margin-right: 0 }" +
     css".pyro-role-transcript .pyro-code-ran { margin-left: 0; margin-right: 0 }"
@@ -291,9 +291,11 @@ object WebStyles:
           t"display: flex; align-items: center; justify-content: center }",
           t".pyro-stage-content { width: 100%; height: 100%; display: flex; align-items: center;",
           t"justify-content: center }",
-          t".pyro-stage .pyro-deck { --pyro-canvas: min(100vw, calc(100vh * 16 / 9));",
+          t".pyro-stage .pyro-deck {",
+          t"--pyro-canvas: min(100vw, calc(100vh * var(--pyro-aspect, 1.7777777778)));",
           t"position: relative; width: var(--pyro-canvas);",
-          t"height: calc(var(--pyro-canvas) * 9 / 16); font-size: calc(var(--pyro-canvas) / 48);",
+          t"height: calc(var(--pyro-canvas) / var(--pyro-aspect, 1.7777777778));",
+          t"font-size: calc(var(--pyro-canvas) / 48);",
           t"--pyro-text-body: 1em; --pyro-text-inline: 0.8em; --pyro-text-mono: 0.85em;",
           t"--pyro-text-small: 0.6em }",
           t".pyro-stage .pyro-leaf { min-height: 0; height: 100%; box-sizing: border-box;",
@@ -749,7 +751,7 @@ object WebStyles:
             display: none; min-height: 60vh; padding: var(--pyro-space-6) 0; font-size: 1.35rem
           }
         """ +
-        css".pyro-leaf.pyro-current { display: block; transition: opacity 0.4s ease }" +
+        css".pyro-leaf.pyro-current { display: block; transition: opacity calc(0.4s / var(--pyro-pace, 1)) ease }" +
         // A slide leaving, or one arriving before its fade in, is unseen: the script fades a
         // slide out over 0.4 s, rests 0.4 s, and fades the next in over 0.4 s.
         css".pyro-leaf.pyro-leaving, .pyro-leaf.pyro-arriving { opacity: 0 }" +
