@@ -155,3 +155,14 @@ object CodeThemeTests extends Suite(m"Pyrocosm code theme tests"):
         html0.contains(t"""pyro-atom pyro-accent-unparsed pyro-marked""") )
 
     . assert(_ == (true, false))
+
+    // What is sound has its caption beneath its line, and neither a mark nor a pointer.
+    test(m"a sound note is its caption alone, with no mark on the code and no pointer"):
+      val note = Block.Note(0, 0, 0, Block.Note.Style.Sound, Inline.text(t"✓"))
+      val line: Block.Line = Block.Line(List(Token.plain(t"abcd")))
+      val html0: Text = HtmlRenderer().block(Block.Code(Language.Plain, List(line), List(note))).show
+
+      ( html0.contains(t"pyro-marker-sound"), html0.contains(t"✓"), html0.contains(t"╱╲"),
+        html0.contains(t"pyro-mark\"") )
+
+    . assert(_ == (true, true, false, false))

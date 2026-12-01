@@ -182,8 +182,11 @@ object Block:
   object Note:
     // `Focus` marks what the reader's eye is drawn to: everything else in the block is faded
     // towards the background, which, in an animation, is a transition like a mark's.
+    // `Sound` is the opposite of `Erroneous`: what a compiler found nothing wrong with, said
+    // by its caption alone — a tick, say — where an error's message would be, with no mark
+    // on the code.
     enum Style:
-      case Erroneous, Caution, Highlight, Param, Focus
+      case Erroneous, Caution, Highlight, Param, Focus, Sound
 
     // The note for a source `Span`, in whichever of denominative's modes it was recorded: a
     // `Line` span is one line's segment, `Lines` and `Area` spans reach across lines. An

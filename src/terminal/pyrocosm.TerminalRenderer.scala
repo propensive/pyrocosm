@@ -518,6 +518,7 @@ class TerminalRenderer
     case Block.Note.Style.Highlight => Tone.Accent
     case Block.Note.Style.Param     => Tone.Info
     case Block.Note.Style.Focus     => Tone.Accent
+    case Block.Note.Style.Sound     => Tone.Success
 
   // A code block's rows. Each line is wrapped hard to the width, as captured output is: code
   // is not prose, so a line is broken exactly at the width rather than clipped or reflowed.
@@ -562,8 +563,10 @@ class TerminalRenderer
       // left; the marks of a segment lie beneath the segment.
       val pad: Int = if note.caret then (range(0) - 1).max(0) else range(0)
 
+      // What is sound has no place to point at: its caption stands alone.
       val marks: Text =
-        if note.caret then (if ascii then t"/\\" else t"╱╲")
+        if note.style == Block.Note.Style.Sound then t""
+        else if note.caret then (if ascii then t"/\\" else t"╱╲")
         else (if ascii then t"^" else t"‾")*(range(1) - range(0)).max(1)
 
       val head: Teletype = Teletype(t" "*pad).append(toned(tone)(Teletype(marks)))
