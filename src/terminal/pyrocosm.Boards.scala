@@ -65,7 +65,7 @@ object Boards:
             frontend.run(board.interface):
               case Event.Closed => if !finished() then board.leave()
               case _            => ()
-        catch case _: Throwable => ()
+        catch case Survivable(_) => ()
         finally closed.offer(())
 
       try work

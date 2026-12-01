@@ -24,7 +24,9 @@ package pyrocosm
 
 import java.nio.file as jnf
 
-import soundness.*
+// Excluded from the umbrella: `Channel` (anticipation's, of a colour), which would outrank this
+// package's own, since a wildcard import beats a package member declared in another file.
+import soundness.{Channel as _, *}
 
 import alphabets.hexLowerCase
 import codepages.utf8Codepage
