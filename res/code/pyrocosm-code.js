@@ -491,6 +491,9 @@
     // to open for those which come after it.
     var SETTLE = 500;
 
+    // How long a sweep takes, in milliseconds.
+    var SWEEP = 250;
+
     // Whether a slide has rows beneath its lines, for its carets and captions.
     function hasRows(index) {
       return linesOf(index).some(function (ids, line) {
@@ -684,6 +687,8 @@
       code.querySelectorAll("[data-atom]").forEach(function (span) { current[span.dataset.atom] = span; });
       var step = exchange(target, current);
       var MOVE = step.transition.duration ? step.transition.duration * 1000 : MOVE_DEFAULT;
+      // A sweep takes its own time, whatever the slides hold.
+      if (step.transition.kind === "sweep") return step.transition.duration ? step.transition.duration * 1000 : SWEEP;
       var total = 0;
       if (code.querySelector(".pyro-marked, .pyro-marker") || pre.classList.contains("pyro-focusing")) total += FADE;
       // An edit takes as long as its typing does, and as the block takes to close over the rows
@@ -770,6 +775,38 @@
       }
 
       busy = true;
+
+      // A sweep replaces the slide at once, from left to right. What was shown, marks and
+      // all, is kept as a copy fixed where it was, above the block; the block takes the
+      // target, marks and all; and the copy is cut away from its left as the block is
+      // uncovered to the same edge. Nothing fades and nothing moves, so it suits a step
+      // which has no time for either.
+      if (transition.kind === "sweep") {
+        var swept = transition.duration ? transition.duration * 1000 : SWEEP;
+        var box = pre.getBoundingClientRect();
+        var ghost = pre.cloneNode(true);
+        ghost.removeAttribute("id");
+        ghost.querySelectorAll("[id]").forEach(function (element) { element.removeAttribute("id"); });
+        ghost.style.position = "fixed";
+        ghost.style.left = box.left + "px";
+        ghost.style.top = box.top + "px";
+        ghost.style.width = box.width + "px";
+        ghost.style.height = box.height + "px";
+        ghost.style.margin = "0";
+        ghost.style.boxSizing = "border-box";
+        ghost.style.pointerEvents = "none";
+        ghost.style.zIndex = "1";
+        Object.keys(current).forEach(function (id) { current[id].className = current[id].className.replace(/ ?pyro-marked\S*/g, ""); });
+        departing.forEach(function (id) { delete nodes[id]; });
+        code.replaceChildren(layout(target, spanFor, false));
+        Object.keys(present).forEach(function (id) { nodes[id].style.opacity = ""; nodes[id].style.transform = ""; });
+        dress(target);
+        pre.parentNode.appendChild(ghost);
+        var sweeping = { duration: swept, easing: "ease-in-out", fill: "both" };
+        ghost.animate([{ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(0 0 0 100%)" }], sweeping);
+        var uncovered = pre.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], sweeping);
+        return after(swept).then(function () { ghost.remove(); uncovered.cancel(); }).then(settle);
+      }
 
       // Phase 0: the frame's marks and marker rows fade out. The rows stay in place,
       // unseen, until the rebuild, so that their going is part of the measured move.

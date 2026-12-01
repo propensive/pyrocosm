@@ -298,9 +298,11 @@ object Block:
     // How one slide becomes the next. A morph keeps every token that survives and moves it
     // to its place, fading out what departs and in what arrives; a fade lets the whole slide
     // go before the next appears; an edit types the change with a cursor, as an editor would.
+    // A sweep replaces the slide at once, from left to right, in a quarter of a second: for a
+    // step which has no time for anything to move or to fade.
     // A renderer plays what it can — one that cannot play an edit shows it as a morph.
     enum Kind:
-      case Morph, Fade, Edit
+      case Morph, Fade, Edit, Sweep
 
     // An atom on one line of the slide before and another of the slide after, by line name.
     case class Move(atom: Text, from: Text, to: Text)
