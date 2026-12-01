@@ -329,7 +329,8 @@
           // what is sound has no place to mark, and has its caption likewise.
           if (note.caption) {
             caption.className = "pyro-marker-caption";
-            row(note, indent).appendChild(caption);
+            // What is sound is said of the whole of the code: its caption is at the code's edge.
+            row(note, note.style === "sound" ? "" : indent).appendChild(caption);
           }
         } else {
           var element = row(note, " ".repeat(pad));

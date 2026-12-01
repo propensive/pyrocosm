@@ -304,7 +304,10 @@ trait CodeRenderer:
           val text: Html of Phrasing =
             Span(`class` = cls(t"pyro-marker-caption"))(phrase(note.caption))
 
-          List(Span(`class` = style)(margin, indent, text))
+          // What is sound is said of the whole of the code, so its caption is at the code's
+          // own edge, not at the indentation of the line it is beneath.
+          val lead: Text = if note.style == Block.Note.Style.Sound then t"" else indent
+          List(Span(`class` = style)(margin, lead, text))
 
       case _ =>
         val caption: Html of Phrasing =
