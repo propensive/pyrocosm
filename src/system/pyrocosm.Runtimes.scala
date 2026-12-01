@@ -42,7 +42,7 @@ object Runtimes:
 
   // The executable the launcher ran, canonical, when it set `ethereal.script`.
   private def executable: Optional[Text] = property("ethereal.script").let: script =>
-    try ji.File(script.s).getCanonicalPath.nn.tt catch case _: Throwable => script
+    try ji.File(script.s).getCanonicalPath.nn.tt catch case Survivable(_) => script
 
   // The executable symlinked to a `.jar` path; `Unset` without a launcher, or where the link
   // cannot be made. The link must outlive this process — a hub started from it goes on running,
@@ -75,7 +75,7 @@ object Runtimes:
           finally jnf.Files.deleteIfExists(staged)
 
         link.toString.tt
-      catch case _: Throwable => Unset
+      catch case Survivable(_) => Unset
 
   // The entries as the loaders name them — `loader`'s URLs, then its parents', since a
   // launcher may load a tool's libraries through a child of the loader it was given — and
@@ -90,7 +90,7 @@ object Runtimes:
         val own: List[Text] = loader match
           case loader: jn.URLClassLoader =>
             Iterator.array(loader.getURLs.nn).to[List].bind: url =>
-              try List(jnf.Path.of(url.nn.toURI).nn.toString.tt) catch case _: Throwable => Nil
+              try List(jnf.Path.of(url.nn.toURI).nn.toString.tt) catch case Survivable(_) => Nil
 
           case _ =>
             Nil
@@ -114,7 +114,7 @@ object Runtimes:
     val own: Optional[Text] = executable
 
     def canonical(path: Text): Text =
-      try ji.File(path.s).getCanonicalPath.nn.tt catch case _: Throwable => path
+      try ji.File(path.s).getCanonicalPath.nn.tt catch case Survivable(_) => path
 
     link.lay(entries): link =>
       def self(entry: Text): Boolean = own == entry || own == canonical(entry)

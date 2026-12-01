@@ -999,7 +999,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
       TerminalRenderer().block(diagnostic, 60).map(_.plain).head.or(t"")
 
-    . assert(_.ends(t"error [↯/f.8.1.3]"))
+    . assert(_.ends(t"error ↯/f.8.1.3"))
 
     test(m"Pyrocosm's errors have bolt codes, a failed ping's carrying the connection's"):
       val machine = Machine(t"x", List(t"127.0.0.1"), 1, Unset, Unset, Nil)

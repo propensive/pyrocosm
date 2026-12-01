@@ -25,7 +25,9 @@ package pyrocosm
 import java.nio.file as jnf
 import java.security as js
 
-import soundness.*
+// Excluded from the umbrella: `Channel` (anticipation's, of a colour), which would outrank this
+// package's own, since a wildcard import beats a package member declared in another file.
+import soundness.{Channel as _, *}
 
 import alphabets.hexLowerCase
 import charsets.utf8Charset
@@ -449,8 +451,8 @@ object Peer:
   // kept; any other that completes after it is closed. A host whose certificate is not the one
   // pinned fails its TLS handshake, so a different machine at a reused address never wins.
   private def nearest(hosts: List[Text], port: Int)(using Tls): Optional[(Text, Duplex)] =
-    import threads.platformThreads
     import probates.cancelProbate
+    import unsupervised.orphanMonitor
 
     val connectable: SecureEndpoint is Connectable = summon[SecureEndpoint is Connectable]
     val ordered: List[Text] = Machine.ordered(hosts)
@@ -458,21 +460,22 @@ object Peer:
     val failures: Atomic[Int] = Atomic(0)
     val count: Int = ordered.stdlib.length
 
+    // The attempts are under no supervisor: `supervise` would not return until each had ended,
+    // and one to an address which never answers ends only at the system's connect timeout.
     safely:
-      supervise:
-        ordered.stdlib.zipWithIndex.foreach: (host, index) =>
-          async:
-            if index > 0 then snooze(stagger*index.toDouble)
+      ordered.stdlib.zipWithIndex.foreach: (host, index) =>
+        async:
+          if index > 0 then snooze(stagger*index.toDouble)
 
-            if winner.ready then () else
-              try
-                val duplex: Duplex = connectable.connect(SecureEndpoint(host, port), Unset)
-                winner.offer((host, duplex))
-                if !winner().let(_(1) == duplex).or(false) then duplex.close()
-              catch case _: Exception =>
-                if failures.since(_ + 1) >= count then winner.cancel()
+          if winner.ready then () else
+            try
+              val duplex: Duplex = connectable.connect(SecureEndpoint(host, port), Unset)
+              winner.offer((host, duplex))
+              if !winner().let(_(1) == duplex).or(false) then duplex.close()
+            catch case _: Exception =>
+              if failures.since(_ + 1) >= count then winner.cancel()
 
-        winner.await(patience)
+      winner.await(patience)
 
   private def exchange[message, result]
     ( machine: Machine, fingerprint: Data, secret: Text, tool: Text, version: Text,

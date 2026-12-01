@@ -123,7 +123,7 @@ class Aggregator(hub: Hub, version: Text):
   // Answers a request for `/mcp`; what goes wrong here is said in the answer, since a handler
   // which throws closes the connection with nothing said.
   def answer(request: Http.Request): Http.Response =
-    try respond(request) catch case error: Throwable =>
+    try respond(request) catch case Survivable(error) =>
       Http.Response(Http.InternalServerError)(t"The hub could not answer: ${error.toString}")
 
   private def respond(request: Http.Request): Http.Response =
