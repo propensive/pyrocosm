@@ -159,10 +159,12 @@ object CodeThemeTests extends Suite(m"Pyrocosm code theme tests"):
     // What is sound has its caption beneath its line, and neither a mark nor a pointer.
     test(m"a sound note is its caption alone, with no mark on the code and no pointer"):
       val note = Block.Note(0, 0, 0, Block.Note.Style.Sound, Inline.text(t"✓"))
-      val line: Block.Line = Block.Line(List(Token.plain(t"abcd")))
+      val line: Block.Line = Block.Line(List(Token.plain(t"    abcd")))
       val html0: Text = HtmlRenderer().block(Block.Code(Language.Plain, List(line), List(note))).show
+      val row: Text = html0.cut(t"pyro-marker-sound").at(Ordinal.zerary(1)).or(t"")
 
+      // The caption is at the code's edge, whatever the indentation of its line.
       ( html0.contains(t"pyro-marker-sound"), html0.contains(t"✓"), html0.contains(t"╱╲"),
-        html0.contains(t"pyro-mark\"") )
+        html0.contains(t"pyro-mark\""), row.starts(t"\"><span") )
 
-    . assert(_ == (true, true, false, false))
+    . assert(_ == (true, true, false, false, true))

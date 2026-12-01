@@ -1740,7 +1740,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
     . assert(_ == (true, false, true))
 
     test(m"the stylesheet sets a deck on a stage as a 16:9 canvas sized to the window"):
-      val canvas: Text = t"--pyro-canvas: min(100vw, calc(100vh * 16 / 9))"
+      val canvas: Text = t"--pyro-canvas: min(100vw, calc(100vh * var(--pyro-aspect, 1.7777777778)))"
       WebStyles.css(WebTheme.default).show.contains(canvas)
 
     . assert(_ == true)
