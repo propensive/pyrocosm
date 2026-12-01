@@ -300,6 +300,14 @@ object WebStyles:
           t"--pyro-text-small: 0.6em }",
           t".pyro-stage .pyro-leaf { min-height: 0; height: 100%; box-sizing: border-box;",
           t"padding: 3em 4em; font-size: 1em; overflow: hidden }",
+          // Code on a slide cannot be scrolled, so a line too long for the slide is cut at its
+          // right edge, at whatever character is there, and goes on beneath: its tokens are
+          // inline, so that one may be cut within itself. A marker's caption wraps by words.
+          t".pyro-stage .pyro-codeblock { white-space: break-spaces; line-break: anywhere;",
+          t"overflow-x: hidden }",
+          t".pyro-stage .pyro-codeblock code { white-space: inherit }",
+          t".pyro-stage .pyro-codeblock .pyro-atom { display: inline; white-space: inherit }",
+          t".pyro-stage .pyro-codeblock .pyro-marker { line-break: auto }",
           t".pyro-stage .pyro-leaf.pyro-current { display: flex; flex-direction: column;",
           t"justify-content: center }",
           t".pyro-stage .pyro-leaf h1 { font-size: 3em;",

@@ -909,7 +909,11 @@
           var end = Math.min(1, (start + MOVE) / T);
           frames.push({ transform: tr(0), offset: end, easing: "linear" });
           if (end < 1) frames.push({ transform: tr(0), offset: 1 });
-          span.animate(frames, { duration: T, fill: "none", composite: "add" });
+          // A token which is inline, as one is where the code wraps, is a box while it moves,
+          // since only a box can be moved.
+          var moving = span.animate(frames, { duration: T, fill: "none", composite: "add" });
+          span.style.display = "inline-block";
+          moving.onfinish = moving.oncancel = function () { span.style.display = ""; };
         }
 
         moves.forEach(function (move) {
