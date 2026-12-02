@@ -411,6 +411,24 @@ object ServicesTests extends Suite(m"Pyrocosm services tests"):
 
       . assert(_ == List(t"/tmp/root/src", t"/abs"))
 
+      // A configuration may say `store .`, which a path is not decoded from as it is written.
+      test(m"an entry which is the root, or is written with dots or a stray slash, resolves"):
+        val project = Tool.Project(unsafely(t"/tmp/root".as[Path on Linux]), Unset, Unset)
+
+        List(t".", t"./src", t"src/", t"src//main", t"../shared", t"src/../doc", t"/abs/./x/..")
+        . map(project.resolve(_).encode)
+
+      . assert:
+          _ == List
+            ( t"/tmp/root", t"/tmp/root/src", t"/tmp/root/src", t"/tmp/root/src/main",
+              t"/tmp/shared", t"/tmp/root/doc", t"/abs" )
+
+      test(m"an entry which climbs above the filesystem's root resolves to the root"):
+        val project = Tool.Project(unsafely(t"/tmp".as[Path on Linux]), Unset, Unset)
+        project.resolve(t"../../..").encode
+
+      . assert(_ == t"/")
+
       test(m"a path relative to the root loses the root"):
         val project = Tool.Project(unsafely(t"/tmp/root".as[Path on Linux]), Unset, Unset)
         project.relative(t"/tmp/root/src/x.scala")

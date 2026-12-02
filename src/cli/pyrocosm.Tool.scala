@@ -83,9 +83,22 @@ object Tool:
   // configuration. Every path a configuration names is resolved against the root: absolute if
   // it starts with `/`, and under the root otherwise.
   case class Project(root: Path on Linux, file: Optional[Path on Linux], config: Optional[Tel]):
+    // An entry is written by hand, so it may name the root itself (`.`), a directory above it
+    // (`../shared`), or end in a `/`: its `.`s and empty names are dropped and each `..` takes
+    // the name before it, as far as `/`, since a path is not decoded from a text which has them.
     def resolve(entry: Text): Path on Linux =
-      if entry.starts(t"/") then unsafely(entry.as[Path on Linux])
-      else unsafely((root.encode + t"/" + entry).as[Path on Linux])
+      val written: Text = if entry.starts(t"/") then entry else root.encode + t"/" + entry
+
+      def recur(names: List[Text], done: List[Text]): List[Text] = names match
+        case name :: more =>
+          if name == t"" || name == t"." then recur(more, done)
+          else if name == t".." then recur(more, done.skip(1))
+          else recur(more, name :: done)
+
+        case _ =>
+          done.reverse
+
+      unsafely((t"/" + recur(written.cut(t"/"), Nil).join(t"/")).as[Path on Linux])
 
     // The paths a `:`-separated setting names, resolved; nothing for an unset one.
     def entries(setting: Optional[Text]): List[Path on Linux] =
