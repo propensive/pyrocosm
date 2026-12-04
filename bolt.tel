@@ -393,7 +393,7 @@ project f pyrocosm
       variant 7 duplicate-synonym
         summary  a synonym is a name already
     error 5 mirror retired
-      summary  Retired in Fuel 0.9.0, which reads translations from an Orthant store: a translation of a document differs in structure from the text it translates
+      summary  Retired in Fuel 0.9.0, which reads translations from a Jiku store: a translation of a document differs in structure from the text it translates
       variant 1 citations
         summary  a paragraph or heading does not name the code, or lead to the places, the one it translates does
       variant 2 items
@@ -452,7 +452,7 @@ project f pyrocosm
       variant 5 no-row
         summary  the table has no `row`
     error 9 translation retired
-      summary  Retired in Fuel 0.9.0, which reads translations from an Orthant store: a translation of a document is not of the text it translates as it stands
+      summary  Retired in Fuel 0.9.0, which reads translations from a Jiku store: a translation of a document is not of the text it translates as it stands
       variant 1 gained
         summary  the text it translates has gained lines which are not translated
       variant 2 lost
@@ -525,18 +525,18 @@ project f pyrocosm
       variant 5 no-error
         summary  a fragment marked `errors show` compiles
     error 15 depot
-      summary  The Orthant store which holds the documents cannot be read as the configuration asks
+      summary  The Jiku store which holds the documents cannot be read as the configuration asks
       source src/core/fuel.Depot.scala
       variant 1 unopened
-        summary  the store cannot be opened; carries Orthant's code, where it has one
+        summary  the store cannot be opened; carries Jiku's code, where it has one
       variant 2 at
-        summary  an `at` names no value of an axis of the store; carries Orthant's code
+        summary  an `at` names no value of an axis of the store; carries Jiku's code
       variant 3 branching
         summary  an axis is not one line of values, and no `at` names a value of it
       variant 4 language
         summary  a value of the axis of languages is not a language
       variant 5 underivable
-        summary  a document cannot be derived at the point it is read at; carries Orthant's code
+        summary  a document cannot be derived at the point it is read at; carries Jiku's code
   subdivision 26 fuel-api
     error 1 glossary-translation
       summary  A glossary as another language reads it is not as it should be
@@ -629,7 +629,7 @@ project f pyrocosm
         summary  the overlay's `format` is not one an overlay documents
         source src/client/fuel_client.scala
     error 5 overlay-translation retired
-      summary  Retired in Fuel 0.9.0, which reads translations from an Orthant store: a translation of an overlay is not as it should be
+      summary  Retired in Fuel 0.9.0, which reads translations from a Jiku store: a translation of an overlay is not as it should be
       variant 1 untranslated
         summary  the translation lacks prose of the overlay, which is not translated
       variant 2 gone
