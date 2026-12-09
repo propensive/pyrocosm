@@ -155,7 +155,7 @@ class Aggregator(hub: Hub, version: Text):
 
   private def post(session: Optional[Text], rpc: Rpc, body: Text): Http.Response = rpc.method match
     case t"initialize" =>
-      val id: Text = Uuid().show
+      val id: Text = Uuid()(using capricious.Random.secure).show
       sessions(id) = TrieMap()
 
       val protocol: Text =
