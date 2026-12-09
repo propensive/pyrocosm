@@ -24,7 +24,7 @@ package pyrocosm
 
 import scala.caps
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 
 import dysasymptotics.{linearAccess, linearSize}
 

@@ -22,7 +22,7 @@
                                                                                                   */
 package pyrocosm
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 
 // The terminal's arrangement solver: from the interface's panels, their roles and priorities,
 // and the terminal's size, to an Ultimatum pane tree. A rule table rather than a constraint

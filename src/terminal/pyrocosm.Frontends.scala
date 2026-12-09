@@ -24,7 +24,7 @@ package pyrocosm
 
 import scala.caps
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 import gigantism.Every
 
 // The frontend for a command run from a shell, chosen by what its output goes to (see

@@ -27,7 +27,7 @@ import java.util.concurrent.atomic as juca
 
 import scala.caps
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 
 // A stream as a `Frontend`: what a tool's interface comes to when its output is not a terminal
 // (see `Medium`). There is no session: nothing is drawn, no key is read, and no escape

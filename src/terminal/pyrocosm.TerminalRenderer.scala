@@ -22,7 +22,7 @@
                                                                                                   */
 package pyrocosm
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 
 import columnAttenuation.ignoreAttenuation
 import dysasymptotics.{linearAccess, linearSize}

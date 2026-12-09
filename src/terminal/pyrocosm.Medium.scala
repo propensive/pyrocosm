@@ -22,7 +22,7 @@
                                                                                                   */
 package pyrocosm
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 import ethereal.Terminus
 
 // What a command's output goes to: a `Screen`, when the client's input and output are both a

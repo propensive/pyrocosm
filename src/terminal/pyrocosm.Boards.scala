@@ -26,7 +26,7 @@ import java.util.concurrent as juc
 
 import scala.caps
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 import gigantism.Every
 import pyrocosm.Board
 
