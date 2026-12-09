@@ -676,8 +676,16 @@ enum Block:
   // nth time, in seconds from the page's opening, is the instant the nth step lands — the
   // frame an animated block steps to fully arrived, or the next slide fully in — each step
   // starting as long before its time as it takes; a step beyond the schedule's end waits for
-  // the keys, and a time beyond the deck's last step is spare.
-  case Deck(leaves: List[Block.Leaf], schedule: List[Double] = Nil)
+  // the keys, and a time beyond the deck's last step is spare. `pace` is how fast its steps
+  // are played: at 2, every move, fade, keypress and change of slide takes half its time; a
+  // sweep, which is as quick as it should be, keeps its own. `aspect` is the shape of its
+  // slides on a stage, their width over their height: 16 by 9 unless it says, and 9 by 16
+  // for a screen held upright.
+  case Deck
+    ( leaves:   List[Block.Leaf],
+      schedule: List[Double] = Nil,
+      pace:     Double       = 1.0,
+      aspect:   Double       = 16.0/9.0 )
   case Graph(vertices: List[Block.Vertex], edges: List[Block.Edge])
   case Chart(kind: Block.Chart.Kind, series: List[Block.Series])
   case Gauge(status: Status, caption: Optional[List[Inline]] = Unset)

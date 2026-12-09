@@ -153,6 +153,12 @@
     var timer = null;
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    // How fast the block's steps are played: the pace of the deck it is on, where that says
+    // one, by which every time below is divided. The stylesheet's fades are divided by it too,
+    // through the custom property the deck's script sets.
+    var paced = block.closest("[data-pace]");
+    var pace = (paced && parseFloat(paced.dataset.pace)) || 1;
+
     // What the block wrote when it was run is what its last slide writes, and is beneath the
     // block: seen once the last slide has arrived, and unseen as soon as the block leaves it.
     var ran = block.closest(".pyro-code-ran");
@@ -323,7 +329,8 @@
           // what is sound has no place to mark, and has its caption likewise.
           if (note.caption) {
             caption.className = "pyro-marker-caption";
-            row(note, indent).appendChild(caption);
+            // What is sound is said of the whole of the code: its caption is at the code's edge.
+            row(note, note.style === "sound" ? "" : indent).appendChild(caption);
           }
         } else {
           var element = row(note, " ".repeat(pad));
@@ -485,13 +492,14 @@
     // Timings of an edit, in milliseconds: a keypress which types, one which erases, the
     // cursor's jump to another place, its poise before the first keypress, and its rest after
     // the last. A keypress varies about its time, so that the typing is fast but not even.
-    var TYPE = 58, ERASE = 26, JUMP = 280, POISE = 350, REST = 450;
+    var TYPE = 58 / pace, ERASE = 26 / pace, JUMP = 280 / pace, POISE = 350 / pace, REST = 450 / pace;
 
     // How long the block takes to close over the rows of marks which go before an edit, and
     // to open for those which come after it.
-    var SETTLE = 500;
+    var SETTLE = 500 / pace;
 
-    // How long a sweep takes, in milliseconds.
+    // How long a sweep takes, in milliseconds: whatever the pace, since it is for a step which
+    // has no time, and is as quick as it should be.
     var SWEEP = 250;
 
     // Whether a slide has rows beneath its lines, for its carets and captions.
@@ -725,7 +733,7 @@
     // new lines, and lines shifting down as lines are inserted above — and STAGGER later the
     // tokens slide along their new rows (H2). Every movement takes MOVE, eased; a half with
     // nothing in it takes no time, and one with no horizontal part has no stagger.
-    var FADE = 750, MOVE_DEFAULT = 1000, STAGGER = 300;
+    var FADE = 750 / pace, MOVE_DEFAULT = 1000 / pace, STAGGER = 300 / pace;
     var busy = false;
     var pending = null;   // the step chosen while the block moved, gone to once it settles
 
@@ -901,7 +909,11 @@
           var end = Math.min(1, (start + MOVE) / T);
           frames.push({ transform: tr(0), offset: end, easing: "linear" });
           if (end < 1) frames.push({ transform: tr(0), offset: 1 });
-          span.animate(frames, { duration: T, fill: "none", composite: "add" });
+          // A token which is inline, as one is where the code wraps, is a box while it moves,
+          // since only a box can be moved.
+          var moving = span.animate(frames, { duration: T, fill: "none", composite: "add" });
+          span.style.display = "inline-block";
+          moving.onfinish = moving.oncancel = function () { span.style.display = ""; };
         }
 
         moves.forEach(function (move) {

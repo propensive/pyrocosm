@@ -79,6 +79,14 @@ object HtmlRenderer:
   given dataSchedule: ("data-schedule" is Attribute of Whatwg.Textual in Whatwg) =
     Whatwg.globalAttribute()
 
+  // `data-pace="2"` on a deck whose steps are played faster or slower than usual.
+  given dataPace: ("data-pace" is Attribute of Whatwg.Textual in Whatwg) =
+    Whatwg.globalAttribute()
+
+  // `data-aspect="0.5625"` on a deck whose slides are not 16 by 9: their width over their height.
+  given dataAspect: ("data-aspect" is Attribute of Whatwg.Textual in Whatwg) =
+    Whatwg.globalAttribute()
+
   // `aria-label="…"` on a control which shows no words of its own.
   given ariaLabel: ("aria-label" is Attribute of Whatwg.Textual in Whatwg) =
     Whatwg.globalAttribute()
@@ -453,8 +461,8 @@ extends CodeRenderer:
 
       Figure(id = figure.id, `class` = cls(t"pyro-drawing"))(holder, Figcaption(phrase(figure.alt)))
 
-    case Block.Deck(leaves, schedule) =>
-      deck(leaves, schedule)
+    case Block.Deck(leaves, schedule, pace, aspect) =>
+      deck(leaves, schedule, pace, aspect)
 
     case Block.Tree(roots) =>
       val nodes = roots.indexed.map: (root: Block.TreeNode, index: Ordinal) =>
@@ -619,7 +627,13 @@ extends CodeRenderer:
   // A deck: every slide a section, the first current, which is what a page without the script
   // shows; and its controls. The script shows one slide at a time and steps through them, or,
   // given a schedule, conducts them to it.
-  def deck(leaves: List[Block.Leaf], schedule: List[Double] = Nil): Html of Flow =
+  def deck
+    ( leaves:   List[Block.Leaf],
+      schedule: List[Double] = Nil,
+      pace:     Double       = 1.0,
+      aspect:   Double       = 16.0/9.0 )
+  :   Html of Flow =
+
     val slides: List[Html of Flow] =
       leaves.indexed.map: (leaf: Block.Leaf, index: Ordinal) =>
         val current: List[Name[CssClass]] =
@@ -635,10 +649,26 @@ extends CodeRenderer:
 
     val content: Html of Flow = Html.Fragment(slides*)
 
-    if schedule.nil then Div(`class` = cls(t"pyro-deck"), tabindex = t"0")(content, controls)
+    // A deck's schedule, its pace and its shape are said only where it has one, or where they
+    // are not the usual ones; the script plays by them, and shapes the stage. An attribute
+    // which is not said is one whose value is empty, which the script reads as not there.
+    val times: Text = if schedule.nil then t"" else t"[${schedule.map(_.toString.tt).join(t",")}]"
+    val speed: Text = if pace == 1.0 then t"" else pace.toString.tt
+    val shape: Text = if aspect == 16.0/9.0 then t"" else aspect.toString.tt
+    val style = cls(t"pyro-deck")
+
+    if schedule.nil && pace == 1.0 && aspect == 16.0/9.0
+    then Div(`class` = style, tabindex = t"0")(content, controls)
+    else if pace == 1.0 && aspect == 16.0/9.0
+    then Div(`class` = style, tabindex = t"0", `data-schedule` = times)(content, controls)
     else
-      val times: Text = t"[${schedule.map(_.toString.tt).join(t",")}]"
-      Div(`class` = cls(t"pyro-deck"), tabindex = t"0", `data-schedule` = times)(content, controls)
+      Div
+        ( `class`         = style,
+          tabindex        = t"0",
+          `data-schedule` = times,
+          `data-pace`     = speed,
+          `data-aspect`   = shape )
+        ( content, controls )
 
   private def table
     ( columns: List[Block.Column], rows: List[Block.Row], caption: Optional[List[Inline]] )

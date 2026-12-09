@@ -184,3 +184,23 @@ object ScrollTests extends Suite(m"Pyrocosm scroll tests"):
       TerminalRenderer().block(Block.Video(t"x.webm", t"a video"), 40).map(_.plain)
 
     . assert(_ == List(t"[a video] x.webm"))
+
+    // A deck's pace is in its markup only where it is not the usual one.
+    test(m"a deck says its pace where it is not the usual one"):
+      val leaf: Block.Leaf = Block.Leaf(List(Block.paragraph(t"one")))
+      def markup(deck: Block): Text = HtmlRenderer().block(deck).show
+
+      ( markup(Block.Deck(List(leaf), pace = 2.0)).contains(t"""data-pace="2.0""""),
+        markup(Block.Deck(List(leaf), List(1.0), 2.0)).contains(t"""data-pace="2.0""""),
+        markup(Block.Deck(List(leaf))).contains(t"data-pace") )
+
+    . assert(_ == (true, true, false))
+
+    test(m"a deck says its shape where its slides are not 16 by 9"):
+      val leaf: Block.Leaf = Block.Leaf(List(Block.paragraph(t"one")))
+      def markup(deck: Block): Text = HtmlRenderer().block(deck).show
+
+      ( markup(Block.Deck(List(leaf), aspect = 0.5625)).contains(t"""data-aspect="0.5625""""),
+        markup(Block.Deck(List(leaf))).contains(t"data-aspect") )
+
+    . assert(_ == (true, false))

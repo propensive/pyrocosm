@@ -161,14 +161,14 @@ object CodeStyles:
           .pyro-atom {
             display: inline-block; white-space: pre; border-radius: 2px;
             text-decoration: underline transparent;
-            transition: opacity 0.75s ease, background-color 0.75s ease, text-decoration-color 0.75s ease
+            transition: opacity calc(0.75s / var(--pyro-pace, 1)) ease, background-color calc(0.75s / var(--pyro-pace, 1)) ease, text-decoration-color calc(0.75s / var(--pyro-pace, 1)) ease
           }
         """ +
         // A mark on part of an atom is a span within it, which fades as a marked atom does.
         css"""
           .pyro-mark {
             border-radius: 2px; text-decoration: underline transparent;
-            transition: background-color 0.75s ease, text-decoration-color 0.75s ease
+            transition: background-color calc(0.75s / var(--pyro-pace, 1)) ease, text-decoration-color calc(0.75s / var(--pyro-pace, 1)) ease
           }
         """ +
         // A frame's marks, on its atoms or on the parts of them its notes cover: they fade out before a step and the target's fade
@@ -195,10 +195,10 @@ object CodeStyles:
         // comes and goes with the frame's marks.
         css"""
           .pyro-focusing code span[class*="pyro-accent-"]:not(.pyro-note-focus *):not(.pyro-marked-focus) {
-            opacity: 0.3; transition: opacity 0.75s ease
+            opacity: 0.3; transition: opacity calc(0.75s / var(--pyro-pace, 1)) ease
           }
         """ +
-        css".pyro-animated .pyro-marker { display: block; transition: opacity 0.75s ease }" +
+        css".pyro-animated .pyro-marker { display: block; transition: opacity calc(0.75s / var(--pyro-pace, 1)) ease }" +
         // The page's timeline, which the script makes when any frame has a time: a bar at the
         // foot of the page with play, the clock and a scrubber.
         css"""
