@@ -226,6 +226,20 @@ panels are dropped first as space shrinks, then `Important`; `Essential` always 
 become `Pane.Widget`s whose `Fixture` re-renders their `Live` blocks; `Form.run` supplies the
 event loop, Tab focus ring, throttled repaint, and inline/fullscreen occupancy.
 
+**Without a terminal.** A session needs a terminal for its output, to draw on, and for its
+input, to read keys from. `Medium.detect` says whether a command has both (`Screen`) or not
+(`Stream`: its output is a file or a pipe, or its input is), from what the launcher reports of
+the client's streams, and the choice follows from it alone — no flag asks for one or the other.
+`Frontends.console` is the frontend an application runs: a `TerminalFrontend` on a screen, and
+on a stream a `PlainFrontend`, which prints the interface's main panel (its `Primary`, else its
+`Transcript`) once, as plain text, when the interface is at rest. The title, the controls, the
+other panels, the hints and the activities — the gauges of work in progress — belong to a
+screen and are not printed, nor is a block which still animates. A run's board
+(`Boards.show`) is not shown on a stream at all: it is gone from a screen once the run is
+over, and the report the tool prints after it is the whole of the output. `Medium.stdio` gives
+the streams to print that report through, with no escape sequences where the output is not a
+terminal.
+
 ### Web (`src/web`, on Honeycomb, Cataclysm, Graffiti, Perihelion)
 
 `Block → Html of Flow` with semantic HTML and a checked stylesheet; web-native enrichment
@@ -808,7 +822,8 @@ every dispatch arm uses), `Tool.usage` (generated from the subcommands), `Tool.c
 `Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves, with its ticker),
 and the `decodables`/`interpretables` givens. The model has `Markdowns` (the one Markdown
 conversion, with hooks), `Progress` and `Tels.headed`; the terminal `standardRendering`,
-`TerminalRenderer.print` and `Boards.reporter`; the compiler `Classpaths` and
+`TerminalRenderer.print`, `Boards.reporter`, and `Medium`, `Frontends.console` and
+`Boards.board` (a screen or a stream, and what is shown on each); the compiler `Classpaths` and
 `Notices.diagnostics`; the notes a byte-bodied `Recordable` and the operations a census needs.
 
 **Shares.** What one tool knows and another wants — Fuel's line about each entity of an API,

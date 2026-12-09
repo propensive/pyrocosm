@@ -128,7 +128,8 @@ object settings:
     "escritoire-core", "dendrology-dag", "dendrology-tree", "tessellate-core", "harlequin-ansi",
     "profanity-core", "turbulence-stdio", "hieroglyph-core", "iridescence-core", "parasite-jvm",
     "escapade-graphics", "anticipation-gfx", "hallucination-core", "hallucination-formats",
-    "monotonous-core")
+    "monotonous-core",
+    "ethereal-core")  // Resident, which says whether the client's streams are a terminal
   . map(component(soundness))
 
   // What a block of code is drawn with: honeycomb's HTML and cataclysm's CSS, and no server.
