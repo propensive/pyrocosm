@@ -829,7 +829,7 @@ extends Tether.Host, scala.caps.Pure:
 
             val tether: Tether = Tether(peer, hostname(session.peer.version), session, theirs, this)
             val sent: Instant over Unix = now()
-            tether.send(Wire.Ping(Uuid(), sent, note))
+            tether.send(Wire.Ping(Uuid()(using capricious.Random.secure), sent, note))
 
             // The answer is the first `pong`; the snapshot the other end sends first is read
             // past, as is anything else.
