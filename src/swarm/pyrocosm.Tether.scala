@@ -239,7 +239,7 @@ class Tether
   // Says `ping` and waits for the `pong` which answers it, which `read` delivers; the round
   // trip's duration, or nothing if no pong came in time.
   def ask(note: Text)(using Monitor): Optional[(Wire.Pong, Duration)] =
-    val id: Uuid = Uuid()
+    val id: Uuid = Uuid()(using capricious.Random.secure)
     val promise: Promise[Wire.Pong] = Promise()
     mutex { asked = (id, promise) :: asked }
     val sent: Instant over Unix = now()
@@ -251,7 +251,7 @@ class Tether
   // Asks the other end to do `command`, and waits for its reply, which `read` delivers; nothing
   // if none came in time.
   def request(command: Text, argument: Text)(using Monitor): Optional[Wire.Reply] =
-    val id: Uuid = Uuid()
+    val id: Uuid = Uuid()(using capricious.Random.secure)
     val promise: Promise[Wire.Reply] = Promise()
     mutex { requested = (id, promise) :: requested }
     send(Wire.Request(id, command, argument))
