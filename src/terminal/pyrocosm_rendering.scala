@@ -22,7 +22,7 @@
                                                                                                   */
 package pyrocosm
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 
 // The givens every tool imports to render blocks in a terminal — the table style, the text
 // metric and the gauge palette — by one import, `import pyrocosm.standardRendering.given`, so that

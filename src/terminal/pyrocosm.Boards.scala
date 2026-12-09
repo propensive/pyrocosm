@@ -26,7 +26,7 @@ import java.util.concurrent as juc
 
 import scala.caps
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 import gigantism.Every
 import pyrocosm.Board
 
@@ -37,42 +37,51 @@ import pyrocosm.Board
 // `show` returns, so whatever the caller prints next — the report — lands on the ordinary
 // screen. Leaving the board (Escape, Ctrl+C, Ctrl+D) before the work is done marks the board
 // `aborted`, for the work to notice.
+//
+// Where the output is not a terminal (see `Medium`) there is no board to show: `show` only
+// runs the work, and what the caller prints next is the whole of the output.
 object Boards:
+  // A board for a run, where there is a screen to show it on; and none otherwise, so that a
+  // `reporter` prints each problem as it is found.
+  def board(title: Text)(using Resident): Optional[Board] =
+    if Medium.detect == Medium.Screen then Board(title) else Unset
+
   extension (board: Board)
     def show[result]
       ( grace:     Long                = 1000L,
         occupancy: Optional[Tui.Occupancy] = Unset,
         theme:     TerminalTheme       = TerminalTheme.default )
       ( work: => result )
-      ( using Console, Monitor, Probate, Environment, Every[Terminal.Feature],
+      ( using Resident, Console, Monitor, Probate, Environment, Every[Terminal.Feature],
               Tactic[Terminal.Error], Text is Measurable, Hyphenation, Table.Style, Gauging,
               Gaugeable.Glyphs, Tui.Block.Anchoring, Tui.Block.Growth, Tui.Block.Shrink )
     :   result =
 
-      val frontend: TerminalFrontend =
-        caps.unsafe.unsafeAssumePure(TerminalFrontend(occupancy, theme))
+      if Medium.detect == Medium.Stream then work else
+        val frontend: TerminalFrontend =
+          caps.unsafe.unsafeAssumePure(TerminalFrontend(occupancy, theme))
 
-      val finished: Atomic[Boolean] = Atomic(false)
-      val closed: Promise[Unit] = Promise()
+        val finished: Atomic[Boolean] = Atomic(false)
+        val closed: Promise[Unit] = Promise()
 
-      // The painter is a task of the monitor in scope: it waits out the grace, and opens the
-      // frontend only if the work is still running after it.
-      async:
-        try
-          snooze((grace/1000.0)*Second)
+        // The painter is a task of the monitor in scope: it waits out the grace, and opens the
+        // frontend only if the work is still running after it.
+        async:
+          try
+            snooze((grace/1000.0)*Second)
 
-          if !finished() then
-            frontend.run(board.interface):
-              case Event.Closed => if !finished() then board.leave()
-              case _            => ()
-        catch case Survivable(_) => ()
-        finally closed.offer(())
+            if !finished() then
+              frontend.run(board.interface):
+                case Event.Closed => if !finished() then board.leave()
+                case _            => ()
+          catch case Survivable(_) => ()
+          finally closed.offer(())
 
-      try work
-      finally
-        finished() = true
-        frontend.stop()
-        safely(closed.await(5*Second))
+        try work
+        finally
+          finished() = true
+          frontend.stop()
+          safely(closed.await(5*Second))
 
   // Where a run's problems go: to the board as each is found, where there is one, or straight
   // to the terminal, so that it is seen at once either way; and every problem is kept, for the

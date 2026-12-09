@@ -27,7 +27,7 @@ import java.util as ju
 import scala.caps
 import scala.collection.mutable as scm
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 
 import columnAttenuation.ignoreAttenuation
 import dysasymptotics.linearSize

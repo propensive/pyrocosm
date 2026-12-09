@@ -1181,7 +1181,8 @@ object GalleryWeb extends Tool.Web:
 
   def stop(): Unit = frontend.let(_.stop())
 
-// `gallery` or `gallery terminal` runs the interface in the terminal; `gallery serve` serves it
+// `gallery` or `gallery terminal` runs the interface in the terminal — or, where its output is
+// not a terminal, prints its main panel plainly and ends (`Frontends.console`); `gallery serve` serves it
 // as a web page from the daemon (`Tool`'s, in the background, until `gallery serve stop`), and
 // `gallery serve <port>` interactively; `gallery static [columns] [section]` prints the
 // overview, or one
@@ -1206,15 +1207,17 @@ object gallery uses surveillance.Watcher:
         // The block's parameters are bound by name: left to inference under the `cli` block's
         // capture restriction, the invocation's root is created at the wrong level.
         execute:
-          (erased effectful: Effectful) ?=> (invocation: Invocation) ?=> command()(using invocation)
+          (erased effectful: Effectful) ?=> (invocation: Invocation) ?=>
+            command()(using invocation, summon[Resident])
 
-  private def command()(using invocation: Invocation): Exit =
+  private def command()(using invocation: Invocation, resident: Resident): Exit =
     // The invocation's capabilities are tracked; the frontend takes them as pure parameters,
     // so they are sealed once here, as flame does for every command.
     given Console = caps.unsafe.unsafeAssumePure(summon[Console])
     given Environment = caps.unsafe.unsafeAssumePure(invocation.environment)
 
-    given Stdio = caps.unsafe.unsafeAssumePure(invocation.stdio)
+    // Plain, with no escape sequences, where the output is not a terminal.
+    given Stdio = Medium.stdio(caps.unsafe.unsafeAssumePure(invocation.stdio))
 
     val words: List[Text] = invocation.arguments.map: (argument: Argument) => argument()
 
@@ -1239,7 +1242,7 @@ object gallery uses surveillance.Watcher:
         supervise:
           import parasite.probates.cancelProbate
           val (interface, handle) = Repl()
-          TerminalFrontend().run(interface)(handle)
+          Frontends.console().run(interface)(handle)
 
         Exit.Ok
 
@@ -1273,6 +1276,6 @@ object gallery uses surveillance.Watcher:
       case _ =>
         supervise:
           val session = GallerySession()
-          TerminalFrontend().run(session.interface)(session.handle)
+          Frontends.console().run(session.interface)(session.handle)
 
         Exit.Ok

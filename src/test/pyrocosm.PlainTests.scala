@@ -1,0 +1,159 @@
+                                                                                                  /*
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃                                                                                                  ┃
+┃    Pyrocosm, version 0.1.0.                                                                      ┃
+┃    © Copyright 2026 Jon Pretty, Propensive OÜ.                                                   ┃
+┃                                                                                                  ┃
+┃    The primary distribution site is:                                                             ┃
+┃                                                                                                  ┃
+┃        https://propensive.dev/pyrocosm/                                                          ┃
+┃                                                                                                  ┃
+┃    Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file     ┃
+┃    except in compliance with the License. You may obtain a copy of the License at                ┃
+┃                                                                                                  ┃
+┃        https://www.apache.org/licenses/LICENSE-2.0                                               ┃
+┃                                                                                                  ┃
+┃    Unless required by applicable law or agreed to in writing,  software distributed under the    ┃
+┃    License is distributed on an "AS IS" BASIS,  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,    ┃
+┃    either express or implied. See the License for the specific language governing permissions    ┃
+┃    and limitations under the License.                                                            ┃
+┃                                                                                                  ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+                                                                                                  */
+package pyrocosm
+
+import java.io as ji
+
+import soundness.{Channel as _, Control as _, Filter as _, Glyph as _, Language as _, Origin as _,
+  Status as _, *}
+
+import ethereal.Terminus
+import palettes.solarizedDarkGaugePalette
+import tableStyles.thickTableStyle
+import textMetrics.uniformMetric
+
+// What a tool prints where its output is not a terminal: the choice of a screen or a stream,
+// and the main panel of an interface alone, plainly, once it has come to rest.
+object PlainTests extends Suite(m"Pyrocosm plain output tests"):
+  def run(): Unit =
+    given Environment = name => Unset
+
+    val colourful: Termcap = new Termcap:
+      def ansi: Boolean = true
+      def color: ColorDepth = ColorDepth.TrueColor
+
+    // A frontend printing into memory, through streams which say they are a terminal's.
+    def capture(run: PlainFrontend => Unit): Text =
+      val bytes = ji.ByteArrayOutputStream()
+      val out = ji.PrintStream(bytes, true, "UTF-8")
+      given Stdio = Stdio(out, out, null, colourful)
+      run(PlainFrontend(width = 40))
+      out.flush()
+      String(bytes.toByteArray, "UTF-8").nn.tt
+
+    def panel(id: Text, role: Panel.Role, content: Live[List[Block]]): Panel =
+      Panel(Panel.Id(id), role, Unset, content)
+
+    def lines(text: Text): List[Text] = text.cut(t"\n").map(_.trim).filter(!_.nil)
+
+    test(m"a screen needs a terminal for both input and output"):
+      List
+        ( Medium(Terminus.Terminal, Terminus.Terminal),
+          Medium(Terminus.Terminal, Terminus.Pipe),
+          Medium(Terminus.Pipe, Terminus.Terminal),
+          Medium(Terminus.Pipe, Terminus.Pipe) )
+
+    . assert(_ == List(Medium.Screen, Medium.Stream, Medium.Stream, Medium.Stream))
+
+    test(m"only the main panel of an interface is printed"):
+      val interface =
+        Interface
+          ( Inline.text(t"The title"),
+            List
+              ( panel(t"nav", Panel.Role.Navigation, Live(List(Block.paragraph(t"contents")))),
+                panel(t"main", Panel.Role.Primary, Live(List(Block.paragraph(t"the matter")))),
+                panel(t"log", Panel.Role.Log, Live(List(Block.paragraph(t"a message")))) ) )
+
+      lines(capture(_.run(interface)(_ => ())))
+
+    . assert(_ == List(t"the matter"))
+
+    test(m"a transcript is the main panel where nothing is primary"):
+      val interface =
+        Interface
+          ( Inline.text(t"The title"),
+            List
+              ( panel(t"nav", Panel.Role.Navigation, Live(List(Block.paragraph(t"contents")))),
+                panel(t"main", Panel.Role.Transcript, Live(List(Block.paragraph(t"an entry")))) ) )
+
+      lines(capture(_.run(interface)(_ => ())))
+
+    . assert(_ == List(t"an entry"))
+
+    test(m"styled content is printed without escape sequences"):
+      val content: List[Block] = List(Block.Notice(Tone.Failure, Unset, List(Block.paragraph(t"bad"))))
+      val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, Live(content))))
+      val output = capture(_.run(interface)(_ => ()))
+      (output.contains(t"bad"), output.contains(t"\u001b"))
+
+    . assert(_ == (true, false))
+
+    test(m"the frontend closes once it has printed"):
+      val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, Live(Nil))))
+      var events: List[Event] = Nil
+      capture(_.run(interface) { event => events = event :: events })
+      events
+
+    . assert(_ == List(Event.Closed))
+
+    test(m"nothing is printed until the work in flight is over, and no gauge of it then"):
+      val content: Live[List[Block]] = Live(List(Block.paragraph(t"first")))
+      val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, content)))
+      interface.activities() = List(Activity(t"work", Inline.text(t"working"), Status.Fraction(0.5)))
+
+      val output = capture: frontend =>
+        val task: Runnable = () =>
+          Thread.sleep(100)
+          content() = List(Block.paragraph(t"first"), Block.paragraph(t"second"))
+          interface.activities() = Nil
+
+        val worker = Thread(task)
+
+        worker.start()
+        frontend.run(interface)(_ => ())
+        worker.join()
+
+      lines(output)
+
+    . assert(_ == List(t"first", t"second"))
+
+    test(m"a frontend stopped while the work is in flight prints what is at rest"):
+      val spinner: Block = Block.Gauge(Status.Indeterminate(), Inline.text(t"thinking"))
+      val content: Live[List[Block]] = Live(List(Block.paragraph(t"settled"), spinner))
+      val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, content)))
+      interface.activities() = List(Activity(t"work", Inline.text(t"working"), Status.Indeterminate()))
+
+      val output = capture: frontend =>
+        val task: Runnable = () =>
+          Thread.sleep(100)
+          frontend.stop()
+
+        val stopper = Thread(task)
+
+        stopper.start()
+        frontend.run(interface)(_ => ())
+        stopper.join()
+
+      lines(output)
+
+    . assert(_ == List(t"settled"))
+
+    test(m"a stream's termcap writes styled text as its characters alone"):
+      val bytes = ji.ByteArrayOutputStream()
+      val out = ji.PrintStream(bytes, true, "UTF-8")
+      given Stdio = Medium.plain(Stdio(out, out, null, colourful))
+      Out.println(e"$Bold(strong)")
+      out.flush()
+      String(bytes.toByteArray, "UTF-8").nn.tt.trim
+
+    . assert(_ == t"strong")

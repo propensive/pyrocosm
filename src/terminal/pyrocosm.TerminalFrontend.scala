@@ -28,7 +28,7 @@ import java.util.concurrent.locks as jucl
 
 import scala.caps
 
-import soundness.*
+import soundness.{Control as _, Status as _, *}
 
 import dysasymptotics.linearSize
 import gigantism.Every
