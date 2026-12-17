@@ -26,8 +26,6 @@ import scala.reflect.ClassTag
 
 import soundness.*
 
-import dysasymptotics.{linearEdit, linearSize}
-
 // A hint is something a renderer *may* honour, never something the application depends on. The
 // bag is open and typed: any renderer looks up the hint types it understands and ignores the
 // rest, so a web-only hint on a panel shown in the terminal costs nothing.
@@ -42,4 +40,4 @@ case class Hints(hints: List[Hint]):
     hints.sweep { case value: hint => value }.head
 
   def has[hint <: Hint: ClassTag]: Boolean = apply[hint].present
-  def + (hint: Hint): Hints = Hints(hints :+ hint)
+  def + (hint: Hint): Hints = Hints(hints + List(hint))

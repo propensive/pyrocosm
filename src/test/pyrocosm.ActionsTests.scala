@@ -25,7 +25,6 @@ package pyrocosm
 import soundness.{Channel as _, Control as _, Service as _, Status as _, *}
 
 import codepages.utf8Codepage
-import dysasymptotics.{linearAccess, linearSize}
 import httpBackends.javaNetHttp
 import internetAccess.online
 import logging.silentLogging

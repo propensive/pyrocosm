@@ -24,7 +24,6 @@ package pyrocosm
 
 import soundness.*
 
-import dysasymptotics.{linearEdit, linearSize}
 import errorDiagnostics.emptyDiagnostics
 import strategies.throwUnsafely
 
@@ -405,12 +404,12 @@ trait WebTheme:
           t"menubar" -> menubar, t"on-menubar" -> onMenubar )
 
     val tones: List[(Text, Chroma)] =
-      Tone.values.foldLeft(Nil: List[(Text, Chroma)]): (acc, tone0) =>
-        acc :+ (t"tone-${tone0.toString.tt.lower}" -> tone(tone0))
+      Tone.values.foldRight(Nil: List[(Text, Chroma)]): (tone0, rest) =>
+        (t"tone-${tone0.toString.tt.lower}" -> tone(tone0)) :: rest
 
     val accents: List[(Text, Chroma)] =
-      Token.Accent.values.foldLeft(Nil: List[(Text, Chroma)]): (acc, accent0) =>
-        acc :+ (t"accent-${accent0.toString.tt.lower}" -> accent(accent0))
+      Token.Accent.values.foldRight(Nil: List[(Text, Chroma)]): (accent0, rest) =>
+        (t"accent-${accent0.toString.tt.lower}" -> accent(accent0)) :: rest
 
     val traceNames: List[(Text, Chroma)] =
       List(t"trace-file" -> traceFile, t"trace-method" -> traceMethod, t"trace-line" -> traceLine)
@@ -425,8 +424,8 @@ trait WebTheme:
   // A code block's colours alone: its ground, its text and its token accents.
   def codeColours: List[(Text, Chroma)] =
     val accents: List[(Text, Chroma)] =
-      Token.Accent.values.foldLeft(Nil: List[(Text, Chroma)]): (acc, accent0) =>
-        acc :+ (t"code-accent-${accent0.toString.tt.lower}" -> codeAccent(accent0))
+      Token.Accent.values.foldRight(Nil: List[(Text, Chroma)]): (accent0, rest) =>
+        (t"code-accent-${accent0.toString.tt.lower}" -> codeAccent(accent0)) :: rest
 
     List(t"code-bg" -> codeBackground, t"code-fg" -> codeForeground) + accents
 
@@ -439,8 +438,8 @@ trait WebTheme:
           t"inline-bg" -> lightCodeBackground )
 
     val accents: List[(Text, Chroma)] =
-      Token.Accent.values.foldLeft(Nil: List[(Text, Chroma)]): (acc, accent0) =>
-        acc :+ (t"code-accent-${accent0.toString.tt.lower}" -> lightCodeAccent(accent0))
+      Token.Accent.values.foldRight(Nil: List[(Text, Chroma)]): (accent0, rest) =>
+        (t"code-accent-${accent0.toString.tt.lower}" -> lightCodeAccent(accent0)) :: rest
 
     grounds + accents
 

@@ -24,7 +24,6 @@ package pyrocosm
 
 import soundness.*
 
-import dysasymptotics.linearEdit
 import filesystemBackends.javaBaseFilesystem
 import filesystemOptions.dereferenceSymlinks
 import filesystemTraversal.preOrderTraversal
@@ -108,16 +107,17 @@ object Blobs:
   class Assembly(store: Store):
     private val mutex: Mutex = Mutex()
 
-    @scala.caps.unsafe.untrackedCaptures
-    private var parts: Map[Text, List[Data]] = Map()
+    // The chunks of each blob still arriving, newest first: written in place, under the
+    // mutex, so that a chunk costs the same however many blobs are in transit.
+    private val parts: Registry.Shared[Text, List[Data]] = Registry.Shared()
 
     def receive(digest: Text, data: Data, last: Boolean): Optional[Boolean] = mutex:
-      val sofar: List[Data] = data :: parts(digest).or(Nil)
-
       if !last then
-        parts = parts.define(digest, sofar)
+        parts: registry =>
+          registry(digest) = data :: registry.fetch(digest, Nil)
+
         Unset
       else
-        parts = parts.omit(digest)
+        val sofar: List[Data] = data :: parts(_.pull(digest, Nil))
         val whole: Data = Frames.join(sofar.reverse)
         store.put(digest, whole)

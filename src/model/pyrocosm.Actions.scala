@@ -24,8 +24,6 @@ package pyrocosm
 
 import soundness.*
 
-import dysasymptotics.linearSize
-
 // What a run of blocks can do: the actions it offers for selection, and whether anything in it
 // animates. Both frontends recompute these from the live content on every paint, so they are
 // always current, and a frontend validates an incoming action id against `of`.
@@ -136,9 +134,20 @@ object Actions:
   // How many leading blocks are settled: every block before the first that animates. A
   // transcript's settled entries are history, which an inline frontend commits to the
   // scrollback.
-  def settled(blocks: List[Block]): Int =
-    blocks.where { (block: Block) => animatedBlock(block) }.lay(blocks.size): (index: Ordinal) =>
-      index.n0
+  def settled(blocks: List[Block]): Int = census(blocks)(0)
+
+  // How many leading blocks are settled, and how many blocks there are, from one pass over
+  // them: a frontend asks both of a transcript each time it is assigned.
+  private[pyrocosm] def census(blocks: List[Block]): (Int, Int) =
+    @tailrec
+    def recur(rest: List[Block], count: Int, settled: Int): (Int, Int) = rest match
+      case block :: more =>
+        recur(more, count + 1, if settled < 0 && animatedBlock(block) then count else settled)
+
+      case _ =>
+        (if settled < 0 then count else settled, count)
+
+    recur(blocks, 0, -1)
 
   private def animatedBlock(block: Block): Boolean = block match
     case Block.Gauge(Status.Indeterminate(), _)            => true

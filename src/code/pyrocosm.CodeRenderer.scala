@@ -25,7 +25,7 @@ package pyrocosm
 import soundness.*
 
 import attributives.textAttributive
-import dysasymptotics.{linearEdit, linearSize}
+import dysasymptotics.linearSize
 import htmlDoms.whatwg
 import htmlDoms.whatwg.*
 // `Em` and `Span` are imported by name, so they mean the HTML elements and not the names the
@@ -154,13 +154,13 @@ trait CodeRenderer:
           else A(href = url, `class` = classes, title = title)(token.text)
 
         case Inline.Destination.Internal(action) =>
-          val style = classes :+ cls(t"pyro-action")
+          val style = classes + List(cls(t"pyro-action"))
 
           if token.hint.absent then A(href = t"#", id = action.id, `class` = style)(token.text)
           else A(href = t"#", id = action.id, `class` = style, title = title)(token.text)
 
         case local: Inline.Destination.Local =>
-          val style = classes :+ cls(t"pyro-locate")
+          val style = classes + List(cls(t"pyro-locate"))
 
           if token.hint.absent then A(href = href(local), `class` = style)(token.text)
           else A(href = href(local), `class` = style, title = title)(token.text)

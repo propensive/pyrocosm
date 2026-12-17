@@ -25,7 +25,7 @@ package pyrocosm
 import soundness.{Channel as _, Control as _, Filter as _, Glyph as _, Language as _, Origin as _,
   Status as _, *}
 
-import dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.linearAccess
 import formatting.indentedCssFormatting
 import palettes.solarizedDarkGaugePalette
 import tableStyles.thickTableStyle

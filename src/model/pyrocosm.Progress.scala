@@ -24,8 +24,6 @@ package pyrocosm
 
 import soundness.*
 
-import dysasymptotics.linearEdit
-
 object Progress:
   // Progress as one captioned gauge, the activity of a board, which has no destination, as a
   // board is the run's own view; `state` is whatever the run says beside it ("2 failures").
@@ -37,38 +35,50 @@ object Progress:
 // beside it. The work is counted in units of fixed weight — the phases, each weighted by the
 // tool, which also captions them — and the fraction is the weight done over the weight planned;
 // a count not known until a phase begins is guessed until it is, and said again when known.
-// The counts are read and written under the lock, from the run's thread and the board's.
+// The counts are read and written under the lock, from the run's thread and the board's; they
+// are kept in registries, written in place, so that a step costs the same however many phases
+// there are.
 final class Progress[phase: Discernible](weight: phase => Int, caption: phase => Text):
-  private var totals: Map[phase, Int] = Map()
-  private var done: Map[phase, Int] = Map()
+  private val totals: Registry.Shared[phase, Int] = Registry.Shared()
+  private val done: Registry.Shared[phase, Int] = Registry.Shared()
 
   @scala.caps.unsafe.untrackedCaptures
   @volatile
   private var current: Optional[(phase, Int, Int)] = Unset
 
   // How much of a phase there is; said again when a guess gives way to a count.
-  def plan(phase: phase, total: Int): Unit = synchronized { totals = totals.define(phase, total.max(0)) }
+  def plan(phase: phase, total: Int): Unit = synchronized { totals(_(phase) = total.max(0)) }
 
   // One more unit of a phase done.
   def step(phase: phase, count: Int = 1): Unit = synchronized:
-    val now: Int = done(phase).or(0) + count
-    done = done.define(phase, now)
-    current = (phase, now, totals(phase).or(now))
+    val now: Int = done(_.fetch(phase, 0)) + count
+    done(_(phase) = now)
+    current = (phase, now, totals(_.fetch(phase, now)))
 
   // A phase done whole, whatever was planned for it.
   def finish(phase: phase): Unit =
-    synchronized { done = done.define(phase, totals(phase).or(1)) }
+    synchronized:
+      val total: Int = totals(_.fetch(phase, 1))
+      done(_(phase) = total)
+
     step(phase, 0)
 
   // The weight done over the weight planned.
   def fraction: Double = synchronized:
+    // The phases planned, each with its total, as they stand: taken out of the registry, so
+    // that nothing of the tool's is called while it is held.
+    val planning: List[(phase, Int)] = totals: registry =>
+      var entries: List[(phase, Int)] = Nil
+      registry.each: (phase, total) => entries = (phase, total) :: entries
+      entries
+
     // The weight of each phase's count, as `count` takes it from the phase and its total.
     def weighed(count: (phase, Int) => Int): Double =
-      totals.to[List].fold(0.0): (sum, entry) =>
+      planning.fold(0.0): (sum, entry) =>
         sum + (count(entry(0), entry(1))*weight(entry(0))).toDouble
 
     val planned: Double = weighed((_, total) => total)
-    val completed: Double = weighed((phase, total) => done(phase).or(0).min(total))
+    val completed: Double = weighed((phase, total) => done(_.fetch(phase, 0)).min(total))
 
     if planned == 0.0 then 0.0 else (completed/planned).min(1.0)
 
