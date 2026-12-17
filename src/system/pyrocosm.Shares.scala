@@ -96,7 +96,7 @@ object Shares:
   // it could not be published — another process is publishing there, or the file could not be
   // written — and what was published before stays.
   def publish[value: Tel.Encodable](path: Path on Linux, value: value)
-    ( using value is stratiform.TelSchematic over Tels.Type )
+    ( using value is stratiform.Tels.Schematic over Tels.Type )
   :   Boolean =
 
     safely(value.ratel).lay(false): image =>

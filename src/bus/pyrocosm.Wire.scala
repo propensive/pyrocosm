@@ -28,7 +28,6 @@ import soundness.{Channel as _, *}
 
 import alphabets.hexLowerCase
 import codepages.utf8Codepage
-import stratiform.TelSchematic
 
 // One tool's daemon, as a node of the swarm: the machine it runs on — its hostname, and the
 // fingerprint of the machine's certificate, by which two nodes know they share a machine — the
@@ -122,7 +121,7 @@ object Bus:
   // the event's `kind`; carrying the schema within the document, so that any node could show
   // it as TEL, waits on stratiform exposing a schema as a document.
   inline def payload[value: Encodable in Tel](value: value)
-    ( using schematic: value is TelSchematic over Tels.Type )
+    ( using schematic: value is Tels.Schematic over Tels.Type )
   :   Data =
 
     import Channel.derivation.throwing
@@ -130,7 +129,7 @@ object Bus:
 
   // A payload as the type it was made from, if it is one.
   inline def parse[value: Tel.Decodable](payload: Data)
-    ( using schematic: value is TelSchematic over Tels.Type )
+    ( using schematic: value is Tels.Schematic over Tels.Type )
   :   Optional[value] =
 
     import Channel.derivation.throwing
@@ -154,22 +153,22 @@ object Wire:
 
   // The model's leaf types with scalar codecs of their own (`pyrocosm_codecs.scala`), which the
   // schema must know as scalars too.
-  given keypressSchematic: Keypress is TelSchematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given keypressSchematic: Keypress is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
 
-  given mathSchematic: archimedes.Math is TelSchematic over Tels.Type =
+  given mathSchematic: archimedes.Math is Tels.Schematic over Tels.Type =
     () => Tels.Scalar(Array.empty)
 
-  given boltSchematic: fulminate.Bolt is TelSchematic over Tels.Type =
+  given boltSchematic: fulminate.Bolt is Tels.Schematic over Tels.Type =
     () => Tels.Scalar(Array.empty)
 
-  given toneSchematic: Tone is TelSchematic over Tels.Type = () => Tels.Scalar(Array.empty)
-  given glyphSchematic: Glyph is TelSchematic over Tels.Type = () => Tels.Scalar(Array.empty)
-  given standingSchematic: Standing is TelSchematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given toneSchematic: Tone is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given glyphSchematic: Glyph is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given standingSchematic: Standing is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
 
-  given accentSchematic: Token.Accent is TelSchematic over Tels.Type =
+  given accentSchematic: Token.Accent is Tels.Schematic over Tels.Type =
     () => Tels.Scalar(Array.empty)
 
-  given roleSchematic: Token.Role is TelSchematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given roleSchematic: Token.Role is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
 
   given instantEncodable: (Instant over Unix) is Tel.Encodable =
     Tel.Encodable(() => Morphology.Whole, Tel.Nature.Scalar): instant =>

@@ -25,18 +25,17 @@ package pyrocosm
 import soundness.*
 
 import alphabets.hexLowerCase
-import stratiform.TelSchematic
 
 // The scalar forms of the leaf types the remote module's documents carry, and every tool's
 // message types reuse: an instant is written as the milliseconds since the Unix epoch, a
 // fingerprint or any other bytes as hex, and an identifier as its text. Imported with
 // `import Scalars.given` wherever a document holding one is derived.
 object Scalars:
-  given instantSchematic: (Instant over Unix) is TelSchematic over Tels.Type =
+  given instantSchematic: (Instant over Unix) is Tels.Schematic over Tels.Type =
     () => Tels.Scalar(Array.empty)
 
-  given dataSchematic: Data is TelSchematic over Tels.Type = () => Tels.Scalar(Array.empty)
-  given uuidSchematic: Uuid is TelSchematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given dataSchematic: Data is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given uuidSchematic: Uuid is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
 
   given instantEncodable: (Instant over Unix) is Tel.Encodable =
     Tel.Encodable(() => Morphology.Whole, Tel.Nature.Scalar): instant =>

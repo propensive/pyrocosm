@@ -26,7 +26,7 @@ package pyrocosm
 // definitions, since a wildcard import beats a package member declared in another file.
 import soundness.{Codecs as _, Language as _, *}
 
-import dysasymptotics.linearSize
+import dysasymptotics.{linearEdit, linearSize}
 
 // Phrasing content: the things which occur *within* a line of text. Comparable to Markdown's
 // inline nodes, with its two kinds of emphasis (stress and importance), and richer in the ways
@@ -39,7 +39,7 @@ object Inline:
   // is stable across processes, as an action's handle is not, so it can be bookmarked and
   // opened directly; the frontend tells the application which page was opened as an
   // `Event.Located`.
-  enum Destination:
+  enum Destination derives Discernible:
     case External(url: Text)
     case Internal(action: Action)
     case Local(path: Text, fragment: Optional[Text] = Unset)
@@ -83,7 +83,7 @@ object Inline:
 
   // The schema BinTEL is written under, anchored here as the codecs are, so that a consumer's
   // derivation finds it rather than deriving the model itself, which it cannot.
-  given telSchematic: Inline is stratiform.TelSchematic over Tels.Type = inlineTelSchematic
+  given telSchematic: Inline is stratiform.Tels.Schematic over Tels.Type = inlineTelSchematic
 
 enum Inline:
   case Textual(text: Text)

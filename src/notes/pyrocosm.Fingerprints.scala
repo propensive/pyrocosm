@@ -42,6 +42,7 @@ object Fingerprints:
     def parse(text: Text): Optional[Fingerprint] = if Hashes.valid(text) then text else Unset
 
     given showable: Fingerprint is Showable = fingerprint => fingerprint
+    given discernible: Fingerprint is Discernible = summon[Text is Discernible]
     given inspectable: Fingerprint is Inspectable = fingerprint => t"Fingerprint($fingerprint)"
 
   extension (fingerprint: Fingerprint)

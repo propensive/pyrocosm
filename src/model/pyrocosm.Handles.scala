@@ -46,7 +46,7 @@ object Handles:
 object Action:
   def apply(label: Text = ""): Action = new Action(Handles.fresh('a'), label)
 
-case class Action private (id: Text, label: Text)
+case class Action private (id: Text, label: Text) derives Discernible
 
 // A text field the user can edit.
 object Input:

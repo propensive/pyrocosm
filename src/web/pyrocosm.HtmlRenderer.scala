@@ -27,7 +27,7 @@ package pyrocosm
 import soundness.{Origin as _, *}
 
 import attributives.textAttributive
-import dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.{linearAccess, linearEdit, linearSize}
 import htmlDoms.whatwg
 import htmlDoms.whatwg.*
 // `Em` and `Span` are imported by name, so they mean the HTML elements and not the names the

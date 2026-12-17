@@ -24,7 +24,7 @@ package pyrocosm
 
 import soundness.*
 
-import dysasymptotics.linearSize
+import dysasymptotics.{linearEdit, linearSize}
 import errorDiagnostics.emptyDiagnostics
 import strategies.throwUnsafely
 

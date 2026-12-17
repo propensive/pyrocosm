@@ -1055,7 +1055,7 @@ object Tool:
       // The `Resident` extends `Entrypoint`, and `Completions.ensure` accepts a TRACKED
       // `Entrypoint^`, so the service is passed on with its capture intact, without laundering.
       given entrypoint: (Entrypoint^{service}) = service
-      given manual: Manual = Manual(prose = tool.prose, version = safely(tool.version.as[Semver]))
+      given manual: Manpages.Manual = Manpages.Manual(prose = tool.prose, version = safely(tool.version.as[Semver]))
 
       recover:
         // `exoskeleton.Install`, qualified: the bare name `Install` is the subcommand in `Tool.ui`.

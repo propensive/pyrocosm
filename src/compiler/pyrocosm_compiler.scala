@@ -134,15 +134,15 @@ private def markupInline(markup: Markup): Inline = markup match
 // tree; a message with no markup is its lines. Given the highlighted lines of the
 // file, the excerpt around the notice's span is cut from them, numbered, with the span marked.
 object Notices:
-  def tone(importance: anthology.Importance): Tone = importance match
-    case anthology.Importance.Error   => Tone.Failure
-    case anthology.Importance.Warning => Tone.Warning
-    case anthology.Importance.Info    => Tone.Info
+  def tone(importance: anthology.Compiler.Importance): Tone = importance match
+    case anthology.Compiler.Importance.Error   => Tone.Failure
+    case anthology.Compiler.Importance.Warning => Tone.Warning
+    case anthology.Compiler.Importance.Info    => Tone.Info
 
-  def style(importance: anthology.Importance): Block.Note.Style = importance match
-    case anthology.Importance.Error   => Block.Note.Style.Erroneous
-    case anthology.Importance.Warning => Block.Note.Style.Caution
-    case anthology.Importance.Info    => Block.Note.Style.Highlight
+  def style(importance: anthology.Compiler.Importance): Block.Note.Style = importance match
+    case anthology.Compiler.Importance.Error   => Block.Note.Style.Erroneous
+    case anthology.Compiler.Importance.Warning => Block.Note.Style.Caution
+    case anthology.Compiler.Importance.Info    => Block.Note.Style.Highlight
 
   // A compiler run with colour writes its escapes into the message; they are not markup.
   def stripAnsi(text: Text): Text = text.sub(r"\e\[[0-9;]*m", t"")
@@ -173,7 +173,7 @@ object Notices:
       if file.starts(t"$root/") then file.skip(root.length + 1) else file
 
     def reported(notice: anthology.Compiler.Notice): Boolean =
-      notice.importance != anthology.Importance.Info && !summary(notice)
+      notice.importance != anthology.Compiler.Importance.Info && !summary(notice)
 
     notices.filter(reported(_)).map: notice =>
       val diagnostic: Block.Diagnostic = Notices.diagnostic(notice, linesOf(notice.file), context)

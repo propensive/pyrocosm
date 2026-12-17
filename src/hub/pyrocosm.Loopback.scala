@@ -61,7 +61,7 @@ object Loopback:
     Http.Request(request.method, 1.1, request.host, request.target, headers, request.body)
 
   // A body of fixed bytes, as a request is sent with one: each pull streams them afresh.
-  def spring(data: Data): Spring[Data] = new Spring[Data]:
+  def spring(data: Data): Stream.Source[Data] = new Stream.Source[Data]:
     def apply()(using Tactic[Truncation.Error]): Stream[Data] over Credit = Stream(data)
 
   // A request's body, read to its `Content-Length` and no further; empty without one, or if it

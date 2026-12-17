@@ -24,10 +24,10 @@ package pyrocosm
 
 // `Service` is excluded from the umbrella: pyrocosm's own, declared in another file, would be
 // outranked by urticose's.
-import soundness.{Service as _, *}
+import soundness.{Registry as _, Service as _, *}
 
 import Journal.{Event, Obstacle, Party}
-import denominative.dysasymptotics.linearAccess
+import dysasymptotics.linearAccess
 
 // A tool's node: a leaf of the machine's hub. It finds the hub through the registry, keeps one
 // link to it — made again, after a pause which grows with each failure, whenever it ends —

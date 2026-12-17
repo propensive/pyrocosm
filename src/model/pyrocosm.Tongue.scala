@@ -53,7 +53,7 @@ object Tongue:
   object ja extends cosmopolite.Language(t"ja") { type Code = ja }
   trait ja
 
-  private val tongues: List[cosmopolite.Language] = List(en, fr, de, es, it, pt, pl, ru, zh, ja)
+  private val tongues: List[cosmopolite.Language { type Code >: Chrome }] = List(en, fr, de, es, it, pt, pl, ru, zh, ja)
 
   val chrome: List[Text] = tongues.map(_.code)
 

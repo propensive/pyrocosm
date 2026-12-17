@@ -31,4 +31,4 @@ import soundness.{Control as _, Status as _, *}
 object standardRendering:
   given tableStyle: Table.Style = tableStyles.thickTableStyle
   given metric: Char is Measurable = textMetrics.uniformMetric
-  given gaugePalette: (theme: TerminalTheme) => GaugePalette = theme.gaugePalette
+  given gaugePalette: (theme: TerminalTheme) => Gaugeable.Palette = theme.gaugePalette

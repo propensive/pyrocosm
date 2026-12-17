@@ -51,7 +51,7 @@ object Portal:
 // back; a browser's socket is tunnelled to the tool's. Nothing is rendered here: a tool's
 // pages are its own, and the hub knows only which tool is which.
 class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
-  ( using monitor: Monitor, probate: Probate, errorPage: WebserverErrorPage ):
+  ( using monitor: Monitor, probate: Probate, errorPage: Httpd.ErrorPage ):
 
   @volatile
   private var service: Optional[urticose.Service] = Unset

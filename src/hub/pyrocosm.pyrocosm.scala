@@ -24,7 +24,7 @@ package pyrocosm
 
 import java.nio.file as jnf
 
-import soundness.*
+import soundness.{Registry as _, *}
 
 import environments.javaBaseEnvironment
 import probates.cancelProbate

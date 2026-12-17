@@ -25,7 +25,7 @@ package pyrocosm
 import soundness.*
 
 import calendars.gregorianCalendar
-import denominative.dysasymptotics.linearSize
+import dysasymptotics.linearSize
 import eucalyptus.logFormats.textLevelLogFormat
 import timeFormats.iso8601TimeFormat
 

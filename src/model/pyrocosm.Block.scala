@@ -512,7 +512,11 @@ object Block:
       tone:   Optional[Tone]   = Unset,
       action: Optional[Action] = Unset )
 
-  case class Edge(from: Text, to: Text)
+  // A vertex is its `id`: that is what an edge names, and what a graph keys its vertices by.
+  object Vertex:
+    given discernible: Vertex is Discernible = Discernible.by[Vertex](_.id)
+
+  case class Edge(from: Text, to: Text) derives Discernible
 
   object Graph:
     def of(dag: Dag[Vertex]): Graph =
@@ -623,7 +627,7 @@ object Block:
   given telDecodable: Block is Tel.Decodable = Codecs.blockDecodable
 
   // The schema BinTEL is written under, anchored here as the codecs are (see `Inline`).
-  given telSchematic: Block is stratiform.TelSchematic over Tels.Type = blockTelSchematic
+  given telSchematic: Block is stratiform.Tels.Schematic over Tels.Type = blockTelSchematic
 
 enum Block:
   case Paragraph(content: List[Inline])

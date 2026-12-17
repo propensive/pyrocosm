@@ -30,7 +30,7 @@ import soundness.*
 // instance for harlequin's `SourceCode` converts in a JVM-only module.
 object Token:
   // An accent is a colour category and nothing more; one palette maps each to one colour.
-  enum Accent:
+  enum Accent derives Discernible:
     case Error, Number, String, Term, Typal, Keyword, Symbol, Parens, Modifier, Unparsed, Command
     // A comment, set apart from the code; and text put in place of code, which is not code
     // (an elision, `...`), set in italics.
@@ -56,7 +56,7 @@ object Token:
 
   // Whether a term or type token is a definition or a use of one; a styling policy may set
   // bindings in italic, say, on top of the accent's colour.
-  enum Role:
+  enum Role derives Discernible:
     case Binding, Usage
 
   def plain(text: Text): Token = Token(text, Accent.Unparsed)
@@ -225,6 +225,7 @@ case class Token
     link:    Optional[Inline.Destination] = Unset,
     chained: Boolean                      = false,
     hint:    Optional[Text]               = Unset )
+derives Discernible
 
 object Language:
   val Scala: Language = Language("scala")

@@ -25,7 +25,6 @@ package pyrocosm
 import soundness.*
 
 import alphabets.hexLowerCase
-import stratiform.TelSchematic
 
 // A message channel between two Pyrocosm tools over a `coaxial.Duplex`: length-prefixed frames,
 // each either a BinTEL document of the tool's own message type or a run of raw bytes that
@@ -120,7 +119,7 @@ object Channel:
 
   // A decode failure throws, and a caller wraps it in `safely`.
   inline def decode[message: Tel.Decodable](data: Data)
-    ( using message is TelSchematic over Tels.Type )
+    ( using message is Tels.Schematic over Tels.Type )
   :   message =
 
     unsafely(Bintel.read[message](data))
@@ -133,7 +132,7 @@ object Channel:
   // exception, which `safely` around `decode` absorbs.
   object derivation:
     given throwing: [error <: Hazard] => Tactic[error] =
-      scala.caps.unsafe.unsafeAssumePure[Tactic[error]](ThrowTactic[error]())
+      scala.caps.unsafe.unsafeAssumePure[Tactic[error]](Tactic.Throw[error]())
 
   def same(left: Data, right: Data): Boolean = Array.same(left, right)
 

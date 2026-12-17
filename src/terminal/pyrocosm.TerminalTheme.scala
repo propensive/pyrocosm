@@ -150,7 +150,7 @@ trait TerminalTheme:
 
   // The theme's colours for a gauge, by the roles a gauge draws with: the track is the ground
   // a little toward the foreground, the fill the accent, its leading edge the info tone.
-  def gaugePalette: GaugePalette =
+  def gaugePalette: Gaugeable.Palette =
     val ground: Color in Srgb = background.packed.srgb
     val ink: Color in Srgb = foreground.packed.srgb
     val rail: Color in Srgb = subdue(foreground, 0.15).packed.srgb
@@ -161,7 +161,7 @@ trait TerminalTheme:
     val warn: Color in Srgb = tone(Tone.Warning).packed.srgb
     val bad: Color in Srgb = tone(Tone.Failure).packed.srgb
 
-    new GaugePalette:
+    new Gaugeable.Palette:
       val background: Color in Srgb = ground
       val foreground: Color in Srgb = ink
       val track: Color in Srgb = rail
