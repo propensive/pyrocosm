@@ -24,7 +24,7 @@ package pyrocosm
 
 import soundness.{Control as _, *}
 
-import dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.linearSize
 
 // A panel whose trees alone have changed is sent as the nodes of them which changed, not as the
 // whole of its content: a tree of thousands of nodes, of which the page shown marks one and

@@ -22,5 +22,27 @@
                                                                                                   */
 package pyrocosm
 
+import soundness.*
+
 extension [value: Presentable as presentable](value: value)
   def exhibit: presentable.Form = presentable.exhibit(value)
+
+// Each element beside the one at its position in `others`, or `Unset` where they have run out:
+// what indexing `others` by each element's position gives, from one walk of both lists.
+private[pyrocosm] def beside[element, other](elements: List[element], others: List[other])
+:   List[(element, Optional[other])] =
+
+  @tailrec
+  def recur
+    ( elements: List[element], others: List[other], done: List[(element, Optional[other])] )
+  :   List[(element, Optional[other])] =
+
+    elements match
+      case element :: more => others match
+        case other :: rest => recur(more, rest, (element, other) :: done)
+        case _             => recur(more, Nil, (element, Unset) :: done)
+
+      case _ =>
+        done.reverse
+
+  recur(elements, others, Nil)

@@ -26,7 +26,7 @@ import scala.caps
 
 import soundness.*
 
-import dysasymptotics.{linearEdit, linearSize}
+import dysasymptotics.linearEdit
 
 object Live:
   extension [element](live: Live[List[element]])

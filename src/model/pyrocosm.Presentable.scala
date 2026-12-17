@@ -26,8 +26,6 @@ package pyrocosm
 // definitions, since a wildcard import beats a package member declared in another file.
 import soundness.*
 
-import dysasymptotics.linearAccess
-
 // A value's rich rendering: what `show` is to text and `inspect` is to a debugger, `exhibit` is
 // to an interface. An instance yields phrasing (`in Inline`) or flow (`in Block`) content, and
 // the renderers take it from there, so a value displays in the terminal and on the web through
@@ -85,8 +83,11 @@ object Presentable extends Presentable2:
       val rows: List[List[List[Inline]]] = list.map: (element: element) =>
         fields(element) { [field] => field => cell(contextual.exhibit(field)) }.to[List]
 
+      // The rows indexed, so that a column is read from each without a walk along it.
+      val indexed: List[Sequence[List[Inline]]] = rows.map(_.to[Sequence])
+
       val columns: List[Block.Column] = titles.indexed.map: (title, index) =>
-        val column = rows.map: (row: List[List[Inline]]) => row.at(index).or(Nil)
+        val column = indexed.map: (row: Sequence[List[Inline]]) => row.at(index).or(Nil)
         val isNumeric = numeric(column)
         val alignment = if isNumeric then Block.Alignment.End else Block.Alignment.Start
         val sizing = if isNumeric then Block.Sizing.Rigid else Block.Sizing.Paragraph

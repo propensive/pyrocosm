@@ -26,7 +26,7 @@ package pyrocosm
 // definitions, since a wildcard import beats a package member declared in another file.
 import soundness.{Codecs as _, Language as _, *}
 
-import dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.linearSize
 
 // Flow content: the things which occur one after another down a page or a pane. Comparable to
 // Markdown's block nodes, and richer: tables with layout semantics, records, notices, trees,
@@ -371,51 +371,66 @@ object Block:
             else
               placements = Placement(f, line, id) :: placements
 
-      val described: List[Slide] =
-        frames.indexed.map: (_, index: Ordinal) =>
-          val names: List[Text] = lineNames.reverse.filter(_(0) == index.n0).map(_(1))
-          val detail: Slide.Detail = details.at(index).or(Slide.Detail())
+      val named: List[(Int, Text)] = lineNames.reverse
 
-          Slide
-            ( index.n0, detail.label, detail.hold, names, detail.at, detail.language, detail.notes )
+      // Each slide with its detail, which is the usual one where none was given for it.
+      val detailed: List[(Slide, Slide.Detail)] =
+        beside(frames, details).indexed.map: (pair, index: Ordinal) =>
+          val names: List[Text] = named.filter(_(0) == index.n0).map(_(1))
+          val detail: Slide.Detail = pair(1).or(Slide.Detail())
 
+          val slide: Slide =
+            Slide
+              ( index.n0, detail.label, detail.hold, names, detail.at, detail.language,
+                detail.notes )
+
+          (slide, detail)
+
+      val described: List[Slide] = detailed.map(_(0))
       val placed: List[Placement] = placements.reverse
 
       // The line, by name, each atom of a slide is on.
       def lineOf(slide: Slide): Map[Text, Text] =
+        val lines: Sequence[Text] = slide.lines.to[Sequence]
+
         placed.filter(_.slide == slide.index).map: (placement: Placement) =>
-          placement.atom -> slide.lines.skip(placement.line).head.or(t"?")
+          placement.atom -> lines.at(placement.line.z).or(t"?")
 
         . to[Map]
 
+      val atomIds: List[Text] = atoms.map(_.id)
+
+      // Each slide but the first, beside the one before it.
+      val following: List[(Slide, Slide.Detail)] = detailed match
+        case _ :: rest => rest
+        case _         => Nil
+
       val transitions: List[Transition] =
-        described.indexed.bind: (slide: Slide, index: Ordinal) =>
-          described.skip(index.n0 - 1).head.lay(Nil): (previous: Slide) =>
-            if index.n0 == 0 then Nil else
-              val before: Map[Text, Text] = lineOf(previous)
-              val after: Map[Text, Text] = lineOf(slide)
-              val ids: List[Text] = atoms.map(_.id)
-              val detail: Slide.Detail = details.at(index).or(Slide.Detail())
+        beside(following, described).bind: (next, prior) =>
+          prior.lay(Nil: List[Transition]): (previous: Slide) =>
+            val (slide: Slide, detail: Slide.Detail) = next
+            val before: Map[Text, Text] = lineOf(previous)
+            val after: Map[Text, Text] = lineOf(slide)
 
-              val moved: List[Transition.Move] =
-                ids.bind: (id: Text) =>
-                  val from: Optional[Text] = before.at(id)
-                  val to: Optional[Text] = after.at(id)
+            val moved: List[Transition.Move] =
+              atomIds.bind: (id: Text) =>
+                val from: Optional[Text] = before.at(id)
+                val to: Optional[Text] = after.at(id)
 
-                  from.lay(Nil: List[Transition.Move]): (from: Text) =>
-                    to.lay(Nil: List[Transition.Move]): (to: Text) =>
-                      if from == to then Nil else List(Transition.Move(id, from, to))
+                from.lay(Nil: List[Transition.Move]): (from: Text) =>
+                  to.lay(Nil: List[Transition.Move]): (to: Text) =>
+                    if from == to then Nil else List(Transition.Move(id, from, to))
 
-              List(Transition
-                ( previous.index,
-                  slide.index,
-                  detail.transition,
-                  detail.duration,
-                  ids.filter { (id: Text) => before.defines(id) && !after.defines(id) },
-                  ids.filter { (id: Text) => after.defines(id) && !before.defines(id) },
-                  moved,
-                  previous.lines.filter(!slide.lines.has(_)),
-                  slide.lines.filter(!previous.lines.has(_)) ))
+            List(Transition
+              ( previous.index,
+                slide.index,
+                detail.transition,
+                detail.duration,
+                atomIds.filter { (id: Text) => before.defines(id) && !after.defines(id) },
+                atomIds.filter { (id: Text) => after.defines(id) && !before.defines(id) },
+                moved,
+                previous.lines.filter(!slide.lines.has(_)),
+                slide.lines.filter(!previous.lines.has(_)) ))
 
       Animation(atoms, described, placed, transitions)
 

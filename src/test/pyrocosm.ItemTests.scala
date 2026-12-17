@@ -30,7 +30,6 @@ import soundness.{Channel as _, Control as _, Filter as _, Glyph as _, Language 
 
 import codepages.utf8Codepage
 import discriminables.jsonByKindDiscriminable
-import dysasymptotics.{linearAccess, linearSize}
 import errorDiagnostics.emptyDiagnostics
 import formatting.compactJsonFormatting
 import formatting.indentedCssFormatting

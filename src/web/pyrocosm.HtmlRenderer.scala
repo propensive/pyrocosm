@@ -27,7 +27,7 @@ package pyrocosm
 import soundness.{Origin as _, *}
 
 import attributives.textAttributive
-import dysasymptotics.{linearAccess, linearEdit, linearSize}
+import dysasymptotics.linearSize
 import htmlDoms.whatwg
 import htmlDoms.whatwg.*
 // `Em` and `Span` are imported by name, so they mean the HTML elements and not the names the
@@ -711,18 +711,21 @@ extends CodeRenderer:
     // A row's note is a row of its own beneath it, whose rule the row above loses so that the
     // two read as one: one cell across every column, or in a table of fixed columns, the last
     // column's, so that the columns before it stand clear.
-    val bodyRows = rows.bind: (row: Block.Row) =>
-      val cells = columns.indexed.map: (column, index) =>
-        val style: List[Name[CssClass]] = columnClasses(column)
+    // Each column's classes, which every row's cell in it carries, and how many there are:
+    // found once for the table, and each row's cells read beside them in one walk.
+    val columnStyles: List[List[Name[CssClass]]] = columns.map(columnClasses(_))
+    val columnCount: Int = columns.size
 
-        row.cells.at(index).lay(Td(`class` = style)(Html.Fragment[Phrasing]())): cell =>
+    val bodyRows = rows.bind: (row: Block.Row) =>
+      val cells = beside(columnStyles, row.cells).map: (style, cell) =>
+        cell.lay(Td(`class` = style)(Html.Fragment[Phrasing]())): cell =>
           Td(`class` = style + solitaryClass(cell.content))(phrase(cell.content))
 
       val toned: List[Name[CssClass]] =
         row.tone.lay(Nil: List[Name[CssClass]]): tone => List(toneClass(tone))
 
       val classes: List[Name[CssClass]] =
-        if row.note.nil then toned else toned :+ cls(t"pyro-noted")
+        if row.note.nil then toned else toned + List(cls(t"pyro-noted"))
 
       def plain: Html of "tr" =
         row.id.lay(Tr(`class` = classes)(cells*)): id => Tr(id = id, `class` = classes)(cells*)
@@ -734,15 +737,15 @@ extends CodeRenderer:
         val note: Html of "tr" =
           if !fixed then
             Tr(`class` = cls(t"pyro-note-row") :: toned)
-              ( Td(colspan = columns.size)(phrase(row.note)) )
+              ( Td(colspan = columnCount)(phrase(row.note)) )
 
           else
-            val noteCells = columns.indexed.map: (column, index) =>
+            val noteCells = columnStyles.indexed.map: (style, index) =>
               val content: Html of Phrasing =
-                if index.n0 == columns.size - 1 then phrase(row.note)
+                if index.n0 == columnCount - 1 then phrase(row.note)
                 else Html.Fragment[Phrasing]()
 
-              Td(`class` = columnClasses(column))(content)
+              Td(`class` = style)(content)
 
             Tr(`class` = cls(t"pyro-note-row") :: toned)(noteCells*)
 
@@ -955,11 +958,11 @@ extends CodeRenderer:
         A(href = url, id = id, `class` = classes)(body)
 
       case Inline.Destination.Internal(action) if origin.absent =>
-        val style = classes :+ cls(t"pyro-action")
+        val style = classes + List(cls(t"pyro-action"))
         A(href = t"#", id = id, `class` = style, `data-action` = action.id)(body)
 
       case local: Inline.Destination.Local if origin.absent =>
-        A(href = href(local), id = id, `class` = classes :+ cls(t"pyro-locate"))(body)
+        A(href = href(local), id = id, `class` = classes + List(cls(t"pyro-locate")))(body)
 
       case _ =>
         Div(id = id, `class` = classes)(body)

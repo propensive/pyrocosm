@@ -26,8 +26,6 @@ package pyrocosm
 // definitions, since a wildcard import beats a package member declared in another file.
 import soundness.{Codecs as _, Language as _, *}
 
-import dysasymptotics.{linearEdit, linearSize}
-
 // Phrasing content: the things which occur *within* a line of text. Comparable to Markdown's
 // inline nodes, with its two kinds of emphasis (stress and importance), and richer in the ways
 // an application needs —
@@ -72,7 +70,9 @@ object Inline:
   // A fulminate message as a phrase: its nested emphasis levels collapse to the model's one.
   def message(message: Message): List[Inline] =
     message.fold[List[Inline]](Nil): (acc, next, level) =>
-      acc :+ (if level == 0 then Textual(next) else Emphasis(text(next)))
+      (if level == 0 then Textual(next) else Emphasis(text(next))) :: acc
+
+    . reverse
 
   // The TEL codecs, anchored here so that they resolve from any package. They are derived in
   // `Codecs`, a sibling object, because a derived decoder fails to typecheck under capture
