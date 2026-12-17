@@ -349,21 +349,26 @@ class Journal(limit: Int):
   @scala.caps.unsafe.untrackedCaptures
   private var next: Long = 0L
 
-  // Newest first.
+  // Oldest first, and indexed: the newest is added at the end and the oldest dropped from the
+  // start, neither of which touches the entries between; and since they are numbered in order
+  // with none missing, the first entry after a given number is found by its position.
   @scala.caps.unsafe.untrackedCaptures
-  private var entries: List[Entry] = Nil
+  private var entries: Sequence[Entry] = Sequence()
 
   def record(level: Log.Level, instant: Instant over Unix, message: Message): Unit = mutex:
     next += 1L
-    entries = (Entry(next, level, instant, message) :: entries).keep(limit)
+    val grown: Sequence[Entry] = entries :+ Entry(next, level, instant, message)
+    entries = if grown.size > limit then grown.skip(grown.size - limit.max(0)) else grown
 
   // The entries recorded after the one numbered `sequence`, at `level` or above, oldest first;
   // `since(0L)` is everything still held.
   def since(sequence: Long, level: Log.Level = Log.Level.Fine): List[Entry] = mutex:
-    def wanted(entry: Entry): Boolean =
-      entry.sequence > sequence && entry.level.ordinal >= level.ordinal
+    val held: Int = entries.size
 
-    entries.filter(wanted(_)).reverse
+    // The oldest entry held is numbered `next - held + 1`.
+    val first: Int = (sequence - (next - held)).max(0L).min(held.toLong).toInt
+
+    entries.skip(first).filter(_.level.ordinal >= level.ordinal).to[List]
 
   // The number of the newest entry, or zero if nothing has been recorded.
   def latest: Long = mutex(next)
