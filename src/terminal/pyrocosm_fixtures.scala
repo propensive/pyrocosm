@@ -26,7 +26,7 @@ import scala.caps
 
 import soundness.{Control as _, Status as _, *}
 
-import dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.linearSize
 
 // What one running session shares with its fixtures: which fixture was last painted focused
 // (so the frontend can give it Tab), and the state of an inline transcript: how many entries
@@ -122,7 +122,7 @@ extends Tui.Focus, Refreshable:
   private var known: AnyRef | Null = null
 
   @caps.unsafe.untrackedCaptures
-  private var actions0: List[Action] = Nil
+  private var actions0: Sequence[Action] = Sequence()
 
   @caps.unsafe.untrackedCaptures
   private var actionCount: Int = 0
@@ -133,11 +133,11 @@ extends Tui.Focus, Refreshable:
   private def examine(content: List[Block]): Unit =
     if !content.asInstanceOf[AnyRef].eq(known.asInstanceOf[AnyRef]) then
       known = content.asInstanceOf[AnyRef]
-      actions0 = Actions.of(content)
+      actions0 = Actions.of(content).to[Sequence]
       actionCount = actions0.size
       animated0 = Actions.animated(content)
 
-  private def actions: List[Action] = { examine(panel.content()); actions0 }
+  private def actions: Sequence[Action] = { examine(panel.content()); actions0 }
   private def selected: Optional[Action] = actions.at(selection.z)
 
   override def pulse: Optional[Int] = { examine(panel.content()); if animated0 then 80 else Unset }
@@ -145,12 +145,15 @@ extends Tui.Focus, Refreshable:
   // The content as a run of segments, each a top-level block (a group's members spliced in,
   // sharing its separator) rendered whole, or a table kept incrementally in a `TableCache`.
   // Segments persist between refreshes and are matched to the new content by position and
-  // identity: a table whose rows changed keeps its cache and updates it.
+  // identity: a table whose rows changed keeps its cache and updates it. The segments, and a
+  // block's lines, are indexed, so matching one by position and showing a window of the other
+  // cost nothing for what lies before them; and the height of them all is summed when they are
+  // made, not each time it is asked.
   private enum Segment:
     case Whole
       ( block:      Block,
         separator:  Boolean,
-        lines:      List[Teletype],
+        lines:      Sequence[Teletype],
         frame:      Long,
         selected:   Optional[Action],
         actionable: Boolean )
@@ -164,7 +167,11 @@ extends Tui.Focus, Refreshable:
       case Tabular(_, _, cache)        => cache.height
 
   @caps.unsafe.untrackedCaptures
-  private var segments: List[Segment] = Nil
+  private var segments: Sequence[Segment] = Sequence()
+
+  // The rows the segments span, separators included.
+  @caps.unsafe.untrackedCaptures
+  private var total: Int = 0
 
   @caps.unsafe.untrackedCaptures
   private var segmented: AnyRef | Null = null
@@ -201,7 +208,7 @@ extends Tui.Focus, Refreshable:
     val moved = frame != segmentFrame || selected0 != segmentSelected
 
     if fresh || moved then
-      val previous: List[Segment] = segments
+      val previous: Sequence[Segment] = segments
 
       segments =
         flatten(content).indexed.map: (pair, index) =>
@@ -231,22 +238,25 @@ extends Tui.Focus, Refreshable:
 
                 case _ =>
                   val actionable = !Actions.of(List(other)).nil
-                  val rendered = renderer.block(other, width, tick, selected0)
+                  val rendered = renderer.block(other, width, tick, selected0).to[Sequence]
                   Segment.Whole(other, separator, rendered, frame, selected0, actionable)
+
+        . to[Sequence]
+
+      total =
+        segments.fold(0): (sum, segment) =>
+          sum + (if segment.separator then 1 else 0) + segment.height
 
       segmented = content.asInstanceOf[AnyRef]
       segmentWidth = width
       segmentFrame = frame
       segmentSelected = selected0
 
-  private def heading(focused: Boolean): List[Teletype] =
-    panel.title.lay(Nil: List[Teletype]): title =>
+  private def heading(focused: Boolean): Sequence[Teletype] =
+    panel.title.lay(Sequence(): Sequence[Teletype]): title =>
       val text = renderer.phrase(title)
       val accent: Chroma = renderer.theme.tone(Tone.Accent)
-      List(if focused then e"$Bold(${Fg(accent)}($text))" else e"$Bold($text)")
-
-  private def total: Int =
-    segments.fold(0): (sum, segment) => sum + (if segment.separator then 1 else 0) + segment.height
+      Sequence(if focused then e"$Bold(${Fg(accent)}($text))" else e"$Bold($text)")
 
   // The minimum height: the content, for the panels which are short by nature; a few rows for
   // the rest, which scroll, so that a long primary panel does not starve the others.
@@ -269,7 +279,7 @@ extends Tui.Focus, Refreshable:
   // renders only the rows within the window.
   private def paint(canvas: Board^, focused: Boolean): Unit =
     refresh(canvas.width, focused)
-    val head: List[Teletype] = heading(focused)
+    val head: Sequence[Teletype] = heading(focused)
     val all = head.size + total
     val height = canvas.height.max(1)
     limit = (all - height).max(0)
@@ -287,12 +297,19 @@ extends Tui.Focus, Refreshable:
         canvas.put(line)
         row += 1
 
-    def slice(lines: List[Teletype], position: Int): Unit =
+    def slice(lines: Sequence[Teletype], position: Int): Unit =
       val keepFrom = (start - position).max(0)
-      val keepUntil = until - position
+      val keepUntil = (until - position).min(lines.size)
+      var index = keepFrom
 
-      if keepUntil > 0 && keepFrom < lines.size
-      then emit(lines.skip(keepFrom).keep(keepUntil - keepFrom))
+      // Bounded by the lines, and by the window.
+      while index < keepUntil do
+        lines.at(index.z).let: line =>
+          canvas.move(Prim, row.z)
+          canvas.put(line)
+          row += 1
+
+        index += 1
 
     slice(head, 0)
     var position = head.size
@@ -361,23 +378,47 @@ extends Refreshable:
       val until:   Int,
       val width:   Int,
       val frame:   Long,
-      val lines:   List[Teletype] )
+      val lines:   Sequence[Teletype] )
 
   @caps.unsafe.untrackedCaptures
   private var rendering: Optional[Rendering] = Unset
 
-  override def pulse: Optional[Int] = if Actions.animated(content()) then 80 else Unset
+  // How many blocks the content has and whether it animates, found once per content (by
+  // identity, since it is immutable): a transcript is asked both on every measure, every paint
+  // and every period query, and a cell that has not been assigned gives the same list each time.
+  // The answers are kept together with the list they are of, and replaced together.
+  private class Census(val content: List[Block], val count: Int, val animated: Boolean)
 
-  private def lines(width: Int): List[Teletype] =
+  @volatile
+  @caps.unsafe.untrackedCaptures
+  private var census: Optional[Census] = Unset
+
+  private def examine(content: List[Block]): Census =
+    census.let: current =>
+      if current.content.asInstanceOf[AnyRef].eq(content.asInstanceOf[AnyRef]) then current
+      else Unset
+
+    . or:
+      val fresh: Census = Census(content, content.size, Actions.animated(content))
+      census = fresh
+      fresh
+
+  override def pulse: Optional[Int] = if examine(content()).animated then 80 else Unset
+
+  private def lines(width: Int): Sequence[Teletype] =
     val content = this.content()
+    val census: Census = examine(content)
     val from = if windowed then session.frozen else 0
-    val until = if windowed && session.hiding then session.upto else content.size
+    val until = if windowed && session.hiding then session.upto else census.count
 
     val frame: Long =
-      if Actions.animated(content) then (java.lang.System.nanoTime - started)/80000000L else 0L
+      if census.animated then (java.lang.System.nanoTime - started)/80000000L else 0L
 
     rendering.let: current =>
-      if current.content == content && current.from == from && current.until == until &&
+      // The very list last painted is not compared with itself, block by block.
+      val same: Boolean = current.content.asInstanceOf[AnyRef].eq(content.asInstanceOf[AnyRef])
+
+      if (same || current.content == content) && current.from == from && current.until == until &&
         current.width == width && current.frame == frame
       then current.lines
       else Unset
@@ -388,7 +429,10 @@ extends Refreshable:
       // A window that continues committed entries is separated from them by a blank line, as
       // the entries are from each other.
       val rendered = renderer.blocks(window, width.max(1), tick, Unset)
-      val result = if from > 0 && !window.nil then renderer.blank :: rendered else rendered
+
+      val result: Sequence[Teletype] =
+        (if from > 0 && !window.nil then renderer.blank :: rendered else rendered).to[Sequence]
+
       rendering = Rendering(content, from, until, width, frame, result)
       result
 
@@ -411,7 +455,9 @@ extends Refreshable:
 
 // A fixed run of styled lines: the title bar.
 class TextFixture(lines: List[Teletype]) extends Tui.Fixture:
-  def measure(width: Int): (Int, Int) = (0, lines.size.max(1))
+  private val count: Int = lines.size
+
+  def measure(width: Int): (Int, Int) = (0, count.max(1))
 
   def render(canvas: Board^, focused: Boolean): Unit =
     canvas.clear()
@@ -548,13 +594,13 @@ extends Tui.Focus, Refreshable:
   private var published: Text = field.value()
 
   // The text's version, advanced by every edit made here and reported with `Edited`; and the
-  // recent edits, newest first, by the version each produced, through which a decoration of
+  // recent edits, oldest first, by the version each produced, through which a decoration of
   // an older version is rebased (see `Token.rebase`).
   @caps.unsafe.untrackedCaptures
   private var version: Int = 0
 
   @caps.unsafe.untrackedCaptures
-  private var log: List[(Int, Control.Field.Splice)] = Nil
+  private var log: Sequence[(Int, Control.Field.Splice)] = Sequence()
 
   private val logged: Int = 64
 
@@ -562,11 +608,26 @@ extends Tui.Focus, Refreshable:
   @caps.unsafe.untrackedCaptures
   private var verdict: Boolean = false
 
-  // Where in the field's history (oldest first) recall stands: past the end is the draft.
+  // The field's history (oldest first), indexed, and made so once for each list the
+  // application assigns, so that recalling a submission does not walk to it.
   @caps.unsafe.untrackedCaptures
-  private var recall: Int = field.history().size
+  private var recorded: AnyRef | Null = null
 
-  private def history: List[Text] = field.history()
+  @caps.unsafe.untrackedCaptures
+  private var history0: Sequence[Text] = Sequence()
+
+  private def history: Sequence[Text] =
+    val current: List[Text] = field.history()
+
+    if !current.asInstanceOf[AnyRef].eq(recorded.asInstanceOf[AnyRef]) then
+      recorded = current.asInstanceOf[AnyRef]
+      history0 = current.to[Sequence]
+
+    history0
+
+  // Where in the history recall stands: past the end is the draft.
+  @caps.unsafe.untrackedCaptures
+  private var recall: Int = history.size
 
   // The candidates are shown as they arrive, but none is taken until the user picks one with
   // Tab or Down: only then does Enter accept it, and the ghost preview it. Escape dismisses
@@ -584,8 +645,24 @@ extends Tui.Focus, Refreshable:
 
   private def decoration: Control.Field.Decoration = field.decoration()
 
-  private def completions: List[Control.Field.Completion] =
+  // The candidates as the decoration lists them, and indexed, made so once for each list.
+  private def candidates: List[Control.Field.Completion] =
     if dismissed then Nil else decoration.completions
+
+  @caps.unsafe.untrackedCaptures
+  private var listed: AnyRef | Null = null
+
+  @caps.unsafe.untrackedCaptures
+  private var completions0: Sequence[Control.Field.Completion] = Sequence()
+
+  private def completions: Sequence[Control.Field.Completion] =
+    val current: List[Control.Field.Completion] = candidates
+
+    if !current.asInstanceOf[AnyRef].eq(listed.asInstanceOf[AnyRef]) then
+      listed = current.asInstanceOf[AnyRef]
+      completions0 = current.to[Sequence]
+
+    completions0
 
   // The application's prompt, drawn before the first row of the text. Every row of the text
   // starts past it, so a wrapped row or a later line hangs beneath the first, as a REPL's
@@ -623,7 +700,7 @@ extends Tui.Focus, Refreshable:
   private def publish(): Unit =
     val splice: Control.Field.Splice = Token.splice(published, editor.value)
     version += 1
-    log = ((version, splice) :: log).keep(logged)
+    log = if log.size < logged then log :+ (version, splice) else log.skip(1) :+ (version, splice)
     published = editor.value
     field.value() = editor.value
 
@@ -679,7 +756,7 @@ extends Tui.Focus, Refreshable:
   // prefix, when that is longer than what they cover, then select the first, then cycle. So
   // `pri` becomes `print`, then Tab walks println, print, printf.
   private def complete(): Unit =
-    completions match
+    candidates match
       case single :: Nil => insert(single, single.name)
 
       case first :: rest =>
@@ -700,7 +777,7 @@ extends Tui.Focus, Refreshable:
       // No candidates yet: the application hears the Tab and may supply some.
       case _ => dispatch(Event.Key(Keypress.Tab))
 
-  override def claimsEscape: Boolean = !completions.nil
+  override def claimsEscape: Boolean = !candidates.nil
 
   // The decoration's tokens, as they stand after the edits made since the decoration was
   // given: those of the current version as they are; those of an older one rebased through
@@ -711,8 +788,8 @@ extends Tui.Focus, Refreshable:
 
     if decoration.version == 0 || decoration.version >= version then given0
     else
-      log.filter(_(0) > decoration.version).reverse.fold(given0): (tokens, entry) =>
-        Token.rebase(tokens, entry(1))
+      log.fold(given0): (tokens, entry) =>
+        if entry(0) > decoration.version then Token.rebase(tokens, entry(1)) else tokens
 
   private def valueLines: List[Teletype] =
     val value = editor.value
@@ -740,17 +817,16 @@ extends Tui.Focus, Refreshable:
   // One row per candidate, cut to the width: a signature can run long, and a wrapped row
   // would push the rows beneath it out of the field. A candidate's info follows its signature,
   // in italics, so it is what a narrow terminal loses first.
-  private def completionLines: List[Teletype] = completionLines(lastWidth)
+  private def completionLines: Sequence[Teletype] = completionLines(lastWidth)
 
-  private def completionLines(width: Int): List[Teletype] =
-    completions.indexed.map: (candidate, index) =>
+  // Only the candidates which are shown are made into rows.
+  private def completionLines(width: Int): Sequence[Teletype] =
+    completions.keep(maxCompletions).indexed.map: (candidate, index) =>
       val muted = Fg(renderer.theme.muted)
       val info: Teletype = candidate.info.lay(e"") { info => e"  $Italic($info)" }
       val line: Teletype = e"  ${candidate.name}  $muted(${candidate.signature})$info"
       val cut: Teletype = if line.length > width.max(1) then line.takeChars(width.max(1)) else line
       if selected && index.n0 == completion then e"$Reverse($cut)" else cut
-
-    . keep(maxCompletions)
 
   def measure(width: Int): (Int, Int) =
     if session.hiding then (0, 0) else
@@ -815,13 +891,15 @@ extends Tui.Focus, Refreshable:
       canvas.put(e"${Fg(renderer.theme.muted)}($text)")
 
     val notes = noteLines(width)
+    val above: Int = lines.size
+    val beneath: Int = above + notes.size
 
     notes.indexed.each: (line, index) =>
-      canvas.move(Prim, (lines.size + index.n0).z)
+      canvas.move(Prim, (above + index.n0).z)
       canvas.put(line)
 
     completionLines(width).indexed.each: (line, index) =>
-      canvas.move(Prim, (lines.size + notes.size + index.n0).z)
+      canvas.move(Prim, (beneath + index.n0).z)
       canvas.put(line)
 
     canvas.showCaret(column.z, row.z)

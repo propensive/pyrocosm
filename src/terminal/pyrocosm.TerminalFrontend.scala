@@ -30,7 +30,7 @@ import scala.caps
 
 import soundness.{Control as _, Status as _, *}
 
-import dysasymptotics.{linearEdit, linearSize}
+import dysasymptotics.linearSize
 import gigantism.Every
 
 // An input stream over the console's own, which profanity's `interactive` closes when a session
@@ -131,13 +131,11 @@ extends Frontend:
 
     // Every fixture, with the cells whose assignment should repaint it, and the panel it shows.
     val session = Session()
-    var fixtures: List[Refreshable] = Nil
-    var bindings: List[(Live[?], Refreshable, Optional[Panel])] = Nil
+    var bindings: Sequence[(Live[?], Refreshable, Optional[Panel])] = Sequence()
 
     def register[fixture <: Refreshable](fixture: fixture, panel: Optional[Panel], cells: Live[?]*)
     :   fixture =
 
-      fixtures = fixtures :+ fixture
       cells.each: (cell: Live[?]) => bindings = bindings :+ (cell, fixture, panel)
       fixture
 
@@ -315,16 +313,12 @@ extends Frontend:
       def wake(fixture: Refreshable, panel: Optional[Panel]): () => Unit = () =>
         fixture.mark()
 
-        val settled: Int = panel.lay(0): panel =>
-          if inlined && panel.role == Panel.Role.Transcript
-          then Actions.settled(panel.content())
-          else 0
-
-        val entries: Int = panel.lay(0): panel =>
-          if inlined && panel.role == Panel.Role.Transcript then panel.content().size else 0
-
         val transcript: Boolean = panel.lay(false): panel =>
           inlined && panel.role == Panel.Role.Transcript
+
+        // The transcript as it stands, read and counted once: its settled entries, and all.
+        val (settled: Int, entries: Int) = panel.lay((0, 0)): panel =>
+          if transcript then Actions.census(panel.content()) else (0, 0)
 
         val cycling: Boolean = settled > session.frozen && !session.hiding
 

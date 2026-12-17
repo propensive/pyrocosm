@@ -225,8 +225,10 @@ class TerminalRenderer
       val rows: List[Teletype] = Flow.wrap(phrase(line), width.max(1)).to[List]
 
       if !justify then rows else
+        val last: Int = rows.size - 1
+
         rows.indexed.map: (row: Teletype, index: Ordinal) =>
-          if index.n0 == rows.size - 1 then row else justified(row, width)
+          if index.n0 == last then row else justified(row, width)
 
   // A row spread to `width` by widening its gaps evenly, the extra columns going to the
   // leftmost gaps; a row with no gap, or short by more than a third of the width, is left as
