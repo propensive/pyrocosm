@@ -63,20 +63,20 @@ case class Bench(name: Text, mean: Double, remark: Text)
 
 // The shape of the model's `Inline` and `Block`: a sum whose variants recurse through a `List` of
 // the sum itself. Both codecs must derive it in place, with no hand-anchored instance.
-enum Twig derives CanEqual:
+enum Twig derives Discernible:
   case Leaf(text: Text)
   case Branch(children: List[Twig])
 
-enum Direct derives CanEqual:
+enum Direct derives Discernible:
   case Leaf
   case Branch(left: Direct, value: Int, right: Direct)
 
 // Message types for the remote channel tests: two layouts, so a protocol mismatch can be shown.
-enum Ping derives CanEqual:
+enum Ping derives Discernible:
   case Hello(text: Text, count: Int)
   case Count(count: Int)
 
-enum Pong derives CanEqual:
+enum Pong derives Discernible:
   case Hello(text: Text)
 
 object Tests extends Suite(m"Pyrocosm tests"):
@@ -261,7 +261,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
       val verbose = Control.Toggle(Toggle(), Inline.text(t"Verbose"))
       val interface = Interface(Inline.text(t"Gallery"), List(panel), List(verbose))
-      (interface.cells.size, interface.cells.has(interface.activities))
+      (interface.cells.size, !interface.cells.filter(_.eq(interface.activities)).nil)
 
     . assert(_ == (4, true))
 
@@ -843,7 +843,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
     test(m"a compiler notice exhibits as a diagnostic with an excerpt"):
       val notice =
         anthology.Compiler.Notice
-          ( anthology.Importance.Error, t"Foo.scala", t"Not found: x", Span.line(1.z, 4.z, 1) )
+          ( anthology.Compiler.Importance.Error, t"Foo.scala", t"Not found: x", Span.line(1.z, 4.z, 1) )
 
       val diagnostic = Notices.diagnostic(notice, Notices.lines(t"val a = 1\nval b = x\nval c = 3"))
 
@@ -864,7 +864,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
     test(m"a compiler notice's bolt code is its diagnostic's"):
       val notice =
         anthology.Compiler.Notice
-          ( anthology.Importance.Error, t"Foo.scala", t"Not found: x", Unset,
+          ( anthology.Compiler.Importance.Error, t"Foo.scala", t"Not found: x", Unset,
             code = fulminate.Bolt('c', 7, 3) )
 
       Notices.diagnostic(notice).code.let(_.text)
@@ -939,7 +939,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
     test(m"a missing given's tree renders on the web as a tree, not as text"):
       val notice =
         anthology.Compiler.Notice
-          ( anthology.Importance.Error, t"", Markup.plain(resolution), Unset, resolution )
+          ( anthology.Compiler.Importance.Error, t"", Markup.plain(resolution), Unset, resolution )
 
       val html: Text = HtmlRenderer().block(Notices.diagnostic(notice)).show
       (html.contains(t"pyro-tree"), html.contains(t"└─"), html.contains(t"├─"))
@@ -949,7 +949,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
     test(m"a diagnostic holding a missing given's tree survives the wire"):
       val notice =
         anthology.Compiler.Notice
-          ( anthology.Importance.Error, t"", Markup.plain(resolution), Unset, resolution )
+          ( anthology.Compiler.Importance.Error, t"", Markup.plain(resolution), Unset, resolution )
 
       val diagnostic: Block = Notices.diagnostic(notice)
       val page = Page(List(diagnostic))

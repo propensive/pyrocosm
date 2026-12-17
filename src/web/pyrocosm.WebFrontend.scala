@@ -155,7 +155,7 @@ class WebFrontend
     language: Optional[Text] = Unset,
     styles:   Optional[Text] = Unset,
     scripts:  Optional[Text] = Unset )
-  ( using monitor: Monitor, probate: Probate, errorPage: WebserverErrorPage )
+  ( using monitor: Monitor, probate: Probate, errorPage: Httpd.ErrorPage )
 extends pyrocosm.Frontend:
 
   private val stopped: juc.CountDownLatch = juc.CountDownLatch(1)

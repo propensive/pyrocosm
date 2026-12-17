@@ -24,27 +24,26 @@ package pyrocosm
 
 import soundness.*
 
-import stratiform.TelSchematic
 
 // The derived schemas of the model's sums, which the givens in
 // `pyrocosm_codecs.scala` wrap. Each is an object of its own, since a derivation inlines the
 // whole of its type, and two in one class (or these with the codecs) exceed what a class may
 // hold; each is lazy, since the sums are recursive through the givens which wrap them.
 private[pyrocosm] object InlineSchema:
-  lazy val derived: Inline is TelSchematic over Tels.Type =
-    stratiform.TelsDerivation.derived[Inline]
+  lazy val derived: Inline is Tels.Schematic over Tels.Type =
+    stratiform.Tels.Derivation.derived[Inline]
 
 private[pyrocosm] object BlockSchema:
-  lazy val derived: Block is TelSchematic over Tels.Type = stratiform.TelsDerivation.derived[Block]
+  lazy val derived: Block is Tels.Schematic over Tels.Type = stratiform.Tels.Derivation.derived[Block]
 
 private[pyrocosm] object DestinationSchema:
-  lazy val derived: Inline.Destination is TelSchematic over Tels.Type =
-    stratiform.TelsDerivation.derived[Inline.Destination]
+  lazy val derived: Inline.Destination is Tels.Schematic over Tels.Type =
+    stratiform.Tels.Derivation.derived[Inline.Destination]
 
 private[pyrocosm] object StatusSchema:
-  lazy val derived: Status is TelSchematic over Tels.Type =
-    stratiform.TelsDerivation.derived[Status]
+  lazy val derived: Status is Tels.Schematic over Tels.Type =
+    stratiform.Tels.Derivation.derived[Status]
 
 private[pyrocosm] object TransitionKindSchema:
-  lazy val derived: Block.Transition.Kind is TelSchematic over Tels.Type =
-    stratiform.TelsDerivation.derived[Block.Transition.Kind]
+  lazy val derived: Block.Transition.Kind is Tels.Schematic over Tels.Type =
+    stratiform.Tels.Derivation.derived[Block.Transition.Kind]

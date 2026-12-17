@@ -72,7 +72,7 @@ class Session():
 // costs a full re-render of every panel on every tick, and worse: the form re-arms its timer
 // after every refresh and forgets the pending one whenever an application redraw arrives, so a
 // wake per assignment leaks a permanent timer each time (see `TerminalFrontend`).
-trait Refreshable extends Fixture:
+trait Refreshable extends Tui.Fixture:
   @caps.unsafe.untrackedCaptures
   private var marked: Boolean = true
 
@@ -96,7 +96,7 @@ trait Refreshable extends Fixture:
 // presses it; otherwise they scroll. Any other key is reported as `Event.Key`.
 class PanelFixture
   ( panel: Panel, renderer: TerminalRenderer, dispatch: Event -> Unit, session: Session )
-extends Focus, Refreshable:
+extends Tui.Focus, Refreshable:
 
   @caps.unsafe.untrackedCaptures
   private val started: Long = java.lang.System.nanoTime
@@ -410,7 +410,7 @@ extends Refreshable:
     painted()
 
 // A fixed run of styled lines: the title bar.
-class TextFixture(lines: List[Teletype]) extends Fixture:
+class TextFixture(lines: List[Teletype]) extends Tui.Fixture:
   def measure(width: Int): (Int, Int) = (0, lines.size.max(1))
 
   def render(canvas: Board^, focused: Boolean): Unit =
@@ -424,7 +424,7 @@ class TextFixture(lines: List[Teletype]) extends Fixture:
 
 class ButtonFocus
   ( button: Control.Button, renderer: TerminalRenderer, dispatch: Event -> Unit, session: Session )
-extends Focus, Refreshable:
+extends Tui.Focus, Refreshable:
 
   private def label: Teletype = e"[ ${renderer.phrase(button.label)} ]"
 
@@ -457,7 +457,7 @@ extends Focus, Refreshable:
 
 class ToggleFocus
   ( toggle: Control.Toggle, renderer: TerminalRenderer, dispatch: Event -> Unit, session: Session )
-extends Focus, Refreshable:
+extends Tui.Focus, Refreshable:
 
   private def line: Teletype =
     val box = if toggle.state() then t"[x] " else t"[ ] "
@@ -487,7 +487,7 @@ extends Focus, Refreshable:
 
 class ChoiceFocus
   ( choice: Control.Choice, renderer: TerminalRenderer, dispatch: Event -> Unit, session: Session )
-extends Focus, Refreshable:
+extends Tui.Focus, Refreshable:
 
   private val count: Int = choice.options.size
 
@@ -538,7 +538,7 @@ object CodeField:
 
 class CodeField
   ( field: Control.Field, renderer: TerminalRenderer, dispatch: Event -> Unit, session: Session )
-extends Focus, Refreshable:
+extends Tui.Focus, Refreshable:
 
   @caps.unsafe.untrackedCaptures
   private var editor: LineEditor =

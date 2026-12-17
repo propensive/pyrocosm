@@ -30,7 +30,7 @@ import scala.caps
 
 import soundness.{Control as _, Status as _, *}
 
-import dysasymptotics.linearSize
+import dysasymptotics.{linearEdit, linearSize}
 import gigantism.Every
 
 // An input stream over the console's own, which profanity's `interactive` closes when a session
@@ -109,6 +109,10 @@ extends Frontend:
     val renderer = TerminalRenderer(theme)
     Presence.shared.attach(interface)
 
+    // Soundness gives a `Keypress` no `Discernible` of its own, and a map of shortcuts is keyed
+    // by one.
+    given keypressDiscernible: Keypress is Discernible = Discernible.derived
+
     val shortcuts: Map[Keypress, Action] =
       interface.shortcuts.map: (shortcut: Shortcut) => shortcut.keypress -> shortcut.action
       . to[Map]
@@ -181,7 +185,7 @@ extends Frontend:
     given consoleSession: Console = new Console:
       val stdio: Stdio = stdio0
 
-      override def trap(handler: PartialFunction[profanity.Signal, SignalResponse]): Unit =
+      override def trap(handler: PartialFunction[profanity.Signal, Signal.Response]): Unit =
         console.trap(handler)
 
     if stopped.get then handle(Event.Closed) else interactive: terminal ?=>
@@ -443,7 +447,7 @@ extends Frontend:
                 val root = Tui.Screen(terminal)
                 root.cursor(false)
 
-                try Form(root, mode, pane, formWake, 0, 0, scheduleWake).run(events())
+                try Tui.Form(root, mode, pane, formWake, 0, 0, scheduleWake).run(events())
                 finally root.finish()
 
           case Tui.Occupancy.Inline =>
@@ -457,7 +461,7 @@ extends Frontend:
               inlineRoot =
                 caps.unsafe.unsafeAssumePure(Tui.Block(terminal)(using anchoring, growth, shrink))
 
-              Form(inlineRoot, mode, pane, formWake, 0, 0, scheduleWake).run(events())
+              Tui.Form(inlineRoot, mode, pane, formWake, 0, 0, scheduleWake).run(events())
 
               if committing.get && !stopped.get then
                 generation.incrementAndGet()

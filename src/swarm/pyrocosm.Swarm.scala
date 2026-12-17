@@ -28,7 +28,7 @@ import scala.collection.concurrent.TrieMap
 
 // `Service` and `Channel` are excluded from the umbrella: pyrocosm's own, declared in another
 // file, would be outranked by urticose's and by anticipation's.
-import soundness.{Channel as _, Service as _, *}
+import soundness.{Channel as _, Registry as _, Service as _, *}
 
 import Journal.{Event, Party}
 import alphabets.hexLowerCase

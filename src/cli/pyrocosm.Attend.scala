@@ -39,7 +39,7 @@ object Attend:
     trap:
       case profanity.Signal(Interrupt.Int, _, _, _) =>
         aborted() = true
-        SignalResponse.Accept
+        Signal.Response.Accept
 
     var running: Boolean = true
 

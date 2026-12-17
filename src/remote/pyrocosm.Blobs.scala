@@ -24,6 +24,7 @@ package pyrocosm
 
 import soundness.*
 
+import dysasymptotics.linearEdit
 import filesystemBackends.javaBaseFilesystem
 import filesystemOptions.dereferenceSymlinks
 import filesystemTraversal.preOrderTraversal

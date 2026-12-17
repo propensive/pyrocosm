@@ -22,11 +22,11 @@
                                                                                                   */
 package pyrocosm
 
-import soundness.{Channel as _, Service as _, Status as _, *}
+import soundness.{Channel as _, Registry as _, Service as _, Status as _, *}
 
 import Journal.{Event, Party}
 import codepages.utf8Codepage
-import denominative.dysasymptotics.linearSize
+import dysasymptotics.linearSize
 import httpBackends.javaNetHttp
 import internetAccess.online
 import logging.silentLogging
@@ -342,7 +342,8 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
 
       test(m"an acceptance names the protocol's one form, and survives being sent"):
         ( Wire.acceptance.alternatives.stdlib.length,
-          Wire.offered(Wire.offer).let(_ == Wire.acceptance) )
+          Wire.offered(Wire.offer).let: (offered: Tel.Acceptance) =>
+            summon[Tel.Acceptance is Discernible].equal(offered, Wire.acceptance) )
 
       . assert(_ == (1, true))
 

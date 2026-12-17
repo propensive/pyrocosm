@@ -26,7 +26,6 @@ import scala.caps
 
 import soundness.*
 
-import stratiform.TelSchematic
 
 // TEL codecs for the two leaf types with no serial form of their own. Each is a scalar: a
 // keypress is its rendering (`[⌃]+[C]`), and a mathematical expression is its Ergo shorthand.
@@ -118,8 +117,8 @@ object Codecs:
   val snapshotDecodable: Figure.Snapshot is Tel.Decodable =
     Tel.DecodableDerivation.derived[Figure.Snapshot]
 
-  val snapshotSchematic: Figure.Snapshot is TelSchematic over Tels.Type =
-    stratiform.TelsDerivation.derived[Figure.Snapshot]
+  val snapshotSchematic: Figure.Snapshot is Tels.Schematic over Tels.Type =
+    stratiform.Tels.Derivation.derived[Figure.Snapshot]
 
 // The block codecs, each in an object of its own, as the schemas are: a derivation inlines the
 // whole of its type, and the two beside the inline codecs exceed what one class may hold.
@@ -184,75 +183,75 @@ private def byName[value](values: scala.Array[value])(text: Text): Optional[valu
 // The schemas of the types above whose codecs are scalars, as stratiform declares its own
 // primitives', so that a derived schema — which BinTEL is written under — reaches every leaf
 // of the model as the codecs write it: a word, not a structure.
-private def scalarSchema[value]: value is TelSchematic over Tels.Type =
+private def scalarSchema[value]: value is Tels.Schematic over Tels.Type =
   () => Tels.Scalar(Array.empty)
 
-given keypressTelSchematic: Keypress is TelSchematic over Tels.Type = scalarSchema
-given mathTelSchematic: archimedes.Math is TelSchematic over Tels.Type = scalarSchema
-given boltTelSchematic: fulminate.Bolt is TelSchematic over Tels.Type = scalarSchema
-given sideTelSchematic: Block.Side is TelSchematic over Tels.Type = scalarSchema
-given toneTelSchematic: Tone is TelSchematic over Tels.Type = scalarSchema
-given glyphTelSchematic: Glyph is TelSchematic over Tels.Type = scalarSchema
-given standingTelSchematic: Standing is TelSchematic over Tels.Type = scalarSchema
-given accentTelSchematic: Token.Accent is TelSchematic over Tels.Type = scalarSchema
-given roleTelSchematic: Token.Role is TelSchematic over Tels.Type = scalarSchema
-given alignmentTelSchematic: Block.Alignment is TelSchematic over Tels.Type = scalarSchema
-given noteStyleTelSchematic: Block.Note.Style is TelSchematic over Tels.Type = scalarSchema
-given chartKindTelSchematic: Block.Chart.Kind is TelSchematic over Tels.Type = scalarSchema
-given sizingTelSchematic: Block.Sizing is TelSchematic over Tels.Type = scalarSchema
+given keypressTelSchematic: Keypress is Tels.Schematic over Tels.Type = scalarSchema
+given mathTelSchematic: archimedes.Math is Tels.Schematic over Tels.Type = scalarSchema
+given boltTelSchematic: fulminate.Bolt is Tels.Schematic over Tels.Type = scalarSchema
+given sideTelSchematic: Block.Side is Tels.Schematic over Tels.Type = scalarSchema
+given toneTelSchematic: Tone is Tels.Schematic over Tels.Type = scalarSchema
+given glyphTelSchematic: Glyph is Tels.Schematic over Tels.Type = scalarSchema
+given standingTelSchematic: Standing is Tels.Schematic over Tels.Type = scalarSchema
+given accentTelSchematic: Token.Accent is Tels.Schematic over Tels.Type = scalarSchema
+given roleTelSchematic: Token.Role is Tels.Schematic over Tels.Type = scalarSchema
+given alignmentTelSchematic: Block.Alignment is Tels.Schematic over Tels.Type = scalarSchema
+given noteStyleTelSchematic: Block.Note.Style is Tels.Schematic over Tels.Type = scalarSchema
+given chartKindTelSchematic: Block.Chart.Kind is Tels.Schematic over Tels.Type = scalarSchema
+given sizingTelSchematic: Block.Sizing is Tels.Schematic over Tels.Type = scalarSchema
 
 // A figure is written as its snapshot, so its schema is the snapshot's, in every part.
-given figureTelSchematic: Figure is TelSchematic over Tels.Type =
+given figureTelSchematic: Figure is Tels.Schematic over Tels.Type =
   forwarded(Codecs.snapshotSchematic)
 
 // The model's sums, each with the schema stratiform derives. The derivations are recursive
 // through these givens, so each defers to its derivation, made the first time it is asked for.
-given inlineTelSchematic: Inline is TelSchematic over Tels.Type = forwarded(InlineSchema.derived)
-given blockTelSchematic: Block is TelSchematic over Tels.Type = forwarded(BlockSchema.derived)
-given statusTelSchematic: Status is TelSchematic over Tels.Type = forwarded(StatusSchema.derived)
+given inlineTelSchematic: Inline is Tels.Schematic over Tels.Type = forwarded(InlineSchema.derived)
+given blockTelSchematic: Block is Tels.Schematic over Tels.Type = forwarded(BlockSchema.derived)
+given statusTelSchematic: Status is Tels.Schematic over Tels.Type = forwarded(StatusSchema.derived)
 
-given destinationTelSchematic: Inline.Destination is TelSchematic over Tels.Type =
+given destinationTelSchematic: Inline.Destination is Tels.Schematic over Tels.Type =
   forwarded(DestinationSchema.derived)
 
-given transitionKindTelSchematic: Block.Transition.Kind is TelSchematic over Tels.Type =
+given transitionKindTelSchematic: Block.Transition.Kind is Tels.Schematic over Tels.Type =
   forwarded(TransitionKindSchema.derived)
 
 // A schematic for `value` which is another's in every part, that other made when first needed.
-private def forwarded[value, other](derived: => other is TelSchematic over Tels.Type)
-:   value is TelSchematic over Tels.Type =
+private def forwarded[value, other](derived: => other is Tels.Schematic over Tels.Type)
+:   value is Tels.Schematic over Tels.Type =
 
   caps.unsafe.unsafeAssumePure:
-    new TelSchematic:
+    new Tels.Schematic:
       type Self = value
-      private lazy val inner: other is TelSchematic over Tels.Type = derived
+      private lazy val inner: other is Tels.Schematic over Tels.Type = derived
 
       def schema(): Tels.Type = inner.schema()
-      override def schema(naming: TelSchematic.Naming): Tels.Type = inner.schema(naming)
-      override def fieldType(naming: TelSchematic.Naming): Tels.Type = inner.fieldType(naming)
+      override def schema(naming: Tels.Schematic.Naming): Tels.Type = inner.schema(naming)
+      override def fieldType(naming: Tels.Schematic.Naming): Tels.Type = inner.fieldType(naming)
       override def polarity: Tels.Polarity = inner.polarity
       override def repeatable: Tels.Polarity = inner.repeatable
 
-      override def selectDefinitions(naming: TelSchematic.Naming): List[Tels.SelectDefinition] =
+      override def selectDefinitions(naming: Tels.Schematic.Naming): List[Tels.SelectDefinition] =
         inner.selectDefinitions(naming)
 
-      override def identities(seen: scala.collection.immutable.Set[TelSchematic.Identity])
-      :   List[TelSchematic.Identity] =
+      override def identities(seen: scala.collection.immutable.Set[Tels.Schematic.Identity])
+      :   List[Tels.Schematic.Identity] =
 
         inner.identities(seen)
 
       override def definitions
-        ( seen: scala.collection.immutable.Set[TelSchematic.Identity], naming: TelSchematic.Naming )
-      :   TelSchematic.Definitions =
+        ( seen: scala.collection.immutable.Set[Tels.Schematic.Identity], naming: Tels.Schematic.Naming )
+      :   Tels.Schematic.Definitions =
 
         inner.definitions(seen, naming)
 
       override def layers
-        ( seen: scala.collection.immutable.Set[TelSchematic.Identity], naming: TelSchematic.Naming )
+        ( seen: scala.collection.immutable.Set[Tels.Schematic.Identity], naming: Tels.Schematic.Naming )
       :   List[Tels.Layer] =
 
         inner.layers(seen, naming)
 
-      override def rootLayers(naming: TelSchematic.Naming): List[Tels.Layer] =
+      override def rootLayers(naming: Tels.Schematic.Naming): List[Tels.Layer] =
         inner.rootLayers(naming)
 
 given sideTelEncodable: Block.Side is Tel.Encodable = scalar(kebab)

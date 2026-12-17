@@ -24,11 +24,11 @@ package pyrocosm
 
 // `Service` is excluded from the umbrella: pyrocosm's own, declared in another file, would be
 // outranked by urticose's.
-import soundness.{Service as _, *}
+import soundness.{Registry as _, Service as _, *}
 
 import Journal.{Event, Fingerprint, Obstacle, Party}
 import codepages.utf8Codepage
-import denominative.dysasymptotics.{linearAccess, linearSize}
+import dysasymptotics.{linearAccess, linearSize}
 import errorDiagnostics.emptyDiagnostics
 
 // The machine's hub: the one node every tool's node on the machine is a leaf of, and the

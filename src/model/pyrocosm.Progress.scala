@@ -24,6 +24,8 @@ package pyrocosm
 
 import soundness.*
 
+import dysasymptotics.linearEdit
+
 object Progress:
   // Progress as one captioned gauge, the activity of a board, which has no destination, as a
   // board is the run's own view; `state` is whatever the run says beside it ("2 failures").
@@ -36,7 +38,7 @@ object Progress:
 // tool, which also captions them — and the fraction is the weight done over the weight planned;
 // a count not known until a phase begins is guessed until it is, and said again when known.
 // The counts are read and written under the lock, from the run's thread and the board's.
-final class Progress[phase](weight: phase => Int, caption: phase => Text):
+final class Progress[phase: Discernible](weight: phase => Int, caption: phase => Text):
   private var totals: Map[phase, Int] = Map()
   private var done: Map[phase, Int] = Map()
 

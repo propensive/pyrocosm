@@ -88,11 +88,11 @@ object TerminalArrangement:
 
       panel.hints[hints.terminal.Border] match
         case hints.terminal.Border.None    => pane
-        case hints.terminal.Border.Heavy   => border(BorderStyle.heavy, hidden)(pane)
-        case hints.terminal.Border.Rounded => border(BorderStyle.rounded, hidden)(pane)
-        case hints.terminal.Border.Light   => border(BorderStyle.light, hidden)(pane)
+        case hints.terminal.Border.Heavy   => border(Tui.BorderStyle.heavy, hidden)(pane)
+        case hints.terminal.Border.Rounded => border(Tui.BorderStyle.rounded, hidden)(pane)
+        case hints.terminal.Border.Light   => border(Tui.BorderStyle.light, hidden)(pane)
         case hints.terminal.Border.Rules   => rules(hidden)(pane)
-        case _                             => border(BorderStyle.light, hidden)(pane)
+        case _                             => border(Tui.BorderStyle.light, hidden)(pane)
 
     def column(panels: List[Panel]): Optional[Tui.Pane] =
       if panels.nil then Unset else stack(panels.map(framed)*)
@@ -141,7 +141,7 @@ object TerminalArrangement:
   // A piece of a border: a rule or a corner, of fixed size while shown and of none while
   // every fixture hides.
   private class Edge(hidden: () -> Boolean, columns: Int, rows: Int, draw: Board^ -> Unit)
-  extends Fixture:
+  extends Tui.Fixture:
     def measure(width: Int): (Int, Int) = if hidden() then (0, 0) else (columns, rows)
 
     def render(canvas: Board^, focused: Boolean): Unit =
@@ -170,7 +170,7 @@ object TerminalArrangement:
     stack(rule(t"⎽"), child.weight(share), rule(t"⎺"))
 
   // Ultimatum's `border`, with edges that hide with the content they frame.
-  private def border(style: BorderStyle, hidden: () -> Boolean)(child: Tui.Pane): Tui.Pane =
+  private def border(style: Tui.BorderStyle, hidden: () -> Boolean)(child: Tui.Pane): Tui.Pane =
     def horizontalRule: Tui.Pane =
       Tui.Pane.Widget(Tui.Sizing(1.0, maxHeight = 1), new Edge(hidden, 0, 1, { canvas =>
         canvas.move(Prim, Prim)

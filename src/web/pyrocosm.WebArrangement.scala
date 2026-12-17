@@ -150,7 +150,7 @@ class PyrocosmPage
   ( interface: Interface, renderer: HtmlRenderer, theme: WebTheme, session: Optional[Text] = Unset,
     presence: Presence = Presence.shared, prefix: Text = t"", styled: Boolean = false,
     scripted: Boolean = false )
-extends Archetype, Viewport, VersoPanel, RectoPanel, Mainstay, Masthead, TopMenu:
+extends Archetype, Archetype.Viewport, VersoPanel, RectoPanel, Mainstay, Masthead, TopMenu:
   import HtmlRenderer.{cls, panelId, classes, ariaLabel}
   import HtmlRenderer.given
   // The attribute givens are imported wholesale: a macro summons them, which `-Wunused` does not
@@ -170,8 +170,8 @@ extends Archetype, Viewport, VersoPanel, RectoPanel, Mainstay, Masthead, TopMenu
   private def languages: Html of Phrasing =
     if interface.languages.stdlib.size < 2 then Html.Fragment[Phrasing]() else
       val items = Tongue.labels(interface.languages).map: (code: Text, label: Text) =>
-        if code.lower != spoken.lower then Option(value = code, title = code)(label)
-        else Option(value = code, title = code, selected = true)(label)
+        if code.lower != spoken.lower then whatwg.Option(value = code, title = code)(label)
+        else whatwg.Option(value = code, title = code, selected = true)(label)
 
       Select
         ( id = t"pyro-language",
@@ -226,8 +226,8 @@ extends Archetype, Viewport, VersoPanel, RectoPanel, Mainstay, Masthead, TopMenu
       val items = options.indexed.map: (option, index) =>
         val value: Text = index.n0.toString.tt
 
-        if index.n0 == current() then Option(value = value, selected = true)(Inline.plain(option))
-        else Option(value = value)(Inline.plain(option))
+        if index.n0 == current() then whatwg.Option(value = value, selected = true)(Inline.plain(option))
+        else whatwg.Option(value = value)(Inline.plain(option))
 
       Select(id = choice.id, `class` = cls(t"pyro-choice"))(items*)
 
