@@ -721,12 +721,19 @@
 
   var widths = {};
 
+  // What decides a character's advance, copied to the probe one longhand at a time: the
+  // computed `font` shorthand is the empty string whenever a longhand has a value it cannot
+  // express, and a probe given that would measure in the font of the page's prose instead.
+  var metrics = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontKerning",
+                 "fontFeatureSettings", "fontVariationSettings", "fontVariantLigatures",
+                 "fontVariantNumeric", "fontVariantCaps", "fontSizeAdjust", "letterSpacing"];
+
   function charWidth(editor) {
     if (!(editor.id in widths)) {
-      var probe = document.createElement("span");
+      var probe = document.createElement("span"), style = getComputedStyle(editor);
       probe.textContent = "M";
-      probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
-      probe.style.font = getComputedStyle(editor).font;
+      probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;text-indent:0";
+      metrics.forEach(function (name) { if (style[name]) probe.style[name] = style[name]; });
       editor.parentNode.appendChild(probe);
       widths[editor.id] = probe.getBoundingClientRect().width;
       probe.remove();
@@ -778,6 +785,8 @@
 
   document.addEventListener("selectionchange", drawCarets);
   window.addEventListener("resize", function () { widths = {}; drawCarets(); });
+  // A width measured in the fallback font is measured again once the web font has loaded.
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { widths = {}; drawCarets(); });
 
   // A trailing line break, so that an empty last line — or one of indentation alone — has a
   // line box of its own: without one, the caret after a final newline is drawn, and text typed
