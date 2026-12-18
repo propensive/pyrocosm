@@ -732,6 +732,27 @@ object WebStyles:
             height: 1em; width: auto; vertical-align: -0.125em; fill: currentColor;
             margin-right: 0.3em
           }
+        """ +
+        // A glyph which leads a heading, or stands in a table's cell, is a quarter larger than
+        // the text, and sits as much lower so that it keeps the text's baseline; in a heading it
+        // stands closer to the words it marks, the space between them being most of the gap.
+        css"""
+          h1 > .pyro-glyph > svg, h2 > .pyro-glyph > svg, h3 > .pyro-glyph > svg,
+          h4 > .pyro-glyph > svg, .pyro-table td > .pyro-glyph > svg {
+            height: 1.25em; vertical-align: -0.156em
+          }
+        """ +
+        css"""
+          h1 > .pyro-glyph > svg, h2 > .pyro-glyph > svg, h3 > .pyro-glyph > svg,
+          h4 > .pyro-glyph > svg { margin-right: 0.056em }
+        """ +
+        // Code alone in the paragraph before a title qualifies the title: the package of a
+        // type, which is read as one name with it. It stands just above the title, and where a
+        // glyph leads the title, it is indented by the glyph's width and the gap after it (1.25
+        // and 0.366 of the title's size), so that it and the title's words begin together.
+        css"""
+          p.pyro-solitary:has(+ h1) { margin-bottom: -0.5rem; line-height: 1.2 }
+          p.pyro-solitary:has(+ h1 > .pyro-glyph:first-child) { padding-left: 3.96rem }
         """
 
     // The small, tracked capitals that label things: table headers, record keys, the labels

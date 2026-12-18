@@ -2622,6 +2622,23 @@ object Tests extends Suite(m"Pyrocosm tests"):
     . assert: (page: Text) =>
         page.contains(t"""<span class="pyro-glyph"><svg""") && page.contains(t"<circle") && !page.contains(t"<img")
 
+    test(m"an icon with a description is an image named by it, which is its tooltip too"):
+      val markup: Text = t"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5"/></svg>"""
+      html.block(Block.Paragraph(List(Inline.Icon(markup, t"class object")))).show
+
+    . assert: (page: Text) =>
+        page.contains(t"""role="img"""") && page.contains(t"""aria-label="class object"""")
+        && page.contains(t"""title="class object"""")
+
+    test(m"a glyph in a heading or a table is larger, and a title's qualifier stands against it"):
+      val sheet: Text = WebStyles.css(WebTheme.default).show
+
+      ( sheet.contains(t"h1>.pyro-glyph>svg") || sheet.contains(t"h1 > .pyro-glyph > svg"),
+        sheet.contains(t"1.25em"),
+        sheet.contains(t"p.pyro-solitary:has(") )
+
+    . assert(_ == (true, true, true))
+
     test(m"an icon by URL is still an image"):
       html.block(Block.Paragraph(List(Inline.Icon(t"/icon.svg", t"an icon")))).show
 
