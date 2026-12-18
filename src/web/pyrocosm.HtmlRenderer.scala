@@ -91,6 +91,10 @@ object HtmlRenderer:
   given ariaLabel: ("aria-label" is Attribute of Whatwg.Textual in Whatwg) =
     Whatwg.globalAttribute()
 
+  // `role="img"` on the holder of a drawing which stands for an image.
+  given role: ("role" is Attribute of Whatwg.Textual in Whatwg) =
+    Whatwg.globalAttribute()
+
   // What the code renderer's companion has, which was this one's before code had a module of
   // its own: its classes, its JSON text and the attributes its elements carry.
   export CodeRenderer.{accentClass, cls, jsonText, given}
@@ -262,8 +266,11 @@ extends CodeRenderer:
       else
         val holder = cls(t"pyro-glyph")
 
+        // What the icon shows is said for a reader who cannot see it, as an image's `alt` is:
+        // the holder is an image by role, named by the description, which is its tooltip too.
         safely(source.read[Html of "svg"]).lay(Span(`class` = holder, title = alt)(alt)): svg =>
-          if alt == t"" then Span(`class` = holder)(svg) else Span(`class` = holder, title = alt)(svg)
+          if alt == t"" then Span(`class` = holder)(svg)
+          else Span(`class` = holder, title = alt, role = t"img", `aria-label` = alt)(svg)
 
     // The colour is no theme's, so no class can say it, and nothing carries an inline style:
     // the square is drawn, as an icon is, filled with the colour; its title says which it is.
