@@ -47,7 +47,7 @@ case class Interface
     languages:  List[Text]           = Nil ):
 
   // The work in flight, which the application assigns as it starts and finishes.
-  val activities: Live[List[Activity]] = Live(Nil)
+  val activities: Live[Sequence[Activity]] = Live(Sequence())
 
   // Every `Live` cell reachable from this interface, for a frontend to bind its wake to.
   def cells: List[Live[?]] =

@@ -234,7 +234,7 @@ object Swarming:
   // callers from other machines keeping one to it, and how each stands.
   def status(tool: Tool)(using Stdio, Monitor): Connected =
     Swarm.of(tool.name).lay[Connected](Exit.Ok): swarm =>
-      val all: List[Advert] = swarm.nodes()
+      val all: Sequence[Advert] = swarm.nodes()
 
       Out.println(t"nodes on the swarm:")
 

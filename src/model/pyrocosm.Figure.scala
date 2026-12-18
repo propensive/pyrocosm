@@ -66,7 +66,9 @@ object Figure:
     hrefPattern.matcher(urls).nn.replaceAll(s"""href="#$prefix$$1"""").nn.tt
 
   // Every figure a run of blocks holds, in document order, as `Actions.of` finds actions.
-  def of(blocks: List[Block]): List[Figure] = blocks.bind: (block: Block) => ofBlock(block)
+  def of[blocks: Traversable by Block](blocks: blocks): List[Figure] =
+    List.build[Figure]: figures =>
+      blocks.each: (block: Block) => ofBlock(block).each(figures.add(_))
 
   private def ofBlock(block: Block): List[Figure] = block match
     case Block.Figure(figure)            => List(figure)

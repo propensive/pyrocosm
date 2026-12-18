@@ -164,7 +164,7 @@ extends Swarm(Wire.tool, version, () => Nil, capabilities, swarmPort):
   // numbering: a snapshot is link-local, and the nodes it names would otherwise be known here
   // only once they advertise themselves again, up to half a minute away.
   override def snapshotted(tether: Tether, advert: Advert, known: List[Advert]): Unit =
-    val before: List[Text] = nodes().map(_.node.key)
+    val before: Sequence[Text] = nodes().map(_.node.key)
     super.snapshotted(tether, advert, known)
 
     val fresh: List[Advert] =

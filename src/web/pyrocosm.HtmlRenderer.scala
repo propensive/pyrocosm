@@ -321,31 +321,41 @@ extends CodeRenderer:
   // Blocks in order, but for code which is directly followed by captured output: what it
   // printed when it ran, which is shown as the lower part of the code's own block, beneath a
   // line, and not behind a gutter. Plain text is not code that ran, so is not joined to the
-  // output after it.
-  def blocks(blocks: List[Block]): Html of Flow =
-    // The output at the head of `todo`, rendered without a gutter, and what follows it.
-    def printed(todo: List[Block], done: List[Html of Flow]): (List[Html of Flow], List[Block]) =
-      todo match
-        case Block.Output(text, error, runs) :: tail =>
-          printed(tail, output(text, error, runs, false) :: done)
+  // output after it. The blocks are a cell's content, which is a `Sequence`, or the content
+  // nested in a block, which is a `List`.
+  def blocks[blocks: Traversable by Block](blocks: blocks): Html of Flow =
+    // What has been rendered, latest first; the code last met, while what follows it may yet be
+    // its output; and that output, rendered without a gutter, latest first.
+    var done: List[Html of Flow] = Nil
+    var code: Optional[Block.Code] = Unset
+    var outputs: List[Html of Flow] = Nil
 
-        case _ =>
-          (done.reverse, todo)
+    def settle(): Unit =
+      code.let: code =>
+        val shown: Html of Flow =
+          if outputs.nil then block(code)
+          else Div(`class` = cls(t"pyro-code-ran"))((block(code) :: outputs.reverse)*)
 
-    def recur(todo: List[Block], done: List[Html of Flow]): List[Html of Flow] = todo match
-      case Nil =>
-        done.reverse
+        done = shown :: done
 
-      case (code: Block.Code) :: (rest @ ((_: Block.Output) :: _))
-        if code.language != pyrocosm.Language.Plain =>
-          val (outputs, tail) = printed(rest, Nil)
-          val ran: Html of Flow = Div(`class` = cls(t"pyro-code-ran"))((block(code) :: outputs)*)
-          recur(tail, ran :: done)
+      code = Unset
+      outputs = Nil
 
-      case head :: tail =>
-        recur(tail, block(head) :: done)
+    blocks.each: (next: Block) =>
+      next match
+        case Block.Output(text, error, runs) if code.present =>
+          outputs = output(text, error, runs, false) :: outputs
 
-    Html.Fragment(recur(blocks, Nil)*)
+        case ran: Block.Code if ran.language != pyrocosm.Language.Plain =>
+          settle()
+          code = ran
+
+        case other =>
+          settle()
+          done = block(other) :: done
+
+    settle()
+    Html.Fragment(done.reverse*)
 
   def block(block: Block): Html of Flow = block match
     case Block.Paragraph(content) => P(`class` = solitaryClass(content))(phrase(content))
@@ -970,17 +980,17 @@ extends CodeRenderer:
   private def originLabel(origin: Origin): Text =
     if origin.local then origin.tool else t"${origin.tool} · ${origin.machine}"
 
-  def activities(activities: List[Activity]): Html of Flow =
+  def activities(activities: Sequence[Activity]): Html of Flow =
     Html.Fragment(activities.map(activity(_))*)
 
-  def remoteActivities(activities: List[(Origin, Activity)]): Html of Flow =
+  def remoteActivities(activities: Sequence[(Origin, Activity)]): Html of Flow =
     Html.Fragment(activities.map { (origin, activity) => this.activity(activity, origin) }*)
 
   // The tools running, one item each: a link to its web front-end where it serves one, a
   // muted name otherwise; this process's own marked as current. A link to a tool of this
   // machine says so, for the script to re-address when the page is viewed from elsewhere.
-  def toolLinks(origins: List[Origin]): Html of Flow =
-    val items: List[Html of Flow] = origins.map(toolLink(_))
+  def toolLinks(origins: Sequence[Origin]): Html of Flow =
+    val items: Sequence[Html of Flow] = origins.map(toolLink(_))
     Html.Fragment[Flow](items*)
 
   private def toolLink(origin: Origin): Html of Flow =

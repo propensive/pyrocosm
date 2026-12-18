@@ -90,7 +90,7 @@ object Control:
 enum Control:
   case Button(label: List[Inline], action: Action, enabled: Live[Boolean] = Live(true))
 
-  // `history` is the field's recall list, oldest first, owned by the application: it seeds it
+  // `history` is what the field recalls, oldest first, owned by the application: it seeds it
   // (from a file, say) and appends to it on `Submitted`; a frontend only walks it.
   // The text itself is the frontend's: it is edited there, and each edit gives it a new version,
   // reported by `Edited`. `value` mirrors it for the application to read; the application
@@ -103,7 +103,7 @@ enum Control:
       decoration: Live[Control.Field.Decoration] = Live(Control.Field.Decoration()),
       notification: Control.Field.Notify         = Control.Field.Notify.Submissions,
       placeholder: Optional[Text]                = Unset,
-      history:    Live[List[Text]]               = Live(Nil),
+      history:    Live[Sequence[Text]]           = Live(Sequence()),
       revision:   Live[Optional[Control.Field.Revision]] = Live(Unset) )
 
   case Choice(choice: pyrocosm.Choice, options: List[List[Inline]], current: Live[Int] = Live(0))

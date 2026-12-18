@@ -62,11 +62,11 @@ object ActionsTests extends Suite(m"Pyrocosm actions tests"):
     . assert(_ == List(turn))
 
     test(m"a page can press what its panels' links and its activities' cards lead to"):
-      val panel = Panel(Panel.Id(t"main"), Panel.Role.Primary, Unset, Live(content))
+      val panel = Panel(Panel.Id(t"main"), Panel.Role.Primary, Unset, Live(content.to[Sequence]))
       val interface = Interface(Inline.text(t"Test"), List(panel))
       val destination = Inline.Destination.Internal(view)
       val activity = Activity(t"a", Inline.text(t"a"), Status.Fraction(0.5), destination)
-      interface.activities() = List(activity)
+      interface.activities() = Sequence(activity)
       interface.actions
 
     . assert(_ == List(open, turn, view))

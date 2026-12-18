@@ -185,6 +185,13 @@ for adding a hint: a renderer *may* honour it; an application must never depend 
 every frontend showing it. It carries the same localised `unsafeAssumePure` seam that `Reading`
 and `Panes` use, for the same reasons.
 
+A cell whose content is many things holds a `Sequence` of them — a panel's `content`, a field's
+`history`, an interface's `activities` — and not a `List`: a transcript grows by a block for each
+thing said, and `append` (or `prepend`) adds one without copying the rest, as counting them or
+finding one by its position does not walk them. The content nested within a block (a group's
+members, a table's rows) is made whole and stays a `List`; what is asked of both — `Actions.of`,
+a renderer's `blocks` — takes either.
+
 `Event` is what a user did, in the vocabulary both media can honour: `Pressed(action)`,
 `Edited(input, text, caret)`, `Submitted(input, text)`, `Chosen`, `Toggled`, `Key(keypress)`,
 `Resized`, `Closed`. An application is one `handle(event)` function that mutates `Live` cells,

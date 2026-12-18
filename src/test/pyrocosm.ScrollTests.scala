@@ -39,10 +39,10 @@ object ScrollTests extends Suite(m"Pyrocosm scroll tests"):
     val renderer = TerminalRenderer()
 
     // Paragraphs of one line each, a blank row between each: nineteen rows, on a board of four.
-    def paragraphs(count: Int): List[Block] =
-      List.range(0, count).map { (index: Int) => Block.paragraph(t"p$index") }
+    def paragraphs(count: Int): Sequence[Block] =
+      List.range(0, count).map { (index: Int) => Block.paragraph(t"p$index") }.to[Sequence]
 
-    def scroller(content: Live[List[Block]], hints: Hints = Hints.none): PanelFixture =
+    def scroller(content: Live[Sequence[Block]], hints: Hints = Hints.none): PanelFixture =
       val panel = Panel(Panel.Id(t"scroller"), Panel.Role.Primary, Unset, content, hints = hints)
       PanelFixture(panel, renderer, (_: Event) => (), _root_.pyrocosm.Session())
 
@@ -84,7 +84,7 @@ object ScrollTests extends Suite(m"Pyrocosm scroll tests"):
     . assert(_ == List(t"p0", t"", t"p1", t""))
 
     test(m"a position beyond content which has shrunk is not owed back either"):
-      val content: Live[List[Block]] = Live(paragraphs(10))
+      val content: Live[Sequence[Block]] = Live(paragraphs(10))
       val fixture = scroller(content)
       window(fixture)
       (0 until 40).foreach { _ => fixture.handle(Keypress.Down) }
@@ -105,7 +105,7 @@ object ScrollTests extends Suite(m"Pyrocosm scroll tests"):
     . assert(_ == (List(t"", t"p8", t"", t"p9"), List(t"p7", t"", t"p8", t"")))
 
     test(m"a following panel scrolled up stays where it is as content arrives"):
-      val content: Live[List[Block]] = Live(paragraphs(10))
+      val content: Live[Sequence[Block]] = Live(paragraphs(10))
       val fixture = scroller(content, Hints(hints.Follow))
       window(fixture)
       fixture.handle(Keypress.Up)
@@ -116,7 +116,7 @@ object ScrollTests extends Suite(m"Pyrocosm scroll tests"):
     . assert(_ == List(t"p7", t"", t"p8", t""))
 
     test(m"a following panel brought back to the bottom follows again"):
-      val content: Live[List[Block]] = Live(paragraphs(10))
+      val content: Live[Sequence[Block]] = Live(paragraphs(10))
       val fixture = scroller(content, Hints(hints.Follow))
       window(fixture)
       fixture.handle(Keypress.Up)

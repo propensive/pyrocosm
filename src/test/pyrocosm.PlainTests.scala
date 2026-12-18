@@ -51,7 +51,7 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
       out.flush()
       String(bytes.toByteArray, "UTF-8").nn.tt
 
-    def panel(id: Text, role: Panel.Role, content: Live[List[Block]]): Panel =
+    def panel(id: Text, role: Panel.Role, content: Live[Sequence[Block]]): Panel =
       Panel(Panel.Id(id), role, Unset, content)
 
     def lines(text: Text): List[Text] = text.cut(t"\n").map(_.trim).filter(!_.nil)
@@ -70,9 +70,9 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
         Interface
           ( Inline.text(t"The title"),
             List
-              ( panel(t"nav", Panel.Role.Navigation, Live(List(Block.paragraph(t"contents")))),
-                panel(t"main", Panel.Role.Primary, Live(List(Block.paragraph(t"the matter")))),
-                panel(t"log", Panel.Role.Log, Live(List(Block.paragraph(t"a message")))) ) )
+              ( panel(t"nav", Panel.Role.Navigation, Live(Sequence(Block.paragraph(t"contents")))),
+                panel(t"main", Panel.Role.Primary, Live(Sequence(Block.paragraph(t"the matter")))),
+                panel(t"log", Panel.Role.Log, Live(Sequence(Block.paragraph(t"a message")))) ) )
 
       lines(capture(_.run(interface)(_ => ())))
 
@@ -83,15 +83,19 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
         Interface
           ( Inline.text(t"The title"),
             List
-              ( panel(t"nav", Panel.Role.Navigation, Live(List(Block.paragraph(t"contents")))),
-                panel(t"main", Panel.Role.Transcript, Live(List(Block.paragraph(t"an entry")))) ) )
+              ( panel(t"nav", Panel.Role.Navigation, Live(Sequence(Block.paragraph(t"contents")))),
+                panel
+                  ( t"main", Panel.Role.Transcript,
+                    Live(Sequence(Block.paragraph(t"an entry"))) ) ) )
 
       lines(capture(_.run(interface)(_ => ())))
 
     . assert(_ == List(t"an entry"))
 
     test(m"styled content is printed without escape sequences"):
-      val content: List[Block] = List(Block.Notice(Tone.Failure, Unset, List(Block.paragraph(t"bad"))))
+      val content: Sequence[Block] =
+        Sequence(Block.Notice(Tone.Failure, Unset, List(Block.paragraph(t"bad"))))
+
       val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, Live(content))))
       val output = capture(_.run(interface)(_ => ()))
       (output.contains(t"bad"), output.contains(t"\u001b"))
@@ -99,7 +103,7 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
     . assert(_ == (true, false))
 
     test(m"the frontend closes once it has printed"):
-      val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, Live(Nil))))
+      val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, Live(Sequence()))))
       var events: List[Event] = Nil
       capture(_.run(interface) { event => events = event :: events })
       events
@@ -107,15 +111,16 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
     . assert(_ == List(Event.Closed))
 
     test(m"nothing is printed until the work in flight is over, and no gauge of it then"):
-      val content: Live[List[Block]] = Live(List(Block.paragraph(t"first")))
+      val content: Live[Sequence[Block]] = Live(Sequence(Block.paragraph(t"first")))
       val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, content)))
-      interface.activities() = List(Activity(t"work", Inline.text(t"working"), Status.Fraction(0.5)))
+      interface.activities() =
+        Sequence(Activity(t"work", Inline.text(t"working"), Status.Fraction(0.5)))
 
       val output = capture: frontend =>
         val task: Runnable = () =>
           Thread.sleep(100)
-          content() = List(Block.paragraph(t"first"), Block.paragraph(t"second"))
-          interface.activities() = Nil
+          content() = Sequence(Block.paragraph(t"first"), Block.paragraph(t"second"))
+          interface.activities() = Sequence()
 
         val worker = Thread(task)
 
@@ -129,9 +134,10 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
 
     test(m"a frontend stopped while the work is in flight prints what is at rest"):
       val spinner: Block = Block.Gauge(Status.Indeterminate(), Inline.text(t"thinking"))
-      val content: Live[List[Block]] = Live(List(Block.paragraph(t"settled"), spinner))
+      val content: Live[Sequence[Block]] = Live(Sequence(Block.paragraph(t"settled"), spinner))
       val interface = Interface(Nil, List(panel(t"main", Panel.Role.Primary, content)))
-      interface.activities() = List(Activity(t"work", Inline.text(t"working"), Status.Indeterminate()))
+      interface.activities() =
+        Sequence(Activity(t"work", Inline.text(t"working"), Status.Indeterminate()))
 
       val output = capture: frontend =>
         val task: Runnable = () =>

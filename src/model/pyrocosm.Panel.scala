@@ -59,7 +59,7 @@ case class Panel
   ( id:       Panel.Id,
     role:     Panel.Role,
     title:    Optional[List[Inline]],
-    content:  Live[List[Block]],
+    content:  Live[Sequence[Block]],
     priority: Panel.Priority        = Panel.Priority.Important,
     relation: Optional[Panel.Relation] = Unset,
     controls: List[Control]         = Nil,

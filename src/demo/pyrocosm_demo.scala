@@ -755,7 +755,7 @@ object Samples:
 
   // The navigation panel's listing: every section whose name matches the filter, the current
   // one emphasised in the accent.
-  def navigation(current: Int, filter: Text): List[Block] =
+  def navigation(current: Int, filter: Text): Sequence[Block] =
     val items: List[Block.Item] = sections.indexed.bind: (section: Section, index: Ordinal) =>
       if filter != t"" && !section.name.lower.contains(filter.lower) then Nil
       else
@@ -766,13 +766,13 @@ object Samples:
 
         List(Block.Item(List(Block.Paragraph(label)), section.action))
 
-    List(Block.Listing(false, items))
+    Sequence(Block.Listing(false, items))
 
   def interface
-    ( navigation: Live[List[Block]],
-      matter:     Live[List[Block]],
-      log:        Live[List[Block]],
-      detail:     Live[List[Block]],
+    ( navigation: Live[Sequence[Block]],
+      matter:     Live[Sequence[Block]],
+      log:        Live[Sequence[Block]],
+      detail:     Live[Sequence[Block]],
       field:      Control.Field,
       filter:     Control.Field,
       note:       Control.Field,
@@ -803,7 +803,7 @@ object Samples:
                 Panel.Priority.Important, controls = List(note),
                 hints = Hints(hints.Follow, hints.terminal.MaxRows(8)) ),
             Panel
-              ( Panel.Id(t"prompt"), Panel.Role.Prompt, Unset, Live(Nil: List[Block]),
+              ( Panel.Id(t"prompt"), Panel.Role.Prompt, Unset, Live(Sequence()),
                 Panel.Priority.Essential, controls = List(field) ) ),
         List
           ( Control.Button(Inline.text(t"Append"), append),
@@ -908,10 +908,10 @@ object Samples:
 // handler. Built once per run, and handed to whichever frontend the arguments choose, so the
 // terminal and the browser show the same interface driven by the same logic.
 class GallerySession():
-  val log: Live[List[Block]] = Live(List(Block.paragraph(t"Started.")))
-  val detail: Live[List[Block]] = Live(List(Block.paragraph(t"Nothing selected.")))
-  val navigation: Live[List[Block]] = Live(Samples.navigation(0, t""))
-  val matter: Live[List[Block]] = Live(Samples.overview)
+  val log: Live[Sequence[Block]] = Live(Sequence(Block.paragraph(t"Started.")))
+  val detail: Live[Sequence[Block]] = Live(Sequence(Block.paragraph(t"Nothing selected.")))
+  val navigation: Live[Sequence[Block]] = Live(Samples.navigation(0, t""))
+  val matter: Live[Sequence[Block]] = Live(Samples.overview.to[Sequence])
 
   val field: Control.Field =
     Control.Field
@@ -949,12 +949,12 @@ class GallerySession():
     current = ((index % size) + size) % size
 
     Samples.sections.at(current.z).let: (section: Samples.Section) =>
-      matter() = section.content
+      matter() = section.content.to[Sequence]
       navigation() = Samples.navigation(current, filtered)
       choice.current() = current
 
       detail() =
-        List
+        Sequence
           ( Block.Record
               ( List
                   ( Block.Entry(Inline.text(t"section"), List(Block.paragraph(section.name))),
@@ -987,9 +987,8 @@ class GallerySession():
               Inline.Destination.Internal(Samples.beta),
               List(Inline.Toned(Tone.Failure, Inline.text(t"2 failures"))) )
 
-        val beta: List[Activity] = if ticks % 200 < 120 then List(failing) else Nil
-
-        interface.activities() = alpha :: beta
+        interface.activities() =
+          if ticks % 200 < 120 then Sequence(alpha, failing) else Sequence(alpha)
 
         // Every few seconds the drawing's bars take new heights, which the page animates.
         if ticks % 20 == 0 then
@@ -1005,7 +1004,7 @@ class GallerySession():
       log.append(Block.paragraph(t"Appended line $count."))
 
     case Event.Pressed(Samples.clear) =>
-      log() = Nil
+      log() = Sequence()
 
     case Event.Pressed(Samples.alpha) =>
       log.append(Block.paragraph(t"Opened the alpha tests."))
@@ -1029,7 +1028,7 @@ class GallerySession():
         val mean: Block = Block.Paragraph(List(Inline.Amount(benchmark.mean, t"s")))
 
         detail() =
-          List
+          Sequence
             ( Block.Record
                 ( List
                     ( Block.Entry(Inline.text(t"name"), List(Block.paragraph(benchmark.name))),
@@ -1045,7 +1044,7 @@ class GallerySession():
         val time: Block = Block.Paragraph(List(Inline.Amount(suite.seconds, t"s")))
 
         detail() =
-          List
+          Sequence
             ( Block.Record
                 ( List
                     ( Block.Entry(Inline.text(t"suite"), List(Block.paragraph(suite.name))),
@@ -1088,14 +1087,14 @@ object Repl:
   // (in the terminal) while the placeholder stays live. Built per session: a web tab or a
   // terminal each has one of its own.
   def apply()(using Monitor, Probate): (Interface, Event -> Unit) =
-    val transcript: Live[List[Block]] = Live(Nil)
+    val transcript: Live[Sequence[Block]] = Live(Sequence())
 
     val field =
       Control.Field
         ( Input(t"repl"), Control.Field.Kind.Code(Language.Scala),
           notification = Control.Field.Notify.Keystrokes,
           placeholder  = t"type Scala; Tab completes; Escape leaves",
-          history      = Live(List(t"val earlier = 1")) )
+          history      = Live(Sequence(t"val earlier = 1")) )
 
     val interface =
       Interface
@@ -1105,7 +1104,7 @@ object Repl:
                 ( Panel.Id(t"transcript"), Panel.Role.Transcript, Unset, transcript,
                   Panel.Priority.Essential, hints = Hints(hints.terminal.Border.None) ),
               Panel
-                ( Panel.Id(t"prompt"), Panel.Role.Prompt, Unset, Live(Nil: List[Block]),
+                ( Panel.Id(t"prompt"), Panel.Role.Prompt, Unset, Live(Sequence()),
                   Panel.Priority.Essential, controls = List(field),
                   hints = Hints(hints.terminal.Border.None) ) ),
           hints = Hints(hints.terminal.Occupancy.Inline) )
@@ -1117,7 +1116,7 @@ object Repl:
         field.decoration() = Samples.decorate(text, caret)
 
       case Event.Submitted(_, text) =>
-        if text == t"/clear" then transcript() = Nil else
+        if text == t"/clear" then transcript() = Sequence() else
           count += 1
           val n = count
           field.history.append(text)

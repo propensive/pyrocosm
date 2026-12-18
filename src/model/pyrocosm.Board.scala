@@ -37,11 +37,11 @@ import soundness.*
 // reports that the user left the board before the run finished, which a run treats as a
 // request to stop.
 final class Board(val title: Text, throttle: Long = 100L):
-  val content: Live[List[Block]] = Live(Nil)
+  val content: Live[Sequence[Block]] = Live(Sequence())
 
   // The content again, for a web view alone — with the charts a browser can draw, say — which
   // is not a panel of this interface, so a terminal never draws it.
-  val web: Live[List[Block]] = Live(Nil)
+  val web: Live[Sequence[Block]] = Live(Sequence())
 
   @caps.unsafe.untrackedCaptures
   private val dirty: Atomic[Boolean] = Atomic(true)
@@ -59,7 +59,10 @@ final class Board(val title: Text, throttle: Long = 100L):
 
   // The content and the progress from the run's current state, unless the last repaint was too
   // recent; `force` for the final state, which must always be shown.
-  def refresh(force: Boolean = false)(content: => List[Block], progress: => List[Activity]): Unit =
+  def refresh(force: Boolean = false)
+    ( content: => Sequence[Block], progress: => Sequence[Activity] )
+  :   Unit =
+
     val now: Long = aviation.now().long
 
     if force || now - painted >= throttle then
@@ -76,7 +79,7 @@ final class Board(val title: Text, throttle: Long = 100L):
   // of events costs one repaint.
   def mark(): Unit = dirty() = true
 
-  def repaint(force: Boolean = false)(paint: => (List[Block], List[Activity])): Unit =
+  def repaint(force: Boolean = false)(paint: => (Sequence[Block], Sequence[Activity])): Unit =
     if dirty.swap(false) || force then
       val (content, progress) = paint
       this.content() = content
@@ -88,7 +91,7 @@ final class Board(val title: Text, throttle: Long = 100L):
   // The progress as one captioned gauge: the board's activity, which has no destination, as
   // the board is the run's own view.
   def gauge(status: Status, caption: Text): Unit =
-    interface.activities() = List(Activity(t"progress", Inline.text(caption), status))
+    interface.activities() = Sequence(Activity(t"progress", Inline.text(caption), status))
 
   // Fullscreen on the terminal, as a board of one panel would otherwise be inline, with no band
   // for its activity.
