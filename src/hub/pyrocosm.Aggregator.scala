@@ -100,6 +100,7 @@ class Aggregator(hub: Hub, version: Text):
   private def tools: List[(Text, Int)] =
     hub.nodes()
     . filter: advert => advert.node.shares(hub.node) && advert.node.tool != Wire.tool
+    . to[List]
     . bind: advert =>
         advert.services.seek(_.name == t"serve").lay(Nil: List[(Text, Int)]): service =>
           List((advert.node.tool, service.port))

@@ -46,6 +46,10 @@ import Fixtures.subdirectory
 
 case class Person(name: Text, age: Int)
 
+// What a cell holds, as a list and as a sequence, to see that each is written as the other is.
+case class Listed(blocks: List[Block], history: List[Text], none: List[Block])
+case class Sequenced(blocks: Sequence[Block], history: Sequence[Text], none: Sequence[Block])
+
 object Fixtures:
   // A directory `name` made beneath `directory`, by its path: how a suite lays out the several
   // directories it needs inside the one scratch directory, a `Filing.temporary` loan, that holds
@@ -102,13 +106,119 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
     . assert(_ == 2)
 
-    test(m"append extends a live list cell"):
-      // `List(1, 2)` is a `List[Int] & Populated`; the cell must be typed as the plain list.
-      val live = Live(List(1, 2): List[Int])
+    test(m"append extends a live sequence cell"):
+      // `Sequence(1, 2)` is a `Sequence[Int] & Populated`; the cell must be typed as the plain
+      // sequence.
+      val live = Live(Sequence(1, 2): Sequence[Int])
       live.append(3)
       live()
 
-    . assert(_ == List(1, 2, 3))
+    . assert(_ == Sequence(1, 2, 3))
+
+    test(m"prepend puts an element before a live sequence cell's others"):
+      val live: Live[Sequence[Int]] = Live(Sequence())
+      live.prepend(2)
+      live.append(3)
+      live.prepend(1)
+      (live(), live.versioned(1))
+
+    . assert(_ == (Sequence(1, 2, 3), 3))
+
+    // A cell's content is compared with what it held before, to see whether it changed: two
+    // sequences of equal elements are equal, though they are not one object, and a sequence is
+    // never equal to a list.
+    test(m"sequences of equal blocks are equal, and are not the same object"):
+      def content: Sequence[Block] =
+        Sequence(Block.paragraph(t"one"), Block.Group(List(Block.paragraph(t"two"))))
+
+      val one: Sequence[Block] = content
+      val other: Sequence[Block] = content
+      val longer: Sequence[Block] = other :+ Block.paragraph(t"three")
+      val same: Boolean = one.asInstanceOf[AnyRef] eq other.asInstanceOf[AnyRef]
+      (one == other, same, one == longer, longer.keep(2) == one)
+
+    . assert(_ == (true, false, false, true))
+
+    // What a cell holds travels as it did when it was a list: a hub and a leaf either side of
+    // the change read each other's.
+    val travelling: List[Block] =
+      List
+        ( Block.Heading(1, Inline.text(t"A heading")),
+          Block.paragraph(t"A paragraph"),
+          Block.Group(List(Block.paragraph(t"grouped"), Block.Output(t"printed\n"))),
+          Block.Gauge(Status.Fraction(0.5), Inline.text(t"half")),
+          Block.Paragraph(Nil) )
+
+    val recalled: List[Text] = List(t"val x = 1", t"", t"a \"quoted\" line")
+    val listed: Listed = Listed(travelling, recalled, Nil)
+    val sequenced: Sequenced = Sequenced(travelling.to[Sequence], recalled.to[Sequence], Sequence())
+
+    test(m"a sequence of blocks is written as TEL exactly as a list of them is"):
+      val list: Text = listed.in[Tel].show
+      val sequence: Text = sequenced.in[Tel].show
+      (list == sequence, list.length > 100)
+
+    . assert(_ == (true, true))
+
+    test(m"a sequence is read from the TEL of a list, and a list from that of a sequence"):
+      ( listed.in[Tel].show.read[Tel].as[Sequenced] == sequenced,
+        sequenced.in[Tel].show.read[Tel].as[Listed] == listed )
+
+    . assert(_ == (true, true))
+
+    test(m"a sequence is written as JSON exactly as a list is, and each reads the other's"):
+      val list: Text = recalled.in[Json].show
+      val sequence: Text = recalled.to[Sequence].in[Json].show
+
+      ( list, sequence, list.read[Json].as[Sequence[Text]] == recalled.to[Sequence],
+        sequence.read[Json].as[List[Text]] == recalled,
+        (Sequence(): Sequence[Text]).in[Json].show )
+
+    . assert(_ == (t"""["val x = 1","","a \\"quoted\\" line"]""",
+        t"""["val x = 1","","a \\"quoted\\" line"]""", true, true, t"[]"))
+
+    // A cell's content is a sequence and the content nested in a block a list: what is asked
+    // of one is answered as of the other.
+    test(m"a sequence of blocks offers the actions, links and animation a list of them does"):
+      val press: Action = Action(t"press")
+      val follow: Action = Action(t"follow")
+      val link: Inline = Inline.Link(Inline.Destination.Internal(follow), Inline.text(t"a link"))
+      val item: Block.Item = Block.Item(List(Block.paragraph(t"an item")), action = press)
+
+      val blocks: List[Block] =
+        List
+          ( Block.Paragraph(List(link)), Block.Listing(false, List(item)),
+            Block.Gauge(Status.Indeterminate(), Unset) )
+
+      val cell: Sequence[Block] = blocks.to[Sequence]
+
+      ( Actions.of(cell) == Actions.of(blocks), Actions.of(cell).map(_.label),
+        Actions.linked(cell).map(_.label), Actions.linked(cell) == Actions.linked(blocks),
+        Actions.animated(cell),
+        Actions.animated(cell.keep(2)), Actions.settled(cell), Actions.settled(cell.keep(2)),
+        Actions.of(Sequence(): Sequence[Block]), Actions.of(Nil: List[Block]) )
+
+    . assert(_ == (true, List(t"press"), List(t"follow"), true, true, false, 2, 2, Nil, Nil))
+
+    test(m"a sequence of blocks is rendered as a list of them is, for a terminal and a page"):
+      val code: Block = Block.Code(Language.Scala, List(Block.Line(List(Token.plain(t"run")))))
+
+      val blocks: List[Block] =
+        List
+          ( Block.paragraph(t"before"), code, Block.Output(t"printed\n"),
+            Block.Output(t"again\n"), code, Block.Output(t"last\n") )
+
+      val cell: Sequence[Block] = blocks.to[Sequence]
+      val terminal = TerminalRenderer()
+      val html = HtmlRenderer()
+
+      ( terminal.blocks(cell, 40).map(_.plain) == terminal.blocks(blocks, 40).map(_.plain),
+        terminal.blocks(cell, 40).size, html.blocks(cell).show == html.blocks(blocks).show,
+        html.blocks(cell).show.sub(t"pyro-code-ran", t"").length ==
+          html.blocks(cell).show.length - 2*t"pyro-code-ran".length,
+        terminal.blocks(Sequence(): Sequence[Block], 40), html.blocks(Nil: List[Block]).show )
+
+    . assert(_ == (true, 11, true, true, Nil, t""))
 
     test(m"a hint is found by its type"):
       Hints(hints.Proportion(0.3), hints.web.Card)[hints.Proportion]
@@ -256,7 +366,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
           ( Panel.Id(t"main"),
             Panel.Role.Primary,
             Unset,
-            Live(Nil: List[Block]),
+            Live(Sequence()),
             controls = List(Control.Button(Inline.text(t"Run"), run)) )
 
       val verbose = Control.Toggle(Toggle(), Inline.text(t"Verbose"))
@@ -1361,14 +1471,15 @@ object Tests extends Suite(m"Pyrocosm tests"):
     test(m"settled entries precede the first animated one"):
       val code = Block.paragraph(t"x")
       val pending = Block.Group(List(code, Block.Gauge(Status.Indeterminate())))
-      (Actions.settled(List(code, pending, code)), Actions.settled(List(code, code)))
+      (Actions.settled(Sequence(code, pending, code)), Actions.settled(Sequence(code, code)))
 
     . assert(_ == (1, 2))
 
     // ── The arrangement solver ────────────────────────────────────────────────────────────
 
     def panel(name: Text, role: Panel.Role, priority: Panel.Priority): Panel =
-      Panel(Panel.Id(name), role, Inline.text(name), Live(List(Block.paragraph(name))), priority)
+      val content: Live[Sequence[Block]] = Live(Sequence(Block.paragraph(name)))
+      Panel(Panel.Id(name), role, Inline.text(name), content, priority)
 
     val arranged: Interface =
       Interface
@@ -1721,7 +1832,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
     . assert(_ == (true, false))
 
     test(m"a staged interface's page is its primary panel's content alone"):
-      val slides: Live[List[Block]] = Live(List(deckOfTwo))
+      val slides: Live[Sequence[Block]] = Live(Sequence(deckOfTwo))
       val priority: Panel.Priority = Panel.Priority.Essential
       val panel: Panel = Panel(Panel.Id(t"slides"), Panel.Role.Primary, Unset, slides, priority)
 
@@ -2031,7 +2142,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
         ( Panel.Id(t"main"),
           Panel.Role.Primary,
           Unset,
-          Live(Nil: List[Block]),
+          Live(Sequence()),
           Panel.Priority.Essential )
 
     test(m"an interface read under a purview has a recto column listing it; one without, neither"):
@@ -2088,8 +2199,8 @@ object Tests extends Suite(m"Pyrocosm tests"):
       val internal = Inline.Destination.Internal(opener)
       val build = Activity(t"b1", Inline.text(t"build"), Status.Indeterminate(), internal)
 
-      presence.remote() = List((fume, alpha), (fury, build))
-      presence.peers() = List(fume, fury, here)
+      presence.remote() = Sequence((fume, alpha), (fury, build))
+      presence.peers() = Sequence(fume, fury, here)
       presence
 
     val withPresence = PyrocosmPage(arranged, html, WebTheme.default, Unset, presence).markup.show
@@ -2142,13 +2253,13 @@ object Tests extends Suite(m"Pyrocosm tests"):
       val second = Interface(Inline.text(t"two"), Nil)
       presence.attach(first)
       presence.attach(second)
-      first.activities() = List(Activity(t"a", Inline.text(t"a"), Status.Indeterminate()))
-      second.activities() = List(Activity(t"b", Inline.text(t"b"), Status.Indeterminate()))
+      first.activities() = Sequence(Activity(t"a", Inline.text(t"a"), Status.Indeterminate()))
+      second.activities() = Sequence(Activity(t"b", Inline.text(t"b"), Status.Indeterminate()))
       val both = presence.local().map(_.id)
       presence.detach(first)
       (both.stdlib.map(_.s).sorted, presence.local().map(_.id))
 
-    . assert(_ == (scala.List("a", "b"), List(t"b")))
+    . assert(_ == (scala.Vector("a", "b"), Sequence(t"b")))
 
     test(m"unbinding one wake leaves the others bound"):
       val live = Live(0)
@@ -2170,7 +2281,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
       val external = Inline.Destination.External(t"http://elsewhere/")
 
       val activities =
-        List
+        Sequence
           ( Activity(t"r1", Inline.text(t"r1"), Status.Indeterminate(), internal),
             Activity(t"r2", Inline.text(t"r2"), Status.Indeterminate(), external) )
 
@@ -2195,7 +2306,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
       val external = Inline.Destination.External(t"https://example.com/b")
 
       interface.activities() =
-        List
+        Sequence
           ( Activity(t"a", Inline.text(t"alpha"), Status.Fraction(0.25), internal, state),
             Activity(t"b", Inline.text(t"beta"), Status.Reckoning(3, 10), external),
             Activity(t"c", Inline.text(t"gamma"), Status.Indeterminate()) )
@@ -2261,12 +2372,12 @@ object Tests extends Suite(m"Pyrocosm tests"):
       Interface
         ( Inline.text(t"REPL"),
           List
-            ( Panel(Panel.Id(t"transcript"), Panel.Role.Transcript, Unset, Live(Nil: List[Block])),
+            ( Panel(Panel.Id(t"transcript"), Panel.Role.Transcript, Unset, Live(Sequence())),
               Panel
                 ( Panel.Id(t"prompt"),
                   Panel.Role.Prompt,
                   Unset,
-                  Live(Nil: List[Block]),
+                  Live(Sequence()),
                   controls = List(prompt) ) ) )
 
     test(m"a transcript is main content in both arrangements"):
@@ -2386,7 +2497,7 @@ object Tests extends Suite(m"Pyrocosm tests"):
     . assert(_ == true)
 
     test(m"a page seeds the field's history"):
-      prompt.history() = List(t"val x = 1")
+      prompt.history() = Sequence(t"val x = 1")
       val history: Text = t"""data-history="[&quot;val x = 1&quot;]""""
       PyrocosmPage(repl, html, WebTheme.default).markup.show.contains(history)
 

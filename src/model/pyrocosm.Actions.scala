@@ -27,9 +27,13 @@ import soundness.*
 // What a run of blocks can do: the actions it offers for selection, and whether anything in it
 // animates. Both frontends recompute these from the live content on every paint, so they are
 // always current, and a frontend validates an incoming action id against `of`.
+//
+// Each is asked of a cell's content, which is a `Sequence`, and of the content nested in a
+// block, which is a `List`.
 object Actions:
-  def of(blocks: List[Block]): List[Action] =
-    blocks.bind: (block: Block) => ofBlock(block)
+  def of[blocks: Traversable by Block](blocks: blocks): List[Action] =
+    List.build[Action]: actions =>
+      blocks.each: (block: Block) => ofBlock(block).each(actions.add(_))
 
   private def one(action: Optional[Action]): List[Action] = action.lay(Nil: List[Action])(List(_))
 
@@ -59,8 +63,9 @@ object Actions:
   // among `of`, since a link is followed where it is read rather than selected in turn, but
   // following one is a press all the same, so a frontend which lets a link be followed
   // validates the press against these as well.
-  def linked(blocks: List[Block]): List[Action] =
-    blocks.bind: (block: Block) => linkedBlock(block)
+  def linked[blocks: Traversable by Block](blocks: blocks): List[Action] =
+    List.build[Action]: actions =>
+      blocks.each: (block: Block) => linkedBlock(block).each(actions.add(_))
 
   def linked(destination: Optional[Inline.Destination]): List[Action] = destination match
     case Inline.Destination.Internal(action) => List(action)
@@ -129,25 +134,15 @@ object Actions:
 
     case _ => Nil
 
-  def animated(blocks: List[Block]): Boolean = blocks.exists: (block: Block) => animatedBlock(block)
+  def animated[blocks: Traversable by Block](blocks: blocks): Boolean =
+    blocks.exists: (block: Block) => animatedBlock(block)
 
   // How many leading blocks are settled: every block before the first that animates. A
   // transcript's settled entries are history, which an inline frontend commits to the
   // scrollback.
-  def settled(blocks: List[Block]): Int = census(blocks)(0)
-
-  // How many leading blocks are settled, and how many blocks there are, from one pass over
-  // them: a frontend asks both of a transcript each time it is assigned.
-  private[pyrocosm] def census(blocks: List[Block]): (Int, Int) =
-    @tailrec
-    def recur(rest: List[Block], count: Int, settled: Int): (Int, Int) = rest match
-      case block :: more =>
-        recur(more, count + 1, if settled < 0 && animatedBlock(block) then count else settled)
-
-      case _ =>
-        (if settled < 0 then count else settled, count)
-
-    recur(blocks, 0, -1)
+  def settled(blocks: Sequence[Block]): Int =
+    blocks.where { (block: Block) => animatedBlock(block) }.lay(blocks.size): (index: Ordinal) =>
+      index.n0
 
   private def animatedBlock(block: Block): Boolean = block match
     case Block.Gauge(Status.Indeterminate(), _)            => true

@@ -79,7 +79,7 @@ extends Frontend:
 
       panel.let: panel =>
         val renderer = TerminalRenderer(theme)
-        val blocks: List[Block] = PlainFrontend.settled(panel.content())
+        val blocks: Sequence[Block] = PlainFrontend.settled(panel.content())
 
         renderer.blocks(blocks, width.or(Medium.columns)).each: (line: Teletype) =>
           // Without the padding a screen's rows are filled out with.
@@ -100,5 +100,5 @@ object PlainFrontend:
     . or(interface.panels.seek(_.priority == Panel.Priority.Essential))
 
   // The blocks which are at rest.
-  def settled(blocks: List[Block]): List[Block] =
+  def settled(blocks: Sequence[Block]): Sequence[Block] =
     blocks.filter: (block: Block) => !Actions.animated(List(block))

@@ -130,7 +130,7 @@ extends Tui.Focus, Refreshable:
   @caps.unsafe.untrackedCaptures
   private var animated0: Boolean = false
 
-  private def examine(content: List[Block]): Unit =
+  private def examine(content: Sequence[Block]): Unit =
     if !content.asInstanceOf[AnyRef].eq(known.asInstanceOf[AnyRef]) then
       known = content.asInstanceOf[AnyRef]
       actions0 = Actions.of(content).to[Sequence]
@@ -185,17 +185,20 @@ extends Tui.Focus, Refreshable:
   @caps.unsafe.untrackedCaptures
   private var segmentSelected: Optional[Action] = Unset
 
-  // The blocks a content list paints, with whether each follows a separator: exactly the
+  // The blocks the content paints, with whether each follows a separator: exactly the
   // arrangement `TerminalRenderer.blocks` makes, a group's members joined without one.
-  private def flatten(content: List[Block]): List[(Block, Boolean)] =
-    content.indexed.bind: (block, index) =>
-      val separator = index.n0 > 0
+  private def flatten(content: Sequence[Block]): Sequence[(Block, Boolean)] =
+    Sequence.build[(Block, Boolean)]: flat =>
+      content.indexed.each: (block, index) =>
+        val separator = index.n0 > 0
 
-      block match
-        case Block.Group(members) =>
-          members.indexed.map: (member, position) => (member, separator && position.n0 == 0)
+        block match
+          case Block.Group(members) =>
+            members.indexed.each: (member, position) =>
+              flat.add((member, separator && position.n0 == 0))
 
-        case other => List((other, separator))
+          case other =>
+            flat.add((other, separator))
 
   private def refresh(width0: Int, focused: Boolean): Unit =
     val content = panel.content()
@@ -240,8 +243,6 @@ extends Tui.Focus, Refreshable:
                   val actionable = !Actions.of(List(other)).nil
                   val rendered = renderer.block(other, width, tick, selected0).to[Sequence]
                   Segment.Whole(other, separator, rendered, frame, selected0, actionable)
-
-        . to[Sequence]
 
       total =
         segments.fold(0): (sum, segment) =>
@@ -366,14 +367,17 @@ extends Tui.Focus, Refreshable:
 // shows the entries not yet committed to the scrollback (the session says how many are), or,
 // while a commit is being painted, exactly the entries being committed.
 class PassiveFixture
-  ( content: () => List[Block], renderer: TerminalRenderer, session: Session, windowed: Boolean )
+  ( content:  () => Sequence[Block],
+    renderer: TerminalRenderer,
+    session:  Session,
+    windowed: Boolean )
 extends Refreshable:
 
   @caps.unsafe.untrackedCaptures
   private val started: Long = java.lang.System.nanoTime
 
   private class Rendering
-    ( val content: List[Block],
+    ( val content: Sequence[Block],
       val from:    Int,
       val until:   Int,
       val width:   Int,
@@ -383,39 +387,40 @@ extends Refreshable:
   @caps.unsafe.untrackedCaptures
   private var rendering: Optional[Rendering] = Unset
 
-  // How many blocks the content has and whether it animates, found once per content (by
-  // identity, since it is immutable): a transcript is asked both on every measure, every paint
-  // and every period query, and a cell that has not been assigned gives the same list each time.
-  // The answers are kept together with the list they are of, and replaced together.
-  private class Census(val content: List[Block], val count: Int, val animated: Boolean)
+  // Whether the content animates, found once per content (by identity, since it is immutable):
+  // a transcript is asked on every measure, every paint and every period query, the answer is a
+  // walk of every block, and a cell that has not been assigned gives the same content each time.
+  // The answer is kept together with the content it is of, and replaced together.
+  private class Motion(val content: Sequence[Block], val animated: Boolean)
 
   @volatile
   @caps.unsafe.untrackedCaptures
-  private var census: Optional[Census] = Unset
+  private var motion: Optional[Motion] = Unset
 
-  private def examine(content: List[Block]): Census =
-    census.let: current =>
+  private def animated(content: Sequence[Block]): Boolean =
+    motion.let: current =>
       if current.content.asInstanceOf[AnyRef].eq(content.asInstanceOf[AnyRef]) then current
       else Unset
 
     . or:
-      val fresh: Census = Census(content, content.size, Actions.animated(content))
-      census = fresh
+      val fresh: Motion = Motion(content, Actions.animated(content))
+      motion = fresh
       fresh
 
-  override def pulse: Optional[Int] = if examine(content()).animated then 80 else Unset
+    . animated
+
+  override def pulse: Optional[Int] = if animated(content()) then 80 else Unset
 
   private def lines(width: Int): Sequence[Teletype] =
     val content = this.content()
-    val census: Census = examine(content)
     val from = if windowed then session.frozen else 0
-    val until = if windowed && session.hiding then session.upto else census.count
+    val until = if windowed && session.hiding then session.upto else content.size
 
     val frame: Long =
-      if census.animated then (java.lang.System.nanoTime - started)/80000000L else 0L
+      if animated(content) then (java.lang.System.nanoTime - started)/80000000L else 0L
 
     rendering.let: current =>
-      // The very list last painted is not compared with itself, block by block.
+      // The very content last painted is not compared with itself, block by block.
       val same: Boolean = current.content.asInstanceOf[AnyRef].eq(content.asInstanceOf[AnyRef])
 
       if (same || current.content == content) && current.from == from && current.until == until &&
@@ -424,7 +429,10 @@ extends Refreshable:
       else Unset
 
     . or:
-      val window: List[Block] = content.excerpt(from, until)
+      // The entries shown, found by their positions: those before them are not walked.
+      val window: Sequence[Block] =
+        if until <= from then Sequence() else content.segment(Interval.zerary(from.max(0), until))
+
       val tick = Tui.Tick.at((java.lang.System.nanoTime - started)/1000000L, 80)
       // A window that continues committed entries is separated from them by a blank line, as
       // the entries are from each other.
@@ -608,22 +616,9 @@ extends Tui.Focus, Refreshable:
   @caps.unsafe.untrackedCaptures
   private var verdict: Boolean = false
 
-  // The field's history (oldest first), indexed, and made so once for each list the
-  // application assigns, so that recalling a submission does not walk to it.
-  @caps.unsafe.untrackedCaptures
-  private var recorded: AnyRef | Null = null
-
-  @caps.unsafe.untrackedCaptures
-  private var history0: Sequence[Text] = Sequence()
-
-  private def history: Sequence[Text] =
-    val current: List[Text] = field.history()
-
-    if !current.asInstanceOf[AnyRef].eq(recorded.asInstanceOf[AnyRef]) then
-      recorded = current.asInstanceOf[AnyRef]
-      history0 = current.to[Sequence]
-
-    history0
+  // The field's history (oldest first): it is indexed, so recalling a submission does not walk
+  // to it.
+  private def history: Sequence[Text] = field.history()
 
   // Where in the history recall stands: past the end is the draft.
   @caps.unsafe.untrackedCaptures

@@ -576,18 +576,18 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
 
           // A hundred updates in a hundred milliseconds reach beta, through the hub, as the
           // last of them.
-          val live: Live[List[Activity]] = Live(Nil)
+          val live: Live[Sequence[Activity]] = Live(Sequence())
           alpha.expose(live)
 
           (1 to 100).foreach: index =>
-            live() = List(activity.copy(status = Status.Fraction(index/100.0)))
+            live() = Sequence(activity.copy(status = Status.Fraction(index/100.0)))
             Thread.sleep(1)
 
           await(25)(beta.activities().exists(_(1).status == Status.Fraction(1.0)))
           val arrived: Optional[Activity] = beta.activities().head.let(_(1))
           val coalesced: Int = logged.count(_ == t"sent-updated")
 
-          live() = Nil
+          live() = Sequence()
           await(25)(beta.activities().nil)
           val ended: Boolean = beta.activities().nil
 
@@ -945,7 +945,7 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           val origin: Int = portal.serve().or(panic(m"the origin could not be bound"))
           hub.web = origin
 
-          val content: Live[List[Block]] = Live(List(Block.paragraph(t"Alpha's page")))
+          val content: Live[Sequence[Block]] = Live(Sequence(Block.paragraph(t"Alpha's page")))
 
           val interface: Interface =
             Interface
@@ -1024,7 +1024,7 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
                   case _ => reading = false
 
           snooze(1.0*Second)
-          content() = List(Block.paragraph(Text("x".repeat(9000).nn)))
+          content() = Sequence(Block.paragraph(Text("x".repeat(9000).nn)))
           val patched: Optional[Int] = safely(whole.await(5.0*Second))
 
           // Over MCP at the origin: a session, the tool listed under alpha's name, called by it,

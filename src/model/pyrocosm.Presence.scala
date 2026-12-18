@@ -48,14 +48,14 @@ object Presence:
 
 class Presence():
   // Every activity of every interface a frontend in this process is showing.
-  val local: Live[List[Activity]] = Live(Nil)
+  val local: Live[Sequence[Activity]] = Live(Sequence())
 
   // Other nodes' activities, each with where it comes from; an activity's destination, if it
   // has one, is a URL a browser anywhere can open.
-  val remote: Live[List[(Origin, Activity)]] = Live(Nil)
+  val remote: Live[Sequence[(Origin, Activity)]] = Live(Sequence())
 
   // Every node on the swarm, this one included, in the order a menu lists them.
-  val peers: Live[List[Origin]] = Live(Nil)
+  val peers: Live[Sequence[Origin]] = Live(Sequence())
 
   // The port this process's web front-end is serving on, while it is.
   val web: Live[Optional[Int]] = Live(Unset)
@@ -79,4 +79,4 @@ class Presence():
     recompute()
 
   private val recompute: () -> Unit = caps.unsafe.unsafeAssumePure: () =>
-    local() = synchronized(attached).bind(_.activities())
+    local() = synchronized(attached).to[Sequence].bind(_.activities())

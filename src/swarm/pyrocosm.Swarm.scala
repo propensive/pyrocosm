@@ -418,8 +418,8 @@ extends Tether.Host, scala.caps.Pure:
   // Every node known to this one, itself included, with what each last advertised; and every
   // activity of every other node, as it was last updated. Lazy, since `self` is each kind of
   // node's own, and its fields are not there while this class is being built.
-  lazy val nodes: Live[List[Advert]] = Live(List(self))
-  val activities: Live[List[(Node, Activity)]] = Live(Nil)
+  lazy val nodes: Live[Sequence[Advert]] = Live(Sequence(self))
+  val activities: Live[Sequence[(Node, Activity)]] = Live(Sequence())
 
   // When each node was last heard from, by key, and the newest sequence heard from each
   // origin, by which an event heard twice is acted on once.
@@ -524,7 +524,7 @@ extends Tether.Host, scala.caps.Pure:
   private def apply(event: Bus.Event): Optional[Node] = event match
     case Bus.Event.Advertised(advert) =>
       val before: Optional[Node] = known(advert.node.key)
-      nodes.amend: all => advert :: all.filter(_.node.key != advert.node.key)
+      nodes.amend: all => advert +: all.filter(_.node.key != advert.node.key)
       if before.absent && advert.node.key != node.key then Journal.log(Event.Appeared(advert.node))
       advert.node
 
@@ -535,7 +535,7 @@ extends Tether.Host, scala.caps.Pure:
     case Bus.Event.Updated(origin, text) =>
       Bus.decode(text).let: activity =>
         activities.amend: all =>
-          (origin, activity) :: all.filter: (other, existing) =>
+          (origin, activity) +: all.filter: (other, existing) =>
             other.key != origin.key || existing.id != activity.id
 
       origin
@@ -570,9 +570,9 @@ extends Tether.Host, scala.caps.Pure:
   // Publishes every change to `live`'s activities: an ended one at once, a changed one at the
   // next flush, a quarter-second away at most, so that a chatty run sends its latest state
   // and not every state.
-  def expose(live: Live[List[Activity]])(using Monitor): Unit =
+  def expose(live: Live[Sequence[Activity]])(using Monitor): Unit =
     live.bindWake: () =>
-      val current: List[Activity] = live()
+      val current: Sequence[Activity] = live()
       val ids: Set[Text] = current.map(_.id).to[Set]
 
       published.keys.toList.foreach: id =>
@@ -647,7 +647,7 @@ extends Tether.Host, scala.caps.Pure:
     Tether.negotiate(peer, session).let: theirs =>
       val tether: Tether = Tether(peer, hostname(session.peer.version), session, theirs, this)
       mutex { tethers = tether :: tethers }
-      tether.snapshot(nodes())
+      tether.snapshot(nodes().to[List])
 
       def lasting(): Unit =
         Journal.log(Event.Linked(peer))
@@ -695,7 +695,7 @@ extends Tether.Host, scala.caps.Pure:
           val tether: Tether = Tether(peer, hostname(session.peer.version), session, theirs, this)
           mutex { tethers = tether :: tethers; links = (name, tether) :: links }
           Journal.log(Event.Linked(peer))
-          tether.snapshot(nodes())
+          tether.snapshot(nodes().to[List])
           async(tether.beat())
           tether.read(())
           mutex { links = links.filter(_(0) != name) }
@@ -759,7 +759,7 @@ extends Tether.Host, scala.caps.Pure:
   // regardless, so that a node which joined since, or forgot it, learns of it.
   def advertise(): Unit =
     val advert: Advert = self
-    nodes.amend: all => advert :: all.filter(_.node.key != node.key)
+    nodes.amend: all => advert +: all.filter(_.node.key != node.key)
     emit(Bus.Event.Advertised(advert))
 
   protected def announce()(using Monitor, Probate): Unit =

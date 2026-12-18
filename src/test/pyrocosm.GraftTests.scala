@@ -53,20 +53,23 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
     val beta: Block.TreeNode = leaf(t"Beta")
     val others: Block.TreeNode = branch(t"others", false, leaf(t"Gamma"))
 
-    val closed: List[Block] =
-      List(Block.Tree(List(branch(t"letters", false, alpha, beta), others)))
+    val closed: Sequence[Block] =
+      Sequence(Block.Tree(List(branch(t"letters", false, alpha, beta), others)))
 
-    val marked: List[Block] =
-      List(Block.Tree(List(branch(t"letters", true, alpha, leaf(t"Beta", Tone.Accent)), others)))
+    val marked: Sequence[Block] =
+      Sequence
+        ( Block.Tree(List(branch(t"letters", true, alpha, leaf(t"Beta", Tone.Accent)), others)) )
 
-    def grafts(before: List[Block], after: List[Block]): Optional[List[(Int, Text, Boolean)]] =
+    def grafts(before: Sequence[Block], after: Sequence[Block])
+    :   Optional[List[(Int, Text, Boolean)]] =
+
       Graft.between(before, after, HtmlRenderer()).let: (grafts: List[Graft]) =>
         grafts.map: (graft: Graft) =>
           (graft.tree, graft.path, graft.whole)
 
     test(m"content which is the same has nothing to graft"):
-      val again: List[Block] =
-        List(Block.Tree(List(branch(t"letters", false, alpha, beta), others)))
+      val again: Sequence[Block] =
+        Sequence(Block.Tree(List(branch(t"letters", false, alpha, beta), others)))
 
       (grafts(closed, closed), grafts(closed, again))
 
@@ -78,7 +81,7 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
     . assert(_ == List((0, t"0", false), (0, t"0.1", false)))
 
     // The markup of the first node grafted.
-    def grafted(before: List[Block], after: List[Block]): Text =
+    def grafted(before: Sequence[Block], after: Sequence[Block]): Text =
       Graft.between(before, after, HtmlRenderer()).let(_.head).let(_.html).or(t"")
 
     test(m"a node grafted alone has its label, its state and an empty list for its children"):
@@ -90,8 +93,8 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
     . assert(_ == (true, true, true, false))
 
     test(m"a node with other children than it had is grafted whole, and nothing beneath it"):
-      val grown: List[Block] =
-        List(Block.Tree(List(branch(t"letters", true, alpha, beta, leaf(t"Delta")), others)))
+      val grown: Sequence[Block] =
+        Sequence(Block.Tree(List(branch(t"letters", true, alpha, beta, leaf(t"Delta")), others)))
 
       (grafts(closed, grown), grafted(closed, grown).contains(t"Delta"))
 
@@ -101,8 +104,8 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
       val heading: Block = Block.Heading(3, Inline.text(t"Names"))
       val first: Block = Block.Tree(List(leaf(t"Guide")))
 
-      def content(tone: Optional[Tone]): List[Block] =
-        List(first, heading, Block.Tree(List(leaf(t"Name", tone))))
+      def content(tone: Optional[Tone]): Sequence[Block] =
+        Sequence(first, heading, Block.Tree(List(leaf(t"Name", tone))))
 
       grafts(content(Unset), content(Tone.Accent))
 
@@ -111,16 +114,16 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
     test(m"content which differs otherwise than in its trees' nodes is not grafted"):
       val paragraph: Block = Block.paragraph(t"One")
       val other: Block = Block.paragraph(t"Two")
-      val fewer: List[Block] = List(Block.Tree(List(others)))
+      val fewer: Sequence[Block] = Sequence(Block.Tree(List(others)))
 
-      ( grafts(paragraph :: closed, other :: marked), grafts(closed, paragraph :: marked),
+      ( grafts(paragraph +: closed, other +: marked), grafts(closed, paragraph +: marked),
         grafts(closed, fewer) )
 
     . assert(_ == (Unset, Unset, Unset))
 
     test(m"more changed nodes than the limit are not grafted"):
-      def wide(tone: Optional[Tone]): List[Block] =
-        List(Block.Tree(List.range(0, Graft.limit + 1).map { index => leaf(index.show, tone) }))
+      def wide(tone: Optional[Tone]): Sequence[Block] =
+        Sequence(Block.Tree(List.range(0, Graft.limit + 1).map { index => leaf(index.show, tone) }))
 
       (grafts(wide(Unset), wide(Tone.Accent)), grafts(wide(Unset), wide(Unset)).let(_.size))
 
@@ -140,7 +143,7 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
     // for the whole of it, having another, is sent that, numbered as the change was.
     test(m"a tab is sent a tree's changed nodes, and the whole content when it asks"):
       supervise:
-        val content: Live[List[Block]] = Live(closed)
+        val content: Live[Sequence[Block]] = Live(closed)
 
         val interface: Interface =
           Interface
@@ -218,7 +221,7 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
     // the address it shows and the page it shows are one.
     test(m"a tab which asks for a page is sent the page, and then that it is shown"):
       supervise:
-        val content: Live[List[Block]] = Live(closed)
+        val content: Live[Sequence[Block]] = Live(closed)
 
         val interface: Interface =
           Interface

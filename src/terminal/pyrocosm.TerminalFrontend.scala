@@ -316,9 +316,11 @@ extends Frontend:
         val transcript: Boolean = panel.lay(false): panel =>
           inlined && panel.role == Panel.Role.Transcript
 
-        // The transcript as it stands, read and counted once: its settled entries, and all.
+        // The transcript as it stands, read once: its settled entries, and all.
         val (settled: Int, entries: Int) = panel.lay((0, 0)): panel =>
-          if transcript then Actions.census(panel.content()) else (0, 0)
+          if !transcript then (0, 0) else
+            val content: Sequence[Block] = panel.content()
+            (Actions.settled(content), content.size)
 
         val cycling: Boolean = settled > session.frozen && !session.hiding
 

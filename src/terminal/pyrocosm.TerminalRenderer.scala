@@ -192,20 +192,21 @@ class TerminalRenderer
 
   // ── Blocks ────────────────────────────────────────────────────────────────────────────────
 
-  // The lines of a run of blocks, one blank line between blocks.
-  def blocks
-    ( blocks:   List[Block],
+  // The lines of a run of blocks, one blank line between blocks: a cell's content, which is a
+  // `Sequence`, or the content nested in a block, which is a `List`.
+  def blocks[blocks: Traversable by Block]
+    ( blocks:   blocks,
       width:    Int,
       tick:     Tui.Tick         = Tui.Tick.zero,
       selected: Optional[Action] = Unset )
   :   List[Teletype] =
 
-    val rendered: List[List[Teletype]] =
-      blocks.map: (block0: Block) => block(block0, width, tick, selected)
+    List.build[Teletype]: lines =>
+      var first: Boolean = true
 
-    rendered.indexed.bind: (lines: List[Teletype], index: Ordinal) =>
-      val separator: List[Teletype] = if index.n0 == 0 then Nil else List(blank)
-      separator + lines
+      blocks.each: (block0: Block) =>
+        if first then first = false else lines.add(blank)
+        block(block0, width, tick, selected).each(lines.add(_))
 
   // A paragraph's phrasing, split at hard breaks and wrapped to the width.
   private def wrapped(content: List[Inline], width: Int): List[Teletype] =

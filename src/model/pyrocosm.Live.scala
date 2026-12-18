@@ -26,12 +26,14 @@ import scala.caps
 
 import soundness.*
 
-import dysasymptotics.linearEdit
-
+// A cell whose content is many things — a panel's blocks, a field's history, the activities in
+// flight — holds a `Sequence` of them, so that one more joins either end, and one is counted or
+// found by its position, without the others being walked or copied: a transcript grows by a
+// block for each thing said, for as long as its session lasts.
 object Live:
-  extension [element](live: Live[List[element]])
+  extension [element](live: Live[Sequence[element]])
     def append(element: element): Unit = live.amend(_ :+ element)
-    def prepend(element: element): Unit = live.amend(element :: _)
+    def prepend(element: element): Unit = live.amend(element +: _)
 
 // A reactive cell: the one place where the model is mutable. An application assigns to it from
 // any thread — a benchmark reporter, a compile task, an event handler — and every frontend

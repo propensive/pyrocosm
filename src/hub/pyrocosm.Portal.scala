@@ -210,22 +210,22 @@ class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
   private def landing(audience: Audience): Text =
     given locale: Locale[Tongue.Chrome] = audience.locale()
 
-    val adverts: List[Advert] = hub.nodes().filter(_.node.tool != Wire.tool)
-    val local: List[Advert] = adverts.filter(_.node.shares(hub.node))
-    val remote: List[Advert] = adverts.filter(!_.node.shares(hub.node))
+    val adverts: Sequence[Advert] = hub.nodes().filter(_.node.tool != Wire.tool)
+    val local: Sequence[Advert] = adverts.filter(_.node.shares(hub.node))
+    val remote: Sequence[Advert] = adverts.filter(!_.node.shares(hub.node))
 
     def item(advert: Advert, href: Optional[Text]): Html of "li" =
       val label: Text = t"${advert.node.tool} ${advert.node.version}"
       href.lay(Li(label)): href => Li(A(href = href)(label))
 
-    def listing(title: Text, items: List[Html of "li"]): Html of Flow =
+    def listing(title: Text, items: Sequence[Html of "li"]): Html of Flow =
       if items.nil then Html.Fragment[Flow]() else Html.Fragment[Flow](H2(title), Ul(items*))
 
-    val here: List[Html of "li"] =
+    val here: Sequence[Html of "li"] =
       local.filter(_.services.exists(_.name == t"serve")).map: advert =>
         item(advert, t"/${advert.node.tool}/")
 
-    val elsewhere: List[Html of "li"] =
+    val elsewhere: Sequence[Html of "li"] =
       remote.map: advert => item(advert, advert.url.let { url => t"$url${advert.node.tool}/" })
 
     val page: Html of "html" =

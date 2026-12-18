@@ -34,7 +34,7 @@ object Presences:
   // Binds the shared presence to `swarm`, the process's node.
   def start(swarm: Swarm)(using Monitor): Unit =
     val presence: Presence = Presence.shared
-    val portable: Live[List[Activity]] = Live(Nil)
+    val portable: Live[Sequence[Activity]] = Live(Sequence())
 
     presence.local.bindWake: () => portable() = presence.local().map(outgoing(_))
     swarm.expose(portable)
@@ -88,10 +88,10 @@ object Presences:
   // Every node, this one included, in menu order: by tool, then machine, then address. Two
   // nodes of one tool on one machine are told apart by their ports. A machine's hub is not a
   // tool, and is not listed.
-  private def origins(swarm: Swarm, adverts: List[Advert]): List[Origin] =
-    val tools: List[Advert] = adverts.filter(_.node.tool != Wire.tool)
+  private def origins(swarm: Swarm, adverts: Sequence[Advert]): Sequence[Origin] =
+    val tools: Sequence[Advert] = adverts.filter(_.node.tool != Wire.tool)
 
-    val all: scala.List[(Origin, Advert)] =
+    val all: scala.Vector[(Origin, Advert)] =
       tools.map { advert => (origin(swarm, advert), advert) }.stdlib
 
     def named(origin: Origin, advert: Advert): Origin =
@@ -104,16 +104,18 @@ object Presences:
       then port.lay(origin): port => origin.copy(tool = t"${origin.tool}:${port.show}")
       else origin
 
-    val labelled: scala.List[Origin] = all.map(named(_, _))
-    List(labelled.sortBy { origin => (origin.tool.s, origin.machine.s, origin.url.or(t"").s) }*)
+    val labelled: scala.Vector[Origin] = all.map(named(_, _))
+    Sequence(labelled.sortBy { origin => (origin.tool.s, origin.machine.s, origin.url.or(t"").s) }*)
 
   // Other nodes' activities, each with its origin, a relative destination made absolute by the
   // origin's web URL, or dropped where there is none.
-  private def incoming(swarm: Swarm, activities: List[(Node, Activity)]): List[(Origin, Activity)] =
-    val adverts: List[Advert] = swarm.nodes()
+  private def incoming(swarm: Swarm, activities: Sequence[(Node, Activity)])
+  :   Sequence[(Origin, Activity)] =
 
-    val placed: List[(Origin, Activity)] = activities.bind: (node, activity) =>
-      adverts.seek(_.node.key == node.key).lay(Nil: List[(Origin, Activity)]): advert =>
+    val adverts: Sequence[Advert] = swarm.nodes()
+
+    val placed: Sequence[(Origin, Activity)] = activities.bind: (node, activity) =>
+      adverts.seek(_.node.key == node.key).lay(Sequence(): Sequence[(Origin, Activity)]): advert =>
         val from: Origin = origin(swarm, advert)
 
         val destination: Optional[Inline.Destination] = activity.destination match
@@ -123,9 +125,9 @@ object Presences:
           case Inline.Destination.Internal(_) => Unset
           case other                          => other
 
-        List((from, activity.copy(destination = destination)))
+        Sequence((from, activity.copy(destination = destination)))
 
-    val sorted: scala.List[(Origin, Activity)] =
+    val sorted: scala.Vector[(Origin, Activity)] =
       placed.stdlib.sortBy: (origin, _) => (origin.tool.s, origin.machine.s, origin.url.or(t"").s)
 
-    List(sorted*)
+    Sequence(sorted*)

@@ -37,22 +37,26 @@ object Graft:
 
   // What turns `before` into `after`, if only nodes of the trees at their top differ, and few
   // enough: nothing, if they are otherwise different, and the whole content must be sent.
-  def between(before: List[Block], after: List[Block], renderer: HtmlRenderer)
+  // Each is a panel's content, as its cell held it.
+  def between(before: Sequence[Block], after: Sequence[Block], renderer: HtmlRenderer)
   :   Optional[List[Graft]] =
 
-    def recur(todo: List[(Block, Block)], tree: Int, done: List[Graft]): Optional[List[Graft]] =
-      todo match
-        case Nil =>
-          if done.size > limit then Unset else done
+    val count: Int = before.size
 
-        case (Block.Tree(old), Block.Tree(next)) :: tail =>
-          if old.size != next.size then Unset
-          else recur(tail, tree + 1, done + nodes(old, next, tree, t"", renderer))
+    // The blocks at each position in turn, from `index`: `tree` counts the trees met.
+    @tailrec
+    def recur(index: Int, tree: Int, done: List[Graft]): Optional[List[Graft]] =
+      if index >= count then (if done.size > limit then Unset else done)
+      else
+        (before.at(index.z), after.at(index.z)) match
+          case (Block.Tree(old), Block.Tree(next)) =>
+            if old.size != next.size then Unset
+            else recur(index + 1, tree + 1, done + nodes(old, next, tree, t"", renderer))
 
-        case (old, next) :: tail =>
-          if old == next then recur(tail, tree, done) else Unset
+          case (old, next) =>
+            if old == next then recur(index + 1, tree, done) else Unset
 
-    if before.size != after.size then Unset else recur(before.zip(after), 0, Nil)
+    if count != after.size then Unset else recur(0, 0, Nil)
 
   // The grafts of the nodes at one level, each at its index beneath `path`.
   private def nodes

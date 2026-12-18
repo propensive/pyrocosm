@@ -88,7 +88,7 @@ private[pyrocosm] class Published:
 object WebFrontend:
   // The action an activity of this id opens with, if it is among `activities` and opens a view
   // of its own: what a link from another tool's card presses on arrival.
-  def locate(activities: List[Activity], id: Text): Optional[Action] =
+  def locate(activities: Sequence[Activity], id: Text): Optional[Action] =
     activities.seek(_.id == id).let: activity =>
       activity.destination match
         case Inline.Destination.Internal(action) => action
@@ -213,8 +213,8 @@ extends pyrocosm.Frontend:
     def entry(name: Text, value: Text): Block.Entry =
       Block.Entry(Inline.text(name), List(Block.paragraph(value)))
 
-    val content: List[Block] =
-      List
+    val content: Sequence[Block] =
+      Sequence
         ( Block.Heading(1, Inline.text(Phrases.configuration())),
           Block.paragraph(Phrases.unconfigurable()),
           Block.Record
@@ -382,7 +382,7 @@ extends pyrocosm.Frontend:
       case Figure.Revision.Replace(part, markup) =>
         Patch(t"part", t"${figure.id}-$part", Figure.namespace(figure.id, markup))
 
-    def bindFigures(blocks: List[Block]): Unit =
+    def bindFigures(blocks: Sequence[Block]): Unit =
       Figure.of(blocks).each: figure =>
         if figures.putIfAbsent(figure.id, figure) == null then
           figure.revision.bindWake: () =>
@@ -391,12 +391,14 @@ extends pyrocosm.Frontend:
     // What the tabs were last sent of each panel's content, with the number of the assignment
     // of its cell which it was, by the id of the element it is in: what the next is a change
     // from. A panel is painted by one thread at a time, so that each change is from the last.
-    private val sent: juc.ConcurrentHashMap[Text, (List[Block], Int)] = juc.ConcurrentHashMap()
+    private val sent: juc.ConcurrentHashMap[Text, (Sequence[Block], Int)] =
+      juc.ConcurrentHashMap()
+
     private val painting: Object = Object()
 
     private def contentId(panel: Panel): Text = t"${HtmlRenderer.panelId(panel)}-content"
 
-    private def whole(panel: Panel, content: List[Block], serial: Int): Patch =
+    private def whole(panel: Panel, content: Sequence[Block], serial: Int): Patch =
       Patch(t"replace", contentId(panel), renderer.blocks(content).show, serial)
 
     // A panel's content, sent to the tabs unless they were sent a later one: the nodes of its

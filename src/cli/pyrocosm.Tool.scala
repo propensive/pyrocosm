@@ -988,7 +988,7 @@ object Tool:
       val absent: Text = t"not started"
 
       val nodes: Optional[Text] = swarm.let: swarm =>
-        val all: List[Advert] = swarm.nodes()
+        val all: Sequence[Advert] = swarm.nodes()
         val local: Int = all.count(_.node.shares(swarm.node))
         t"${all.size.show} (${local.show} on this machine, ${(all.size - local).show} elsewhere)"
 

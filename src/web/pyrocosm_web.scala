@@ -50,4 +50,5 @@ extension (interface: Interface)
       interface.panels.bind { (panel: Panel) => Actions.of(panel.content()) } +
       interface.shortcuts.map(_.action) +
       interface.panels.bind { (panel: Panel) => Actions.linked(panel.content()) } +
-      interface.activities().bind { (activity: Activity) => Actions.linked(activity.destination) }
+      interface.activities().to[List].bind: (activity: Activity) =>
+        Actions.linked(activity.destination)
