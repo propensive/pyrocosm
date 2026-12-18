@@ -234,10 +234,12 @@ class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
           Body(lang = Tongue.code(locale))
             ( Nav(`class` = List(TopMenu.menuClass, HtmlRenderer.cls(t"pyro-menubar")))
                 ( Div(`class` = HtmlRenderer.cls(t"pyro-menubar-inner"))
-                    ( A(href = t"/", `class` = HtmlRenderer.cls(t"pyro-wordmark"))(t"Pyrocosm") ) ),
+                    ( A(href = t"/", `class` = HtmlRenderer.cls(t"pyro-wordmark"))(t"Pyrocosm"),
+                      HtmlRenderer.languages(Nil, Unset) ) ),
               Main
                 ( H1(Phrases.on(hub.node.machine)()),
                   listing(Phrases.toolsHere(), here),
-                  listing(Phrases.toolsElsewhere(), elsewhere) ) ) )
+                  listing(Phrases.toolsElsewhere(), elsewhere) ),
+              Script(HtmlRenderer.languageScript) ) )
 
     t"<!DOCTYPE html>${page.show}"

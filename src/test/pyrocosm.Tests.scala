@@ -2015,10 +2015,28 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
     . assert(_ == (true, true, List(true, true, true)))
 
-    test(m"a page whose matter is in one language offers no choice of language"):
-      page.contains(t"pyro-language")
+    test(m"a page whose matter is in one language still offers Pyrocosm's own languages"):
+      val select: Int = page.s.indexOf("<select id=\"pyro-language\"")
 
-    . assert(_ == false)
+      ( select > page.s.indexOf("pyro-menubar-link"), page.contains(t">ko</option>"),
+        Tongue.chrome.all { code => page.contains(t"""value="$code"""") },
+        page.s.indexOf("selected") > page.s.indexOf("value=\"en\"") )
+
+    . assert(_ == (true, true, true, true))
+
+    test(m"the languages offered are the matter's, then Pyrocosm's own which are not among them"):
+      ( Tongue.offered(List(t"en", t"pt-BR", t"nl")).keep(5),
+        Tongue.offered(List(t"en", t"pt-BR", t"nl")).has(t"pt"),
+        Tongue.offered(Nil) == Tongue.chrome )
+
+    . assert(_ == (List(t"en", t"pt-BR", t"nl", t"fr", t"de"), false, true))
+
+    test(m"the language chosen is the matter's, or the reader's where the matter has none of it"):
+      ( Tongue.current(List(t"en", t"fr-CA"), t"fr-CA", t"fr"),
+        Tongue.current(List(t"en", t"fr"), t"en", t"ja"),
+        Tongue.current(List(t"nl", t"en"), t"nl", t"en"), Tongue.current(Nil, Unset, t"ko") )
+
+    . assert(_ == (t"fr-CA", t"ja", t"nl", t"ko"))
 
     test(m"a page whose matter is in several languages offers them, the one shown chosen"):
       val several: Interface =
@@ -2067,24 +2085,28 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
     . assert(_ == (t"fr", t"fr-CA", t"de", t"en", Unset))
 
-    test(m"Pyrocosm's words follow the matter's language, then the reader's, then English"):
-      ( Tongue.code(Audience(List(t"de")).locale(t"fr-CA")),
+    test(m"Pyrocosm's words follow the matter's language where the reader would have it"):
+      ( Tongue.code(Audience(List(t"de", t"fr")).locale(t"fr-CA")),
+        Tongue.code(Audience(List(t"de")).locale(t"fr-CA")),
         Tongue.code(Audience(List(t"nl", t"de-AT")).locale(t"sv")),
+        Tongue.code(Audience(List(t"nl")).locale(t"fr")),
         Tongue.code(Audience(List(t"nl")).locale()) )
 
-    . assert(_ == (t"fr", t"de", t"en"))
+    . assert(_ == (t"fr", t"de", t"de", t"fr", t"en"))
 
     // A suite of its own, as each is a method of its own, and `run` is as large as one may be.
-    suite(m"Ten languages"):
-      test(m"Pyrocosm has words in each of its ten languages, and in a region's as its language's"):
+    suite(m"Thirteen languages"):
+      test(m"Pyrocosm has words in each of its languages, and in a region's as its language's"):
         ( Tongue.chrome.map { code => Tongue.code(Audience(List(code)).locale()) },
-          List(t"pt-BR", t"es-MX", t"zh-CN", t"ja-JP", t"ru-RU").map: code =>
+          List(t"pt-BR", t"es-MX", t"zh-CN", t"ja-JP", t"ru-RU", t"ko-KR", t"tr-TR").map: code =>
             Tongue.code(Audience(List(code)).locale()) )
 
       . assert:
           _ ==
-            ( List(t"en", t"fr", t"de", t"es", t"it", t"pt", t"pl", t"ru", t"zh", t"ja"),
-              List(t"pt", t"es", t"zh", t"ja", t"ru") )
+            ( List
+                ( t"en", t"fr", t"de", t"es", t"it", t"pt", t"pl", t"ru", t"zh", t"ja", t"tr", t"id",
+                  t"ko" ),
+              List(t"pt", t"es", t"zh", t"ja", t"ru", t"ko", t"tr") )
 
       test(m"a page is in Japanese or Russian for a reader of either, its script's words too"):
         val reading: Interface = Interface(Inline.text(t"Docs"), Nil, purview = Purview())
@@ -2109,7 +2131,20 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
           . all(_.contains(t"a.b"))
 
-      . assert(_ == List.fill(10)(true))
+      . assert(_ == List.fill(13)(true))
+
+      test(m"a page is in Turkish, Indonesian or Korean for a reader of each"):
+        val reading: Interface = Interface(Inline.text(t"Docs"), Nil, purview = Purview())
+
+        List(t"tr", t"id", t"ko").map: code =>
+          val renderer: HtmlRenderer = HtmlRenderer(locale = Audience(List(code)).locale())
+          val shown: Text = PyrocosmPage(reading, renderer, WebTheme.default).markup.show
+
+          ( shown.contains(t"Yer imleri"), shown.contains(t"Markah"), shown.contains(t"북마크"),
+            shown.contains(t"""lang="$code"""") )
+
+      . assert:
+          _ == List((true, false, false, true), (false, true, false, true), (false, false, true, true))
 
     test(m"a language is named by its two letters, or in full where two share them"):
       ( Tongue.labels(List(t"en-US", t"fr", t"fr-CA")), Tongue.valid(t"pt-BR"),

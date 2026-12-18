@@ -164,21 +164,10 @@ extends Archetype, Archetype.Viewport, VersoPanel, RectoPanel, Mainstay, Masthea
   private given locale: Locale[Tongue.Chrome] = renderer.locale
   private val spoken: Text = interface.language.or(Tongue.code(locale))
 
-  // The reader's choice of language, when the interface has its matter in more than one: each
-  // by its two letters (in full, where two share them), the one shown chosen. The script keeps
-  // a choice in a cookie and asks for the page again.
+  // The reader's choice of language, which every page offers: the languages the interface has
+  // its matter in, and those Pyrocosm has words for besides (`HtmlRenderer.languages`).
   private def languages: Html of Phrasing =
-    if interface.languages.stdlib.size < 2 then Html.Fragment[Phrasing]() else
-      val items = Tongue.labels(interface.languages).map: (code: Text, label: Text) =>
-        if code.lower != spoken.lower then whatwg.Option(value = code, title = code)(label)
-        else whatwg.Option(value = code, title = code, selected = true)(label)
-
-      Select
-        ( id = t"pyro-language",
-          `class` = cls(t"pyro-language"),
-          `aria-label` = Phrases.language(),
-          title = Phrases.language() )
-        (items*)
+    HtmlRenderer.languages(interface.languages, interface.language)
 
   override def pageTitle: Text = Inline.plain(interface.title)
   override def versoWidth: Quantity[Rems[1]] = 15.0*Rem
