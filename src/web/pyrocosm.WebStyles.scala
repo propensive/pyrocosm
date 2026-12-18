@@ -525,6 +525,9 @@ object WebStyles:
           }
         """ +
         css".pyro-language:hover { border-bottom-color: var(--pyro-button) }" +
+        // Where nothing stands between the wordmark and the choice of language, as on the
+        // hub's own page, the choice keeps to the far end of the bar.
+        css".pyro-wordmark + .pyro-language { margin-left: auto }" +
         css"""
           .pyro-mode-icon { display: none; width: 1.25rem; height: 1.25rem }
           .pyro-mode-mixed { display: block }

@@ -95,6 +95,34 @@ object HtmlRenderer:
   given role: ("role" is Attribute of Whatwg.Textual in Whatwg) =
     Whatwg.globalAttribute()
 
+  // The reader's choice of language, in the menu bar of every page: the languages the matter
+  // is in, then those Pyrocosm alone has words for (`Tongue.offered`), each by its two letters
+  // (in full, where two share them), the reader's chosen. The script keeps a choice in a cookie
+  // and asks for the page again; a page without the script carries `languageScript`.
+  def languages(matter: List[Text], shown: Optional[Text])(using locale: Locale[Tongue.Chrome])
+  :   Html of Phrasing =
+
+    val current: Text = Tongue.current(matter, shown, Tongue.code(locale))
+
+    val items = Tongue.labels(Tongue.offered(matter)).map: (code: Text, label: Text) =>
+      if code.lower != current.lower then whatwg.Option(value = code, title = code)(label)
+      else whatwg.Option(value = code, title = code, selected = true)(label)
+
+    Select
+      ( id = t"pyro-language",
+        `class` = cls(t"pyro-language"),
+        `aria-label` = Phrases.language(),
+        title = Phrases.language() )
+      (items*)
+
+  // What the script does with that choice, for a page which has no script of its own.
+  val languageScript: Text =
+    t"""document.getElementById("pyro-language").addEventListener("change", function (event) {
+      document.cookie = "pyro-language=" + event.target.value +
+        "; path=/; max-age=31536000; SameSite=Lax";
+      location.reload();
+    });"""
+
   // What the code renderer's companion has, which was this one's before code had a module of
   // its own: its classes, its JSON text and the attributes its elements carry.
   export CodeRenderer.{accentClass, cls, jsonText, given}

@@ -29,11 +29,11 @@ import dysasymptotics.linearAccess
 // A human language, as it is written: `fr`, or with a region, `fr-CA`. (`Language` is a
 // programming language here, which a code block is written in.) An application says which
 // languages its matter exists in, and is told which a reader would have; Pyrocosm's own
-// interface exists in ten (`Tongue.Chrome`), and follows the reader's as nearly as it can:
+// interface exists in thirteen (`Tongue.Chrome`), and follows the reader's as nearly as it can:
 // a regional variant reads as its language, and a language it has no words for as English.
 object Tongue:
   // The languages Pyrocosm's own interface is written in.
-  type Chrome = en & fr & de & es & it & pt & pl & ru & zh & ja
+  type Chrome = en & fr & de & es & it & pt & pl & ru & zh & ja & tr & id & ko
 
   // Those of them which cosmopolite does not have, in its own shape: an object to write a
   // phrase with, and a trait of the same name to stand for the language in a type. Portuguese
@@ -53,7 +53,17 @@ object Tongue:
   object ja extends cosmopolite.Language(t"ja") { type Code = ja }
   trait ja
 
-  private val tongues: List[cosmopolite.Language { type Code >: Chrome }] = List(en, fr, de, es, it, pt, pl, ru, zh, ja)
+  object tr extends cosmopolite.Language(t"tr") { type Code = tr }
+  trait tr
+
+  object id extends cosmopolite.Language(t"id") { type Code = id }
+  trait id
+
+  object ko extends cosmopolite.Language(t"ko") { type Code = ko }
+  trait ko
+
+  private val tongues: List[cosmopolite.Language { type Code >: Chrome }] =
+    List(en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko)
 
   val chrome: List[Text] = tongues.map(_.code)
 
@@ -109,6 +119,19 @@ object Tongue:
       val code: Text = pair.skip(cookieName.length + 1)
       if valid(code) then code else Unset
 
+  // The languages a reader may choose among, where an application has its matter in those of
+  // `matter`: each of them, then every language Pyrocosm has words for which is not one of
+  // them, in a region's form or its own, so that the choice is never an empty one.
+  def offered(matter: List[Text]): List[Text] =
+    matter + chrome.filter { (code: Text) => !matter.exists(primary(_) == code) }
+
+  // Which of those is the reader's, for matter shown in `shown` and Pyrocosm's words said in
+  // `spoken`: the matter's language, unless Pyrocosm's words are in another which the matter
+  // has no form of — one the reader chose, and the matter is shown as it was written.
+  def current(matter: List[Text], shown: Optional[Text], spoken: Text): Text =
+    shown.lay(spoken): (shown: Text) =>
+      if primary(shown) == spoken || matter.exists(primary(_) == spoken) then shown else spoken
+
   // How each of some languages is named where a reader chooses among them: by its two letters,
   // or in full where another of them has the same two.
   def labels(languages: List[Text]): List[(Text, Text)] = languages.map: (code: Text) =>
@@ -124,6 +147,12 @@ case class Audience(languages: List[Text] = Nil):
   def language(available: List[Text]): Optional[Text] =
     Tongue.choose(languages, available).or(available.at(Prim))
 
-  // The locale of Pyrocosm's own words for this reader, shown matter in `shown`, if it says.
+  // The locale of Pyrocosm's own words for this reader, shown matter in `shown`, if it says:
+  // the matter's language, where it is one the reader would have, so that a page is in one
+  // language; otherwise the reader's, the matter being shown in a language they did not ask
+  // for only because it exists in none they did.
   def locale(shown: Optional[Text] = Unset): Locale[Tongue.Chrome] =
-    Tongue.locale(shown.lay(languages)(_ :: languages))
+    Tongue.locale:
+      shown.lay(languages): (shown: Text) =>
+        if Tongue.choose(languages, List(shown)).present then shown :: languages
+        else languages + List(shown)
