@@ -65,6 +65,14 @@ private class Detachable(underlying: ji.InputStream) extends ji.InputStream:
   override def available(): Int = if detached then 0 else underlying.available()
   override def close(): Unit = detached = true
 
+object TerminalFrontend:
+  // Soundness gives a `Keypress` no `Discernible` of its own, and a map of shortcuts is keyed
+  // by one. A keypress is told apart by its rendering, from which it parses back, and not by
+  // derivation: a variant's field is a union of other variants and of letters, for which the
+  // derivation finds no instance but the one being defined, so a derived given is defined as
+  // itself, and overflows the stack of whoever first asks for it.
+  given keypressDiscernible: Keypress is Discernible = Discernible.by[Keypress](_.show)
+
 // The terminal as a `Frontend`: the interface's panels are arranged into an Ultimatum form and
 // conducted on the terminal until the user leaves with Escape, Ctrl+C or Ctrl+D, or the
 // application calls `stop`. The frontend drives Ultimatum's `Form` itself rather than through
@@ -109,9 +117,7 @@ extends Frontend:
     val renderer = TerminalRenderer(theme)
     Presence.shared.attach(interface)
 
-    // Soundness gives a `Keypress` no `Discernible` of its own, and a map of shortcuts is keyed
-    // by one.
-    given keypressDiscernible: Keypress is Discernible = Discernible.derived
+    import TerminalFrontend.keypressDiscernible
 
     val shortcuts: Map[Keypress, Action] =
       interface.shortcuts.map: (shortcut: Shortcut) => shortcut.keypress -> shortcut.action
