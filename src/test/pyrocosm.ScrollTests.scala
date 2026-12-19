@@ -51,6 +51,15 @@ object ScrollTests extends Suite(m"Pyrocosm scroll tests"):
       fixture.render(grid, true)
       List.range(0, 4).map { (row: Int) => grid.line(row).trim }
 
+    // The frontend keys its shortcuts by keypress, with an instance of its own, which once
+    // was defined as itself.
+    test(m"the frontend tells one keypress from another"):
+      import TerminalFrontend.keypressDiscernible
+      val shortcuts: Map[Keypress, Text] = Map(Keypress.Enter -> t"enter", Keypress.Ctrl('C') -> t"stop")
+      (shortcuts(Keypress.Ctrl('C')), shortcuts(Keypress.Enter), shortcuts(Keypress.Ctrl('D')))
+
+    . assert(_ == (t"stop", t"enter", Unset))
+
     test(m"a panel starts at the top of its content"):
       window(scroller(Live(paragraphs(10))))
 
