@@ -32,7 +32,7 @@ import soundness.*
 // No `Locale` is in scope here, and none should be: `|` on a `Polyglot` picks one language at
 // once where it finds one.
 object Phrases:
-  import Tongue.{it, pt, ru, zh, ja, tr, id, ko}
+  import Tongue.{en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko}
 
   type Phrase = Polyglot[Text, Tongue.Chrome]
 
