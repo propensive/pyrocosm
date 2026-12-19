@@ -132,14 +132,18 @@ object pyrocosm:
           java.lang.System.err.nn.println
             ( s"pyrocosm: hub started by ${tool.s} ${version.s}, pid ${hub.node.pid}" )
 
-          // The web origin: on its port, or on one of its own while that is taken.
-          val proxy: Portal = Portal(hub, port)
+          // The web origin: on its port, or on one of its own while that is taken. Whichever
+          // portal serves is the one stopped at the end: a listener left open is never done
+          // accepting, and the hub, which waits for it, would never end.
+          val preferred: Portal = Portal(hub, port)
 
-          val origin: Optional[Int] = proxy.serve().or:
+          val proxy: Portal = if preferred.serve().present then preferred else
             java.lang.System.err.nn.println(s"pyrocosm: port $port is taken")
-            Portal(hub, Port[Tcp]().number).serve()
+            val fallback: Portal = Portal(hub, Port[Tcp]().number)
+            fallback.serve()
+            fallback
 
-          origin.let: port =>
+          proxy.serving.let: port =>
             hub.web = port
             java.lang.System.err.nn.println(s"pyrocosm: serving http://localhost:$port/")
 
