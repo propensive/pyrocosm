@@ -35,32 +35,10 @@ object Tongue:
   // The languages Pyrocosm's own interface is written in.
   type Chrome = en & fr & de & es & it & pt & pl & ru & zh & ja & tr & id & ko
 
-  // Those of them which cosmopolite does not have, in its own shape: an object to write a
-  // phrase with, and a trait of the same name to stand for the language in a type. Portuguese
-  // is Brazil's, and Chinese is simplified, as Soundness's documentation has them.
-  object it extends cosmopolite.Language(t"it") { type Code = it }
-  trait it
-
-  object pt extends cosmopolite.Language(t"pt") { type Code = pt }
-  trait pt
-
-  object ru extends cosmopolite.Language(t"ru") { type Code = ru }
-  trait ru
-
-  object zh extends cosmopolite.Language(t"zh") { type Code = zh }
-  trait zh
-
-  object ja extends cosmopolite.Language(t"ja") { type Code = ja }
-  trait ja
-
-  object tr extends cosmopolite.Language(t"tr") { type Code = tr }
-  trait tr
-
-  object id extends cosmopolite.Language(t"id") { type Code = id }
-  trait id
-
-  object ko extends cosmopolite.Language(t"ko") { type Code = ko }
-  trait ko
+  // The thirteen, each a value to write a phrase with and a type of the same name to stand
+  // for it, which are cosmopolite's, and are had from here by whoever writes phrases in them.
+  // Portuguese is Brazil's, and Chinese is simplified, as Soundness's documentation has them.
+  export cosmopolite.languages.{en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko}
 
   private val tongues: List[cosmopolite.Language { type Code >: Chrome }] =
     List(en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko)

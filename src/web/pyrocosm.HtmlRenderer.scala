@@ -141,7 +141,7 @@ object HtmlRenderer:
 class HtmlRenderer
   ( purview: Purview                = Purview(),
     prefix:  Text                   = t"",
-    val locale: Locale[Tongue.Chrome] = Locale(en) )
+    val locale: Locale[Tongue.Chrome] = Locale(Tongue.en) )
 extends CodeRenderer:
 
   private given Locale[Tongue.Chrome] = locale
