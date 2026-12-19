@@ -120,6 +120,43 @@ object CodeThemeTests extends Suite(m"Pyrocosm code theme tests"):
 
     . assert(_ == List(t"12│ val x = 1", t"  │     ‾ unused"))
 
+    test(m"a fault on one line is marked beneath it, with or without a caption"):
+      val note = Block.Note(0, 4, 5, Block.Note.Style.Erroneous)
+      val line: Block.Line = Block.Line(List(Token.plain(t"val x = 1")))
+      val code = Block.Code(Language.Plain, List(line), List(note), 12)
+
+      bare.block(code, 80).map(_.plain)
+
+    . assert(_ == List(t"12│ val x = 1", t"  │     ‾"))
+
+    test(m"a fault in a code block is not underlined where it is"):
+      val note = Block.Note(0, 4, 5, Block.Note.Style.Erroneous)
+      val line: Block.Line = Block.Line(List(Token.plain(t"val x = 1")))
+      val code = Block.Code(Language.Plain, List(line), List(note), 12)
+      val rows: List[Text] = shown(bare.block(code, 80))
+
+      (rows.exists(_.contains(t"\u001b[4m")), rows.size)
+
+    . assert(_ == (false, 2))
+
+    test(m"a fault which spans lines stripes each, whole, and has no marks beneath"):
+      val note = Block.Note(1, 4, 2, Block.Note.Style.Erroneous, Inline.text(t"wrong"), 2)
+      val lines: List[Block.Line] =
+        List(t"a", t"val x =", t"  y", t"b").map { text => Block.Line(List(Token.plain(text))) }
+
+      bare.block(Block.Code(Language.Plain, lines, List(note), 9), 80).map(_.plain)
+
+    . assert(_ == List(t" 9│ a", t"10│▌val x =", t"11│▌  y", t"  │ wrong", t"12│ b"))
+
+    test(m"lines which are not numbered have a column for the stripe"):
+      val note = Block.Note(0, 4, 2, Block.Note.Style.Caution, Nil, 1)
+      val lines: List[Block.Line] =
+        List(t"val x =", t"  y", t"b").map { text => Block.Line(List(Token.plain(text))) }
+
+      bare.block(Block.Code(Language.Plain, lines, List(note)), 80).map(_.plain)
+
+    . assert(_ == List(t"▌val x =", t"▌  y", t" b"))
+
     // A diagnostic's mark on the web: the character at its position, or the part of a token.
     test(m"an error without a width marks the character at its position, and has no pointer"):
       val note = Block.Note(0, 3, 3, Block.Note.Style.Erroneous, Inline.text(t"here"))

@@ -527,9 +527,16 @@ class TerminalRenderer
   // is not prose, so a line is broken exactly at the width rather than clipped or reflowed.
   // When `start` says which line of its source the first is, every line is numbered in a
   // margin, and a wrapped line's later rows and the rows beneath it keep the margin blank.
-  // Beneath a line, a row for each caret or captioned note that ends on it: `╱╲` beneath a
-  // caret's position, or `‾` under each column a note of width marks, with the caption after
-  // it, wrapped to the room that remains and continued beneath its own first word.
+  // Beneath a line, a row for each note which is a caret, has a caption or marks a fault on
+  // that line alone: `╱╲` beneath a caret's position, or `‾` under each column a note of
+  // width marks, with the caption after it, wrapped to the room that remains and continued
+  // beneath its own first word.
+  // A fault is not underlined where it is: a terminal draws an underline in the colour of the
+  // text above it, and the mark should be the fault's colour while the code keeps its own. So
+  // a fault on one line has its `‾` row whether or not it has a caption, and one which spans
+  // lines has no marks beneath it at all: each line it touches, whole, has a stripe in the
+  // fault's colour in the column before the code — the space after the margin's rule, or a
+  // column of its own when the lines are not numbered — and its caption is beneath the last.
   // A theme with a ground for code has the block painted as a panel upon it: every row is
   // filled to the width, a column in from each edge.
   private def code
@@ -538,7 +545,14 @@ class TerminalRenderer
 
     val ascii: Boolean = glyphs == Gaugeable.Glyphs.Ascii
     val digits: Int = start.lay(0): (first: Int) => (first + lines.size - 1).show.length
-    val margin: Int = if start.present then digits + 2 else 0
+
+    // The notes which stripe the lines they touch, and whether there is a column to stripe.
+    val spanning: List[Block.Note] =
+      notes.filter { (note: Block.Note) => note.last.present && fault(note) }
+
+    val striped: Boolean = start.absent && !spanning.nil
+    val margin: Int = if start.present then digits + 2 else if striped then 1 else 0
+    val stripe: Text = if ascii then t"!" else t"▌"
     val ground: Optional[Chroma] = theme.codeBackground
     val padding: Int = if ground.present then 1 else 0
     val inner: Int = (width - margin - 2*padding).max(1)
@@ -552,11 +566,21 @@ class TerminalRenderer
 
       e"${Bg(ground)}(${tint(theme.codeForeground)(filled)})"
 
-    def gutter(number: Optional[Int]): Teletype =
-      if start.absent then blank
+    // The tone of line `index`'s stripe: an error's, where an error and a warning both touch.
+    def striping(index: Int): Optional[Tone] =
+      val tones: List[Tone] = spanning.filter(_.covers(index)).map { note => noteTone(note.style) }
+      if tones.nil then Unset
+      else if tones.exists(_ == Tone.Failure) then Tone.Failure
+      else Tone.Warning
+
+    def gutter(number: Optional[Int], tone: Optional[Tone] = Unset): Teletype =
+      val column: Teletype =
+        tone.lay(Teletype(t" ")) { (tone: Tone) => toned(tone)(Teletype(stripe)) }
+
+      if start.absent then (if striped then column else blank)
       else
         val label: Text = number.lay(t" "*digits): (number: Int) => number.show.pad(digits, Rtl)
-        faint(Teletype(label+divider+t" "))
+        faint(Teletype(label+divider)).append(column)
 
     def marker(note: Block.Note, index: Int, length: Int): List[Teletype] =
       val range: (Int, Int) = note.range(index, length).or((0, 0))
@@ -564,18 +588,22 @@ class TerminalRenderer
 
       // A caret's two strokes meet beneath the column it points at, so it starts one to the
       // left; the marks of a segment lie beneath the segment.
-      val pad: Int = if note.caret then (range(0) - 1).max(0) else range(0)
+      val pad: Int =
+        if spanning.exists(_ eq note) then 0
+        else if note.caret then (range(0) - 1).max(0)
+        else range(0)
 
-      // What is sound has no place to point at: its caption stands alone.
+      // What is sound has no place to point at: its caption stands alone. So does that of a
+      // fault which spans lines, whose place the stripe beside them has shown.
       val marks: Text =
-        if note.style == Block.Note.Style.Sound then t""
+        if note.style == Block.Note.Style.Sound || spanning.exists(_ eq note) then t""
         else if note.caret then (if ascii then t"/\\" else t"╱╲")
         else (if ascii then t"^" else t"‾")*(range(1) - range(0)).max(1)
 
       val head: Teletype = Teletype(t" "*pad).append(toned(tone)(Teletype(marks)))
 
       if note.caption.nil then List(gutter(Unset).append(head)) else
-        val lead: Int = pad + marks.length + 1
+        val lead: Int = if marks.length == 0 then pad else pad + marks.length + 1
         val room: Int = (inner - lead).max(8)
 
         val caption: List[Teletype] =
@@ -583,30 +611,42 @@ class TerminalRenderer
 
         caption.indexed.map: (row: Teletype, index: Ordinal) =>
           val text: Teletype =
-            if index.n0 == 0 then e"$head $row" else Teletype(t" "*lead).append(row)
+            if index.n0 > 0 || marks.length == 0 then Teletype(t" "*lead).append(row)
+            else e"$head $row"
 
           gutter(Unset).append(text)
 
     lines.indexed.bind: (line: Block.Line, index: Ordinal) =>
       val length: Int = line.tokens.fold(0): (total: Int, token: Token) => total + token.text.length
-      val rows: List[Teletype] = hardWrap(codeLine(line, notes, index.n0), inner)
+      val rows: List[Teletype] = hardWrap(codeLine(line, notes, index.n0, false), inner)
+      val tone: Optional[Tone] = striping(index.n0)
 
       val numbered: List[Teletype] =
         rows.indexed.map: (row: Teletype, position: Ordinal) =>
-          gutter(if position.n0 == 0 then start.let(_ + index.n0) else Unset).append(row)
+          gutter(if position.n0 == 0 then start.let(_ + index.n0) else Unset, tone).append(row)
 
       val markers: List[Teletype] =
         notes.filter: (note: Block.Note) =>
-          note.lastLine == index.n0 && (note.caret || !note.caption.nil)
+          note.lastLine == index.n0 &&
+            (note.caret || !note.caption.nil || fault(note) && note.last.absent)
 
         . bind: (note: Block.Note) => marker(note, index.n0, length)
 
       (numbered + markers).map(panel)
 
+  // A note which marks a fault, an error or a warning, and not a place of another kind.
+  private def fault(note: Block.Note): Boolean =
+    note.style == Block.Note.Style.Erroneous || note.style == Block.Note.Style.Caution
+
   // One line of code, the `index`th of its block: each token coloured by its accent, then the
   // segments of the notes which touch the line laid over it. A caret marks no segment; it is
-  // drawn beneath the line, by `code`.
-  def codeLine(line: Block.Line, notes: List[Block.Note], index: Int = 0): Teletype =
+  // drawn beneath the line, by `code`. A fault's segment is underlined in its tone when
+  // `underlined`, as a line with no row beneath it to mark must be (a field being typed in);
+  // `code` draws its own marks, and leaves a fault's text as it is.
+  def codeLine
+    ( line: Block.Line, notes: List[Block.Note], index: Int = 0, underlined: Boolean = true )
+  :   Teletype =
+
     val length: Int = line.tokens.fold(0): (total: Int, token: Token) => total + token.text.length
 
     val ranges: List[(Int, Int, Block.Note.Style)] =
@@ -639,8 +679,12 @@ class TerminalRenderer
           . let(_(2))
 
         val styled = style match
-          case Block.Note.Style.Erroneous => e"$Underline(${toned(Tone.Failure)(base)})"
-          case Block.Note.Style.Caution   => e"$Underline(${toned(Tone.Warning)(base)})"
+          case Block.Note.Style.Erroneous =>
+            if underlined then e"$Underline(${toned(Tone.Failure)(base)})" else base
+
+          case Block.Note.Style.Caution =>
+            if underlined then e"$Underline(${toned(Tone.Warning)(base)})" else base
+
           case Block.Note.Style.Highlight => e"${Bg(theme.selection)}($base)"
           case Block.Note.Style.Param     => e"$Italic($base)"
           // The terminal cannot fade the rest of the block, so what is focused is bold instead.
