@@ -610,14 +610,15 @@ extends pyrocosm.Frontend:
 
   // An interface per page, from `open`, each with its own handler. Both are vouched pure, as
   // `run`'s handler is: they live as long as the frontend serves.
-  def serve(open: () => (Interface, Event => Unit)): Unit = attend { (_: Audience) => open() }
+  def serve[cap^](open: () => (Interface, Event ->{cap} Unit)): Unit =
+    attend[cap] { (_: Audience) => open() }
 
   // The same, for an application whose matter is in several languages: `open` is told who the
   // page is for, and gives an interface in the language of theirs it has (`Audience.language`),
   // saying which (`Interface.language`) and which others there are (`Interface.languages`).
   // A reader who chooses another is given another page, and so another session.
-  def attend(open: Audience => (Interface, Event => Unit)): Unit =
-    val open0: Audience -> (Interface, Event => Unit) = caps.unsafe.unsafeAssumePure(open)
+  def attend[cap^](open: Audience => (Interface, Event ->{cap} Unit)): Unit =
+    val open0: Audience -> (Interface, Event ->{cap} Unit) = caps.unsafe.unsafeAssumePure(open)
 
     val opener0: Audience -> (Interface, Event -> Unit) =
       caps.unsafe.unsafeAssumePure: (audience: Audience) =>
