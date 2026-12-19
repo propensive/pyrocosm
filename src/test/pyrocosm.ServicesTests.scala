@@ -70,6 +70,40 @@ object ServicesTests extends Suite(m"Pyrocosm services tests"):
 
       . assert(_.contains(t"8 minutes"))
 
+      test(m"how long ago is said in each language, a region as its language, else in English"):
+        val now = aviation.now()
+
+        def at(millis: Long, code: Text): Text =
+          Timing.ago(Instant.of[Unix](now.long - millis), now, code)
+
+
+        ( List(t"fr", t"de", t"ja", t"ko", t"pt-BR", t"nl").map(at(8*60*1000L, _)),
+          List(1L, 3L, 5L, 12L, 21L, 22L).map { count => at(count*60*1000L, t"ru") },
+          List(1L, 2L, 5L, 22L).map { count => at(count*1000L, t"pl") },
+          Timing.spoken.map(at(0L, _)).stdlib.distinct.size )
+
+      . assert:
+          _ ==
+            ( List
+                ( t"il y a 8 minutes", t"vor 8 Minuten", t"8 分前", t"8분 전", t"há 8 minutos",
+                  t"8 minutes ago" ),
+              List
+                ( t"1 минуту назад", t"3 минуты назад", t"5 минут назад", t"12 минут назад",
+                  t"21 минуту назад", t"22 минуты назад" ),
+              List(t"1 sekundę temu", t"2 sekundy temu", t"5 sekund temu", t"22 sekundy temu"),
+              13 )
+
+      test(m"a date of another year is written as its language writes one"):
+        val now: Instant over Unix = Instant.of[Unix](1797638400000L)
+        val then0: Instant over Unix = Instant.of[Unix](1741003200000L)
+
+        val sameYear: Instant over Unix = Instant.of[Unix](1766102400000L)
+
+        ( Timing.ago(then0, now), Timing.ago(then0, now, t"ja"), Timing.ago(then0, now, t"de"),
+          Timing.ago(then0, sameYear), Timing.ago(then0, sameYear, t"ko") )
+
+      . assert(_ == (t"3 Mar 2025", t"2025年3月3日", t"3. März 2025", t"3 Mar", t"3월 3일"))
+
     suite(m"Markdowns"):
       val text: Text =
         t"# Title\n\nHello `code` [x](y).\n\n<!-- hidden -->\n\n" +
