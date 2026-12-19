@@ -36,8 +36,8 @@ import soundness.*
 // variant); and, as a last resort, its `Inspectable`, which itself ends in `toString`.
 object Presentable extends Presentable2:
   // Constructors that fix `Form`, so that an instance can be written as a lambda.
-  def phrase[value](lambda: value => Inline): value is Presentable in Inline = lambda(_)
-  def flow[value](lambda: value => Block): value is Presentable in Block = lambda(_)
+  def phrase[value](lambda: value -> Inline): value is Presentable in Inline = lambda(_)
+  def flow[value](lambda: value -> Block): value is Presentable in Block = lambda(_)
 
   // Promote an exhibit to flow content: a phrase becomes a paragraph.
   def blocks(exhibit: Inline | Block): List[Block] = exhibit match
