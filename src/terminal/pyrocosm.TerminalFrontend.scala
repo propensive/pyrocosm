@@ -258,13 +258,15 @@ extends Frontend:
 
       // The activities as a band of gauges beneath the matter, in a fullscreen session only:
       // zero rows while there are none. An inline block has no band, as a title has no row.
+      // The gauges are one group, so each is on the row beneath the last, with its bar in the
+      // same columns.
       val activities: Optional[Tui.Pane] =
         if inlined then Unset
         else
           val fixture =
             register
               ( PassiveFixture
-                  ( () => interface.activities().map(Activity.block), renderer, session, false ),
+                  ( () => Activity.band(interface.activities()), renderer, session, false ),
                 Unset,
                 interface.activities )
 

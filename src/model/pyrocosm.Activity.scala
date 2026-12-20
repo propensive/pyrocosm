@@ -39,6 +39,11 @@ object Activity:
 
     Block.Gauge(activity.status, caption)
 
+  // Several activities as a band: their gauges as one group, which a renderer draws on
+  // consecutive rows with their bars in one column; and nothing where there are none.
+  def band(activities: Sequence[Activity]): Sequence[Block] =
+    if activities.nil then Sequence() else Sequence(Block.Group(activities.map(block(_)).to[List]))
+
 case class Activity
   ( id:          Text,
     title:       List[Inline],
