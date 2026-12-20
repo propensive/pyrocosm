@@ -449,9 +449,16 @@ class TerminalRenderer
       case Block.Trace(stacks) =>
         trace(stacks, width)
 
-      // A group's members belong together: no blank line between them.
+      // A group's members belong together: no blank line between them. Gauges which are
+      // grouped are a band: each bar has half of its row, and its caption the other half,
+      // so the bars are one column, whose width no caption changes.
       case Block.Group(content) =>
-        content.bind: (member: Block) => this.block(member, width, tick, selected)
+        val band: Boolean =
+          !content.nil && !content.exists { case Block.Gauge(_, _) => false; case _ => true }
+
+        content.bind:
+          case Block.Gauge(status, caption) if band => gauge(status, caption, width, tick, true)
+          case member: Block                        => this.block(member, width, tick, selected)
 
       // Captured output, verbatim: every visual row of every line behind a gutter naming the
       // stream (blue for standard output, red for standard error), and wrapped hard at the
@@ -932,7 +939,12 @@ class TerminalRenderer
             val prefix = if index.n0 == 0 then label(series0) else Teletype(t" "*(labelWidth + 2))
             prefix.append(bar).append(faint(Teletype(t" ${figure(value)}")))
 
-  private def gauge(status: Status, caption: Optional[List[Inline]], width: Int, tick: Tui.Tick)
+  private def gauge
+    ( status:  Status,
+      caption: Optional[List[Inline]],
+      width:   Int,
+      tick:    Tui.Tick,
+      banded:  Boolean = false )
   :   List[Teletype] =
 
     val text: Optional[Text] = caption.let(Inline.plain(_))
@@ -943,11 +955,14 @@ class TerminalRenderer
 
     // A bar fills its row, caption and all. Ultimatum's `Tui.Captioned` holds the bar to its
     // design's preferred width, so the caption is laid out here instead, the bar taking what it
-    // leaves.
+    // leaves; or, in a band, half of the row, whatever the caption, which is shortened to the
+    // other half if it is longer.
     inline def filled[status: Gaugeable](value: status): List[Teletype] =
       text.lay(List(gaugeLine(value, width, tick))): caption =>
         val layout = summon[Tui.CaptionLayout]
-        val room = layout.gaugeWidth(width, caption, width, gauging)
+        val room =
+          if banded then (width/2).max(1) else layout.gaugeWidth(width, caption, width, gauging)
+
         List(layout.compose(gaugeLine(value, room, tick), room, caption, width, gauging))
 
     // Progress of unknown extent is a one-character spinner beside its caption, not a bar
