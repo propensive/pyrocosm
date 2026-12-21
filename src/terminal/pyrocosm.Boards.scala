@@ -62,13 +62,16 @@ object Boards:
           caps.unsafe.unsafeAssumePure(TerminalFrontend(occupancy, theme))
 
         val finished: Atomic[Boolean] = Atomic(false)
+        val done: Promise[Unit] = Promise()
         val closed: Promise[Unit] = Promise()
 
         // The painter is a task of the monitor in scope: it waits out the grace, and opens the
-        // frontend only if the work is still running after it.
+        // frontend only if the work is still running after it. It waits for the work and not
+        // for the clock, so work which is done within the grace is not kept waiting for the
+        // rest of it.
         async:
           try
-            snooze((grace/1000.0)*Second)
+            safely(done.await((grace/1000.0)*Second))
 
             if !finished() then
               frontend.run(board.interface):
@@ -80,6 +83,7 @@ object Boards:
         try work
         finally
           finished() = true
+          done.offer(())
           frontend.stop()
           safely(closed.await(5*Second))
 
