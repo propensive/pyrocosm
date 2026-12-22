@@ -187,18 +187,24 @@ extends Tui.Focus, Refreshable:
 
   // The blocks the content paints, with whether each follows a separator: exactly the
   // arrangement `TerminalRenderer.blocks` makes, a group's members joined without one.
-  private def flatten(content: Sequence[Block]): Sequence[(Block, Boolean)] =
-    Sequence.build[(Block, Boolean)]: flat =>
+  // A block is kept with the one before it, which decides whether a diagnostic is headed by
+  // its file's name and whether it follows without a separator.
+  private def flatten(content: Sequence[Block]): Sequence[(Block, Boolean, Optional[Block])] =
+    Sequence.build[(Block, Boolean, Optional[Block])]: flat =>
+      var previous: Optional[Block] = Unset
+
       content.indexed.each: (block, index) =>
         val separator = index.n0 > 0
 
         block match
           case Block.Group(members) =>
             members.indexed.each: (member, position) =>
-              flat.add((member, separator && position.n0 == 0))
+              flat.add((member, separator && position.n0 == 0, previous))
+              previous = member
 
           case other =>
-            flat.add((other, separator))
+            flat.add((other, separator && !renderer.adjoins(previous, other), previous))
+            previous = other
 
   private def refresh(width0: Int, focused: Boolean): Unit =
     val content = panel.content()
@@ -215,7 +221,7 @@ extends Tui.Focus, Refreshable:
 
       segments =
         flatten(content).indexed.map: (pair, index) =>
-          val (block, separator) = pair
+          val (block, separator, preceding) = pair
           val old: Optional[Segment] = previous.at(index)
 
           block match
@@ -241,7 +247,11 @@ extends Tui.Focus, Refreshable:
 
                 case _ =>
                   val actionable = !Actions.of(List(other)).nil
-                  val rendered = renderer.block(other, width, tick, selected0).to[Sequence]
+                  val body: List[Teletype] = renderer.block(other, width, tick, selected0)
+
+                  val rendered: Sequence[Teletype] =
+                    renderer.heading(preceding, other).lay(body)(_ :: body).to[Sequence]
+
                   Segment.Whole(other, separator, rendered, frame, selected0, actionable)
 
       total =
