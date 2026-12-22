@@ -104,7 +104,11 @@ object Boards:
       def print(): Unit = renderer.print(List(block), width)
       board.lay(print()): (board: Board) => board.append(block)
 
-    def reports(blocks: List[Block]): Unit = blocks.each(report(_))
+    // Several at once are printed as one run, so that diagnostics about one file stand under
+    // its name together.
+    def reports(blocks: List[Block]): Unit =
+      blocks.each(found.add(_))
+      board.lay(renderer.print(blocks, width)) { board => blocks.each(board.append(_)) }
 
     // Every problem found, in order; and whether they were already printed as they came.
     def problems: List[Block] = found.to[List]

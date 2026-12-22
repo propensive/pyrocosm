@@ -29,4 +29,4 @@ package pyrocosm
 def runTests(): Unit =
   Harness.main
     ( scala.Array(), Tests, CompilerTests, ServicesTests, SwarmTests, GraftTests, CodeThemeTests, ActionsTests,
-      ItemTests, ScrollTests, PlainTests, BandTests )
+      ItemTests, ScrollTests, PlainTests, BandTests, DiagnosticTests )

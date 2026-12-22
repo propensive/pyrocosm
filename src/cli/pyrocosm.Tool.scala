@@ -247,8 +247,13 @@ object Tool:
       Directories.configHome[Path on Linux] / Name[Linux](t"pyrocosm") / Name[Linux](t"config.tel")
 
   // The settings that file may give, which are the user's and no one tool's: the `language`
-  // they read in. Any other setting is a tool's own, and is not read from here.
-  val sharedSettings: List[Text] = List(t"language")
+  // they read in, and the `editor-link` a place in a file is opened by (`Editor`). Any other
+  // setting is a tool's own, and is not read from here.
+  val sharedSettings: List[Text] = List(t"language", t"editorLink")
+
+  // Has the renderers of this process link a place in a file as the user's settings say.
+  private def attune()(using configurator: Configurator): Unit =
+    Editor.prefer(configurator.read(t"editorLink").lay(Editor.default)(Editor(_)))
 
   // The shared file as the last source of the `Setting` cascade, for the settings it may give.
   def shared(using Environment): Configurator =
@@ -477,6 +482,8 @@ object Tool:
 
       given configurator: Configurator =
         Configurator.properties ++ Configurator.environment ++ tool.configurator(directory)
+
+      Tool.attune()
 
       tool.launch()
       tool.report()
