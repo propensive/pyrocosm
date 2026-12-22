@@ -86,7 +86,7 @@ enum Pong derives Discernible:
 object Tests extends Suite(m"Pyrocosm tests"):
   // The plain-`java` entry point the release script and CI use (`java -cp <test jar>
   // pyrocosm.Tests`), through the harness every tool's is.
-  def main(args: scala.Array[String]): Unit = Harness.main(args, Tests, SwarmTests, ServicesTests, CompilerTests, GraftTests, ActionsTests, ItemTests, ScrollTests, BandTests)
+  def main(args: scala.Array[String]): Unit = Harness.main(args, Tests, SwarmTests, ServicesTests, CompilerTests, GraftTests, ActionsTests, ItemTests, ScrollTests, BandTests, DiagnosticTests)
 
   def run(): Unit =
     test(m"a live cell's assignment publishes the value"):
@@ -1101,16 +1101,6 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
     . assert(_ == (true, true))
 
-    test(m"a diagnostic's headline in a terminal ends with its bolt code"):
-      val diagnostic =
-        Block.Diagnostic
-          ( Tone.Failure, Block.Location(t"Foo.scala", 2), List(Block.paragraph(t"broken")),
-            code = Bolts(Bolts.remote, 1, 3) )
-
-      TerminalRenderer().block(diagnostic, 60).map(_.plain).head.or(t"")
-
-    . assert(_.ends(t"error ↯/f.8.1.3"))
-
     test(m"Pyrocosm's errors have bolt codes, a failed ping's carrying the connection's"):
       val machine = Machine(t"x", List(t"127.0.0.1"), 1, Unset, Unset, Nil)
       val unreachable = Peer.Error.Reason.Unreachable(t"x")
@@ -1432,19 +1422,6 @@ object Tests extends Suite(m"Pyrocosm tests"):
       renderer.block(Block.Paragraph(List(icon, Inline.Textual(t" name"))), 80).map(_.plain)
 
     . assert(_ == List(t"final class name"))
-
-    test(m"a diagnostic's headline names the place and the severity"):
-      val diagnostic =
-        Block.Diagnostic
-          ( Tone.Failure,
-            Block.Location(t"Foo.scala", 2, 5),
-            List(Block.paragraph(t"Not found: x")) )
-
-      renderer.block(diagnostic, 80).map(_.plain)
-
-    . assert: lines =>
-        lines.at(Prim).lay(false)(_.ends(t"Foo.scala:2:5: error")) &&
-          lines.at(Sec).lay(false)(_.ends(t"Not found: x"))
 
     test(m"the plain rendering carries no escape sequences"):
       renderer.plain(List(rich), 80).contains(t"")

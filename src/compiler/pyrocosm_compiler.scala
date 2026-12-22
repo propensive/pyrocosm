@@ -155,7 +155,8 @@ object Notices:
   // excerpts of every notice about it: `sources` answers a file's text, by the name the notice
   // gives it — the compiler names a file by its path or its name alone, so `sources` should
   // answer both. The run's summaries and its informational notices are left out, as a tool
-  // reports problems, and a file is named relative to `root` when it is beneath it.
+  // reports problems, and a file is named relative to `root` when it is beneath it, its
+  // location keeping the root as its base.
   def diagnostics
     ( notices: List[anthology.Compiler.Notice],
       sources: Text => Optional[Text],
@@ -169,8 +170,10 @@ object Notices:
     def linesOf(file: Text): List[Block.Line] =
       highlighted.getOrElseUpdate(file, sources(file).lay(Nil)(lines(_)))
 
+    def beneath(file: Text): Boolean = root.lay(false) { root => file.starts(t"$root/") }
+
     def relative(file: Text): Text = root.lay(file): root =>
-      if file.starts(t"$root/") then file.skip(root.length + 1) else file
+      if beneath(file) then file.skip(root.length + 1) else file
 
     def reported(notice: anthology.Compiler.Notice): Boolean =
       notice.importance != anthology.Compiler.Importance.Info && !summary(notice)
@@ -179,7 +182,8 @@ object Notices:
       val diagnostic: Block.Diagnostic = Notices.diagnostic(notice, linesOf(notice.file), context)
 
       diagnostic.copy(location = diagnostic.location.let: location =>
-        location.copy(path = relative(location.path)))
+        if beneath(location.path) then location.copy(path = relative(location.path), base = root)
+        else location)
 
   // The lines of a Scala source, highlighted once for the excerpts of every notice about it.
   def lines(source: Text): List[Block.Line] = Scala.highlight(source).modelLines

@@ -78,7 +78,7 @@ extends Frontend:
         changes.drainPermits()
 
       panel.let: panel =>
-        val renderer = TerminalRenderer(theme)
+        val renderer = TerminalRenderer(theme, ribbons = false)
         val blocks: Sequence[Block] = PlainFrontend.settled(panel.content())
 
         renderer.blocks(blocks, width.or(Medium.columns)).each: (line: Teletype) =>
