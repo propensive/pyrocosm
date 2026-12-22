@@ -394,9 +394,14 @@ established: a setting's camelCase name is a kebab-case keyword, a bare keyword 
 `true`, and a repeated keyword's atoms join with `:`. Two keywords `Tool` reads itself, for a
 tool with a web front-end: `port`, and a bare `serve`, which launches the front-end when the
 daemon starts (that is, on the first real invocation, under the daemon's own monitor, so it
-outlives the client that happened to start it) and keeps it until `quit`. One setting is the
-user's rather than a tool's, and is read last of all from `$XDG_CONFIG_HOME/pyrocosm/config.tel`,
-which every tool shares: `language`, the language the user reads in.
+outlives the client that happened to start it) and keeps it until `quit`. Two settings are the
+user's rather than a tool's, and are read last of all from
+`$XDG_CONFIG_HOME/pyrocosm/config.tel`, which every tool shares: `language`, the language the
+user reads in; and `editor-link`, the URL a place in a file is linked by (`Editor`), which a
+diagnostic's line number in a terminal is a link to. It is a template with `{path}`, `{line}`
+and `{column}` in it: `file://{path}#{line}:{column}` unless the file says otherwise, and
+`zed://file{path}:{line}:{column}` or `vscode://file{path}:{line}:{column}` for an editor with
+a scheme of its own.
 
 The version is not a constant in the code, where it drifts, but a `META-INF/pyrocosm/<name>/
 version` resource the tool's build writes: the version a release or snapshot is published as,
@@ -691,8 +696,10 @@ tool on one machine.
   `Block.Code.start` numbers an excerpt from its line in the file; a `Note` may span lines, is
   a caret when it has no width, and carries phrasing as its caption. The terminal draws the
   margin, underlines a segment in the note's tone and sets `╱╲` beneath a caret, with the
-  caption after the mark, wrapped to the room that remains; a diagnostic stands behind a bar in
-  its tone with a `path:line:col: error` headline. The web does the same in a `pre`
+  caption after the mark, wrapped to the room that remains; a diagnostic is headed by a ribbon in
+  three shades of its tone — a glyph, its line as a link to the place, its code — beside the
+  first line of its message, with the rest behind a bar in the tone, and its file named once
+  above every diagnostic about it. The web does the same in a `pre`
   (`pyro-lineno`, `pyro-marker`, unselectable numbers) and frames a diagnostic as an article.
   `Block.Code.excerpt` cuts the lines around notes from a whole file; `Block.Note.of` reads a
   denominative `Span` in any of its modes. The compiler module turns an `anthology.Notice` into

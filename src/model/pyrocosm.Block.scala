@@ -464,11 +464,22 @@ object Block:
       Location(path, span.startLine.let(_.n1), span.startColumn.let(_.n1))
 
   // Where a diagnostic points: a file, and a line and column within it, counted from one as a
-  // compiler and an editor count them.
-  case class Location(path: Text, line: Optional[Int] = Unset, column: Optional[Int] = Unset):
+  // compiler and an editor count them. The `path` is the file as it is shown, which is often
+  // relative; `base` is the directory it is relative to, where that is known, so that a
+  // frontend can link to the file itself.
+  case class Location
+    ( path:   Text,
+      line:   Optional[Int]  = Unset,
+      column: Optional[Int]  = Unset,
+      base:   Optional[Text] = Unset ):
+
     def text: Text =
       line.lay(path): (line: Int) =>
         column.lay(t"$path:$line"): (column: Int) => t"$path:$line:$column"
+
+    // The file's absolute path, if the location says enough to know it.
+    def file: Optional[Text] =
+      if path.starts(t"/") then path else base.let: (base: Text) => t"$base/$path"
 
   object Diagnostic:
     // A TEL error as a diagnostic: its message as the message; and, given the text it was read

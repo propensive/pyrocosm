@@ -108,7 +108,9 @@ object TerminalRenderer:
 class TerminalRenderer
   ( val theme:   TerminalTheme = TerminalTheme.default,
     val justify: Boolean       = false,
-    val purview: Purview       = Purview() )
+    val purview: Purview       = Purview(),
+    val editor:  Editor        = Editor.preferred,
+    val ribbons: Boolean       = true )
   ( using metric:      Text is Measurable,
           hyphenation: Hyphenation,
           tableStyle:  Table.Style,
@@ -202,11 +204,48 @@ class TerminalRenderer
   :   List[Teletype] =
 
     List.build[Teletype]: lines =>
-      var first: Boolean = true
+      var previous: Optional[Block] = Unset
 
       blocks.each: (block0: Block) =>
-        if first then first = false else lines.add(blank)
+        if previous.present && !adjoins(previous, block0) then lines.add(blank)
+        heading(previous, block0).let(lines.add(_))
         block(block0, width, tick, selected).each(lines.add(_))
+        previous = block0
+
+  // The file a diagnostic is about, and whether a diagnostic says no more than its one
+  // paragraph.
+  private def subject(block: Block): Optional[Text] = block match
+    case Block.Diagnostic(_, location, _, _, _, _) => location.let(_.path)
+    case _                                         => Unset
+
+  private def terse(block: Block): Boolean = block match
+    case Block.Diagnostic(_, _, List(Block.Paragraph(_)), Nil, Nil, _) => true
+    case _                                                             => false
+
+  // Whether `block` is a diagnostic about the file the block before it was about.
+  private def continues(previous: Optional[Block], block: Block): Boolean =
+    subject(block).lay(false): (path: Text) =>
+      previous.let(subject(_)).lay(false)(_ == path)
+
+  // Whether `block` follows the block before it with no blank line between them: as one
+  // diagnostic follows another about the same file which said no more than its headline.
+  def adjoins(previous: Optional[Block], block: Block): Boolean =
+    continues(previous, block) && previous.lay(false)(terse(_))
+
+  // The line naming a diagnostic's file, which stands once above every diagnostic in a row
+  // about that file: so none for a diagnostic which continues such a row, nor for one about
+  // no file, nor for any other block.
+  def heading(previous: Optional[Block], block: Block): Optional[Teletype] =
+    if continues(previous, block) then Unset else block match
+      case Block.Diagnostic(_, location, _, _, _, _) =>
+        location.let: (location: Block.Location) =>
+          val name = bold(tint(theme.reference)(Teletype(location.path)))
+
+          editor.link(Block.Location(location.path, base = location.base)).lay(name): url =>
+            e"${Hyperlink(url)}[$name]"
+
+      case _ =>
+        Unset
 
   // A paragraph's phrasing, split at hard breaks and wrapped to the width.
   private def wrapped(content: List[Inline], width: Int): List[Teletype] =
@@ -371,22 +410,78 @@ class TerminalRenderer
         heading +
           blocks(content, width - 2, tick, selected).map: (line: Teletype) => bar.append(line)
 
-      // A diagnostic stands behind a bar in its tone, as a notice does: a headline naming the
-      // place, the severity and the code, in the convention of a compiler's own report, then
-      // its message, the excerpt and whatever follows, each at the width that remains.
+      // A diagnostic is headed by a ribbon in three shades of its tone — its severity as a
+      // glyph, its line, which is a link to the very place, and its code — with the first line
+      // of its message beside it. Its file is not named here but once above every diagnostic
+      // about it (`heading`). The rest of the message, the excerpt and whatever follows stand
+      // beneath, behind a bar in the tone, each at the width that remains.
       case Block.Diagnostic(tone, location, message, excerpt, detail, code) =>
-        val bar = toned(tone)(Teletype(if glyphs == Gaugeable.Glyphs.Ascii then t"| " else t"▌ "))
-        val mark = toned(tone)(Teletype(glyph(severityGlyph(tone))))
-        val labelled = code.lay(severity(tone)) { code => t"${severity(tone)} ${code.label}" }
-        val word = toned(tone)(Teletype(labelled))
+        val ascii: Boolean = glyphs == Gaugeable.Glyphs.Ascii
+        val bar = toned(tone)(Teletype(if ascii then t"| " else t"▌ "))
+        val mark: Teletype = Teletype(glyph(severityGlyph(tone)))
 
-        val headline: Teletype =
-          location.lay(e"$bar$mark $word"): (location: Block.Location) =>
-            val place = bold(tint(theme.reference)(Teletype(location.text)))
-            e"$bar$mark $place${faint(Teletype(t":"))} $word"
+        val line: Optional[Text] = location.let(_.line).let(_.show)
+        val link: Optional[Text] = location.let(editor.link(_))
+        val label: Optional[Text] = code.let(_.label)
 
-        headline ::
-          blocks(message + excerpt + detail, width - 2, tick, selected).map: (line: Teletype) =>
+        // Where there is no colour to draw a ribbon in, its parts stand apart in the tone.
+        val ribbon: Teletype =
+          if ribbons && !ascii then
+            val (first, second, third) = theme.ribbon(tone)
+
+            // Each part there is, with the ground of the part after it, where there is one.
+            val second0: Optional[Chroma] = line.let { _ => second }
+            val third0: Optional[Chroma] = label.let { _ => third }
+            val marked: Teletype = band(first, mark, second0.or(third0))
+
+            val numbered: Teletype = line.lay(e""): (line: Text) =>
+              band(second, Teletype(line), third0, link)
+
+            marked.append(numbered).append(label.lay(e"") { label => band(third, Teletype(label)) })
+          else
+            val number: Teletype = line.lay(e""): (line: Text) =>
+              link.lay(e" $line ") { url => e" ${Hyperlink(url)}[$line] " }
+
+            val coded: Teletype = label.lay(e"") { label => e" $label " }
+            toned(tone)(e" $mark ".append(number).append(coded))
+
+        // The first line of the message's first paragraph is the headline's; a paragraph with
+        // more lines keeps them as a paragraph of what stands beneath.
+        val opening: List[Inline] = message match
+          case Block.Paragraph(content) :: _ => content
+          case _                             => Nil
+
+        val following: List[Block] = message match
+          case Block.Paragraph(_) :: more => more
+          case _                          => message
+
+        var broken: Boolean = false
+        var first: List[Inline] = Nil       // each gathered in reverse
+        var others: List[Inline] = Nil
+
+        opening.each: (node: Inline) =>
+          node match
+            case Inline.Break() if !broken => broken = true
+            case other                     =>
+              if broken then others = other :: others else first = other :: first
+
+        val lead: List[Inline] = first.reverse
+
+        val rest: List[Block] =
+          if others.nil then following else Block.Paragraph(others.reverse) :: following
+
+        // A headline too long for the line goes on beneath, under where it began.
+        val room: Int = (width - ribbon.length - 1).max(20)
+        val rows: List[Teletype] = if lead.nil then Nil else Flow.wrap(phrase(lead), room).to[List]
+        val margin: Teletype = Teletype(t" "*(ribbon.length - 1))
+
+        val headline: List[Teletype] =
+          if rows.nil then List(ribbon) else
+            rows.indexed.map: (row: Teletype, index: Ordinal) =>
+              if index.n0 == 0 then e"$ribbon $row" else bar.append(margin).append(row)
+
+        headline +
+          blocks(rest + excerpt + detail, width - 2, tick, selected).map: (line: Teletype) =>
             bar.append(line)
 
       case Block.Disclosure(summary, content, open) =>
@@ -507,14 +602,28 @@ class TerminalRenderer
 
     recur(line, Nil)
 
-  // The word and the glyph a diagnostic's tone reads as.
-  private def severity(tone: Tone): Text = tone match
-    case Tone.Failure => t"error"
-    case Tone.Warning => t"warning"
-    case Tone.Success => t"ok"
-    case Tone.Info    => t"info"
-    case _            => t"note"
+  // One band of a ribbon: its text on its ground, in whichever of black and white stands out
+  // there, and the arrow which ends it, pointing into the ground of the band after it or, at
+  // the ribbon's end, into the terminal's own. It is what escapade's `Ribbon` draws, drawn
+  // here because a band's text may be a link, and a link which ends a `Teletype` is not
+  // closed when that is set inside another (as of Soundness 0.84.0): so the link is made in
+  // the literal which closes it.
+  private def band
+    ( ground: Chroma,
+      text:   Teletype,
+      next:   Optional[Chroma] = Unset,
+      link:   Optional[Text]   = Unset )
+  :   Teletype =
 
+    val bg: Bg = Bg(ground)
+    val arrow: Teletype = next.lay(e"${bg.fg}()") { next => e"${bg.fg}(${Bg(next)}())" }
+
+    val body: Teletype = link.lay(e"$bg( ${bg.highContrast}($text) )"): url =>
+      e"$bg( ${bg.highContrast}(${Hyperlink(url)}[$text]) )"
+
+    body.append(arrow)
+
+  // The glyph a diagnostic's tone reads as.
   private def severityGlyph(tone: Tone): Glyph = tone match
     case Tone.Failure => Glyph.Cross
     case Tone.Warning => Glyph.Warning
@@ -1013,10 +1122,16 @@ class TerminalRenderer
   def plain(blocks0: List[Block], width: Int): Text =
     blocks(blocks0, width).map(_.plain).join(t"\n")
 
+  // This renderer for a stream which takes no escape sequences, where a ribbon would be left
+  // as its arrows alone.
+  private def suited(using stdio: Stdio): TerminalRenderer =
+    if !ribbons || stdio.termcap.ansi then this
+    else TerminalRenderer(theme, justify, purview, editor, false)
+
   // The blocks, printed: diagnostics and reports to the error stream, as every tool prints
   // them, and output to the output stream.
   def print(blocks0: List[Block], width: Int)(using Stdio): Unit =
-    blocks(blocks0, width).each(Err.println(_))
+    suited.blocks(blocks0, width).each(Err.println(_))
 
   def printOut(blocks0: List[Block], width: Int)(using Stdio): Unit =
-    blocks(blocks0, width).each(Out.println(_))
+    suited.blocks(blocks0, width).each(Out.println(_))

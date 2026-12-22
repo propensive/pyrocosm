@@ -121,6 +121,17 @@ trait TerminalTheme:
   def link: Chroma
   def selection: Chroma    // the background of a focused, selected row
 
+  // The three grounds of a diagnostic's ribbon, from its glyph to its code: the tone's own
+  // colour and two darker shades of it. Information is green there, as a thing found in
+  // order, rather than the blue it is elsewhere.
+  def ribbon(tone: Tone): (Chroma, Chroma, Chroma) =
+    val base: Chroma = this.tone(if tone == Tone.Info then Tone.Success else tone)
+
+    def shade(share: Int): Chroma =
+      Chroma(base.red*share/100, base.green*share/100, base.blue*share/100)
+
+    (base, shade(72), shade(48))
+
   // Code's colours: each token's, by its accent, wherever code is set; and for a block of code,
   // the text between its tokens and the ground it is painted on. A theme with no ground of its
   // own for code leaves a block on the terminal's.
