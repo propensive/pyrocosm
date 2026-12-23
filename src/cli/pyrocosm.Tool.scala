@@ -40,7 +40,8 @@ import systems.javaBaseSystem
 import textSanitizers.skipSanitizer
 
 object Tool:
-  // A service the daemon runs for as long as it lives, once a configuration asks for it: a bare
+  // A service the daemon runs for as long as it lives, once a configuration asks for it, or
+  // from its start if it is one the daemon `always` runs: a bare
   // `keyword` in a config file starts it when the daemon starts, `portKeyword` names the setting
   // giving its port (defaulting to `port`), and `serve` binds and returns only when `stop` is
   // called from another thread. `settings` reads any other setting the service needs, by its
@@ -52,6 +53,10 @@ object Tool:
     def port: Int
     def serve(port: Int, settings: Text => Optional[Text])(using Monitor, Probate): Unit
     def stop(): Unit
+
+    // Whether the daemon runs the service whether or not a configuration asks for it: one
+    // which a tool's daemons offer each other, and which is of no use unless they all do.
+    def always: Boolean = false
 
   // A web front-end the daemon can serve, started by `serve` on `port`. Pyrocosm's
   // `WebFrontend` is the usual implementation, but this module does not depend on it, so that
@@ -636,7 +641,7 @@ object Tool:
               revive = () => pyrocosm.ensure(tool.name, tool.version) )
 
           tool.allServices.each: (service: Service) =>
-            val wanted: Boolean = configurator.read(service.keyword).present
+            val wanted: Boolean = service.always || configurator.read(service.keyword).present
             val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
 
             if wanted && Tool.serving.putIfAbsent(key, service) == null
