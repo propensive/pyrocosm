@@ -879,9 +879,8 @@ project f pyrocosm
       summary  Moved to ↯/f.35.8: a module uses what the milestone does not support, or ignores
     error 10 extraction retired
       summary  Moved to ↯/f.35.9: a command extracts into a path a source glob matches, a feedback loop
-    error 11 build-error
-      summary  A valid build file does not say what the model needs
-      source src/core/fury.Model.scala
+    error 11 build-error retired
+      summary  Retired after Fury 0.13.0, which decodes a build file by derivation: a valid build file does not say what the model needs
       variant 1 unnamed
         summary  a declaration needs a name
       variant 2 repeated
@@ -905,6 +904,7 @@ project f pyrocosm
       variant 11 artifact
         summary  an artifact is not `artifact <name> <app-type> [<filename>]`
     error 12 schema-error
+      symbol SchemaError
       summary  A schema Fury ships cannot be read
       source src/core/fury.Schemas.scala
       variant 1 absent
@@ -915,7 +915,7 @@ project f pyrocosm
       summary  A value is rejected by one of Fury's validators
       source src/core/fury.Validators.scala
       variant 1 module-ref
-        summary  a module reference is not a name, <project>/<module> or <domain>/<name>
+        summary  a module reference is not a name, <project>/<module>, <domain>/<name> or an https address
       variant 2 selector
         summary  a selector is neither a version prefix nor a tag name
       variant 3 glob
@@ -929,85 +929,240 @@ project f pyrocosm
       variant 7 kind
         summary  a presumption kind is not kebab-case
       variant 8 toolchain-ref
-        summary  a toolchain reference is not a /-separated path of kebab-case names
+        summary  a toolchain reference is not a kebab-case name
       variant 9 app-type
         summary  an application type is not a kebab-case form
       variant 10 entry
-        summary  an entry is not a kebab-case form
+        summary  an entry is empty
       variant 11 discipline-id
         summary  a discipline identifier is not <name>/<version>
       variant 12 effect
         summary  a setting's effect is neither `output` nor `nothing`
+      variant 13 parameter
+        summary  an argument of a command is not named as it is given, --<name>, in kebab-case
+      variant 14 digest
+        summary  a hash is not the SHA-256 of a file, as 64 hexadecimal digits
+      variant 15 realm
+        summary  a universe is not a kebab-case name, optionally with the platform it is for after it
+    error 14 unusable-build-file
+      symbol Buildfile.Error
+      summary  A build file cannot be used, for a reason other than a fault TEL finds in it
+      source src/core/fury.Buildfile.scala
+      variant 1 unreadable
+        summary  the file cannot be read
+      variant 2 unknown-schema
+        summary  it is written against a schema this Fury does not know
+      variant 3 incompatible-schema
+        summary  it is written against a schema this Fury cannot read
+      variant 4 unresolved-schema
+        summary  the schema its first line names cannot be resolved
+    error 15 unknown-module
+      symbol Plan.Fault.Unknown
+      summary  A module to build is not a module of the build
+      source src/core/fury.Plan.scala
+    error 16 absent-module
+      symbol Plan.Fault.Absent
+      summary  A step needs a module which is not a module of the build
+      source src/core/fury.Plan.scala
+    error 17 circular
+      symbol Plan.Fault.Circular
+      summary  The modules to build need each other in a circle
+      source src/core/fury.Plan.scala
+    error 18 unnamed-module
+      summary  No module is named to build
+      source src/core/fury.Building.scala
+    error 19 misused-command
+      summary  A command of the build file is given a command line it does not take: an operand, an argument it does not declare, one without its value, or a case its option does not have
+      source src/core/fury.Commanding.scala
+    error 20 unfinished-command
+      summary  A command has a `run` or an `extract`, which nothing carries out yet
+      source src/core/fury.Commanding.scala
+    error 21 unfit-step
+      symbol Plan.Fault.Unfit
+      summary  A step is not for the universe which is built: its module names the universes it is for, and not that one
+      source src/core/fury.Plan.scala
+    error 22 unknown-universe
+      summary  The universe to build for is not one the registry has
+      source src/core/fury.Building.scala
+    error 23 unbuilt-universe
+      summary  The universe a plan is for is one which nothing builds yet
+      source src/core/fury.Building.scala
+      source src/core/fury.Editing.scala
 
   subdivision 34 fury-launcher
 
   subdivision 35 fury-lint
     error 1 registry-layer
-      summary  A build file declares a registry layer, which the milestone refuses
+      summary  A build file declares a registry layer, which is not supported
       source src/core/fury.Lint.scala
-    error 2 repository
-      summary  A build file declares a repository, which the milestone ignores
-      source src/core/fury.Lint.scala
-    error 3 topology
-      summary  A build file declares a topology, which the milestone ignores
-      source src/core/fury.Lint.scala
+    error 2 repository retired
+      summary  Retired after Fury 0.13.0: a build file declares a repository, which was ignored
+    error 3 topology retired
+      summary  Retired after Fury 0.13.0: a build file declares a topology, which was ignored
     error 4 command
-      summary  A command uses what the milestone does not support
+      summary  A command names what the build does not have, or has a name it may not
       source src/core/fury.Lint.scala
-      variant 1 selection
-        summary  a build step makes a selection
-      variant 2 artifact
-        summary  a build step names an artifact
-      variant 3 argument
-        summary  a command declares an argument, which is ignored
-      variant 4 run
-        summary  a command runs a module
-      variant 5 watch
-        summary  a command watches
+      variant 1 selection retired
+        summary  Retired after Fury 0.13.0: a build step makes a selection, which was not supported
+      variant 2 artifact retired
+        summary  Retired after Fury 0.13.0: a build step names an artifact, which was not supported
+      variant 3 argument retired
+        summary  Retired after Fury 0.13.0: a command declares an argument, which was ignored
+      variant 4 run retired
+        summary  Retired after Fury 0.13.0: a command runs a module, which was not supported
+      variant 5 watch retired
+        summary  Retired after Fury 0.13.0: a command watches, which was not supported
+      variant 6 absent-option
+        summary  a step chooses a case of an option which its module does not have
+      variant 7 absent-case
+        summary  a step chooses a case which the option does not have
+      variant 8 absent-artifact
+        summary  a build step names an artifact, and its module has none at that path
+      variant 9 unchosen-artifact
+        summary  a build step chooses no artifact of a module which has several
+      variant 10 undeclared-argument
+        summary  a run step passes an argument which the command does not declare
+      variant 11 absent-module
+        summary  a step builds, runs or extracts from a module which is not in the build
+      variant 12 reserved-name
+        summary  a command has the name of one of Fury's own subcommands
     error 5 toolchain
-      summary  A toolchain declares a child toolchain, which the milestone refuses
+      summary  A toolchain is declared twice, or extends what it cannot. Without a variant, retired after Fury 0.13.0: a toolchain declares a child toolchain, which was refused
       source src/core/fury.Lint.scala
+      variant 1 repeated
+        summary  a toolchain is declared twice
+      variant 2 undeclared
+        summary  a toolchain extends one which the build does not declare
+      variant 3 circular
+        summary  a toolchain extends itself, through those it extends
+      variant 4 undecided
+        summary  the toolchains one extends disagree, and it does not say which it is to be
     error 6 tool
-      summary  A tool is not one the milestone knows, or is used as it does not support
+      summary  A tool is declared as its descriptor, or the build, does not allow
       source src/core/fury.Lint.scala
       variant 1 unknown
-        summary  the tool is neither scalac nor javac
-      variant 2 distributed
-        summary  the tool is distributed through LIRA
-      variant 3 edge
-        summary  the tool declares an edge block
+        summary  the tool is not built in, and no module is named to provide it
+      variant 2 distributed retired
+        summary  Retired after Fury 0.13.0: the tool is distributed through LIRA, which was not supported
+      variant 3 edge retired
+        summary  Retired after Fury 0.13.0: the tool declares an edge block, which was not supported
       variant 4 flag
-        summary  the tool is given a flag, and none is known
-      variant 5 side-effect
-        summary  a setting affects only side effects, and is ignored
+        summary  the tool has no flag of the name which is set or unset
+      variant 5 side-effect retired
+        summary  Retired after Fury 0.13.0: a setting affects only side effects, and was ignored
       variant 6 setting
-        summary  a setting is not known
+        summary  the tool, or the edge of it, has no setting of the name
+      variant 7
+        retired
+        summary  Never reported by a Fury: the number was passed over
+      variant 8 absent-edge
+        summary  the tool has no edge of the name
+      variant 9 rootless-unset
+        summary  a toolchain which extends none unsets what it has nothing to take from
+        severity warning
+      variant 10 idle-unset
+        summary  a flag is unset which is not set
+        severity warning
+      variant 11 absent-component
+        summary  a component of an edge is a module which is not in the build
+      variant 12 valueless-setting
+        summary  a setting is given no value
+      variant 13 valued-flag
+        summary  a flag is given a value
+      variant 14 size
+        summary  a setting which is a size is not a whole number and K, M or G, from 64K to 4G
     error 7 project
-      summary  A project declares a host, which the milestone ignores
+      summary  A project is declared twice, or uses toolchains it cannot. Without a variant, retired after Fury 0.13.0: a project declares a host, which was ignored
       source src/core/fury.Lint.scala
+      variant 1 repeated
+        summary  a project is declared twice
+      variant 2 undeclared-toolchain
+        summary  a project uses a toolchain which the build does not declare
+      variant 3 undecided
+        summary  the toolchains a project uses disagree, and nothing says which it is to be
     error 8 module
-      summary  A module uses what the milestone does not support, or ignores
+      summary  A module is declared as the build, or the registry, does not allow
       source src/core/fury.Lint.scala
       variant 1 universe
-        summary  the module targets a universe other than jvm
-      variant 2 integration
-        summary  the module declares an integration axis
-      variant 3 option
-        summary  the module declares an option axis
-      variant 4 assemble
-        summary  the module is assembled
-      variant 5 artifact
-        summary  the module declares an artifact
-      variant 6 generate
-        summary  the module generates code
-      variant 7 presume
-        summary  the module presumes something, which is ignored
-      variant 8 guarantee
-        summary  the module guarantees something, which is ignored
-      variant 9 require
-        summary  the module requires something, which is ignored
-      variant 10 host
-        summary  the module declares a host, which is ignored
+        summary  the module is for a universe which the registry does not have
+      variant 2 integration retired
+        summary  Retired after Fury 0.13.0: the module declares an integration axis, which was not supported
+      variant 3 option retired
+        summary  Retired after Fury 0.13.0: the module declares an option axis, which was not supported
+      variant 4 assemble retired
+        summary  Retired after Fury 0.13.0: the module is assembled, which was not supported
+      variant 5 artifact retired
+        summary  Retired after Fury 0.13.0: the module declares an artifact, which was not supported
+      variant 6 generate retired
+        summary  Retired after Fury 0.13.0: the module generates code, which was not supported
+      variant 7 presume retired
+        summary  Retired after Fury 0.13.0: the module presumes something, which was ignored
+      variant 8 guarantee retired
+        summary  Retired after Fury 0.13.0: the module guarantees something, which was ignored
+      variant 9 require retired
+        summary  Retired after Fury 0.13.0: the module requires something, which was ignored
+      variant 10 host retired
+        summary  Retired after Fury 0.13.0: the module declares a host, which was ignored
+      variant 11
+        retired
+        summary  Never reported by a Fury: the number was passed over
+      variant 12
+        retired
+        summary  Never reported by a Fury: the number was passed over
+      variant 13 repeated
+        summary  a module is declared twice in its project
+      variant 14 undeclared-toolchain
+        summary  the module uses a toolchain which the build does not declare
+      variant 15 absent-assembly
+        summary  the module is assembled from a module which is not in the build
+      variant 16 app-type
+        summary  an artifact's application type is not one the registry has, has a parameter it does not take or lacks one it needs, or names a platform which is not known
+      variant 17 repeated-artifact
+        summary  an artifact is declared twice
+      variant 18 absent-generator
+        summary  the module generates with a tool which no toolchain it uses has
+      variant 19 presumption-kind
+        summary  a presumption or a guarantee is of a kind which the registry does not have
+      variant 20 repeated-universe
+        summary  a universe is declared twice
+      variant 22 repeated-case
+        summary  a case of an integration or an option is declared twice
+      variant 23 undecided
+        summary  the toolchains the module uses disagree, and nothing says which it is to be
+      variant 24 required-interface
+        summary  the module requires what a host provides, which is an interface of its host line
+      variant 25 unfit-dependency
+        summary  for a universe, the module needs a module which is not for that universe
+      variant 26 artifact-path
+        summary  an artifact's path is not relative, or has an empty, `.` or `..` part
+      variant 27 unhashed
+        summary  what is had by its address has no hash
+        severity warning
+      variant 28 hash
+        summary  a hash is given for what is not had by its address
+      variant 29 repeated-host
+        summary  a host of a module or a project is written twice
+      variant 30 host-name
+        summary  a host is not named by the domain of its steward and a name
+      variant 31 cross
+        summary  a dependency is had for another universe which it cannot be had for: it is not included, is not a module of the build, is not built for that universe, or the registry has no such universe
     error 9 extraction
       summary  A command extracts into a path a source glob matches, a feedback loop
       source src/core/fury.Lint.scala
+    error 10 editor
+      summary  The `editor` block names what the build does not have, or names it twice
+      source src/core/fury.Lint.scala
+      variant 1 absent-module
+        summary  it names a module which is not in the build
+      variant 2 repeated-module
+        summary  it names a module twice
+      variant 3 unknown-universe
+        summary  it prefers a universe which the registry does not have
+      variant 4 repeated-universe
+        summary  it prefers a universe twice
+      variant 5 absent-option
+        summary  it chooses a case of an option which no module it is shown has
+      variant 6 absent-case
+        summary  it chooses a case which the option does not have
+      variant 7 repeated-option
+        summary  it chooses a case of one option twice
