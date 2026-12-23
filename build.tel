@@ -1,0 +1,1986 @@
+tel 1.0 Ĝ0ӜӫǼñΎțÔ4ΦϗƥӟùӁḠsOǼyẆ3ỷϕЬWĝΊĥ9ỵḢ
+
+# The build of Pyrocosm, as Fury reads it: what build.mill says, without the code which says it.
+#
+# Soundness is taken as files: each of its components is a jar of its release, named by its
+# address with the hash of what is there, in the `soundness` project at the end. A module
+# there is one jar, and includes the modules of the jars that one needs, as its own
+# description in the jar says, so that whatever includes it has them too. This stands in for
+# resolution through an index, and for the two builds depending on each other. To move to
+# another release of Soundness, every address and hash there changes.
+#
+# Not said here, because Fury has nowhere to say it yet: the two `-Wconf` filters of
+# build.mill, which silence warnings and change nothing that is compiled; the version and
+# date which build.mill writes into the gallery's jar; and the release's staging of the jars.
+command compile
+  build pyrocosm/test
+  build pyrocosm/demo
+
+# Every module is compiled by `base`, with Proscenium in place of the standard prelude, and
+# by `library`, which indexes its givens and its suites with the beneficence plugin. `checked`
+# is capture checking, which is used beside `library` by every module but those which say why
+# they are not checked. Separation checking is left off, as it is in build.mill.
+toolchain base
+  # Proscala, the Propensive fork of Scala 3, at its release 1.8.1 of the 3.11 stream
+  # (`3.11.0-993525155de81015-pro-1.8.1`)
+  tool scalac propensive.dev/proscala 1.8
+    version 3.11
+
+    # The fork's opt-in behaviours
+    set alias-captures
+    set diagnostic-givens
+    set distinct-unions
+    set frozen-pure
+    set gatherable-varargs
+    set given-prefixes
+    set inline-source-maps
+    set opaque-mutability
+    set pure-iarrays
+    set retains-bounds
+    set retains-skolems
+    set spreadable-varargs
+    set unboxed-pure-types
+    set union-captures
+
+    set experimental
+    set new-syntax
+    set preview
+    set no-flexible-types
+    set explicit-nulls
+    set check-all-patmat
+
+    # Diagnostics only: none of these changes what is compiled, and nor does `unused` below
+    set feature
+    set deprecation
+    set implausible-patterns
+
+    set max-inlines 32
+    set language experimental.modularity
+    set language experimental.dependent
+    set language experimental.genericNumberLiterals
+    set language experimental.erasedDefinitions
+    set language implicitConversions
+    set language experimental.saferExceptions
+    set language experimental.subCases
+    set language experimental.multiSpreads
+    set unused imports
+
+    # Proscenium in place of the standard prelude: `scala` is deliberately not imported
+    set no-predef
+    set imports java.lang,proscenium
+
+toolchain library
+  extend base
+  tool scalac
+    edge jvm
+      component beneficence
+        module soundness/beneficence-plugin
+
+toolchain checked
+  extend base
+  tool scalac
+    set cc-new
+    set language experimental.captureChecking
+
+# The compiler, its library and the libraries which are built with it
+repository proscala
+  origin  https://github.com/propensive/proscala.git
+  scope   scala-lang.org
+
+project pyrocosm
+  description  A semantic model of what a tool shows, its terminal and web renderers, and the swarm its tools form
+  use library checked
+  host openjdk.org/jdk 17
+
+  module model
+    description  The semantic model: Inline, Block, Interface, Live, Event, Presentable; pure data and typeclasses, with no renderer
+    source src/model/*.scala
+    include soundness/acyclicity-core
+    include soundness/anticipation-color
+    include soundness/archimedes-core
+    include soundness/aviation-core
+    include soundness/breviloquence-core
+    include soundness/clavichord-core
+    include soundness/contingency-core
+    include soundness/cosmopolite-core
+    include soundness/denominative-core
+    include soundness/digression-core
+    include soundness/dissonance-core
+    include soundness/fulminate-core
+    include soundness/gossamer-core
+    include soundness/jacinta-core
+    include soundness/prepositional-core
+    include soundness/punctuation-core
+    include soundness/quantitative-core
+    include soundness/rudiments-core
+    include soundness/spectacular-core
+    include soundness/stratiform-core
+    include soundness/vacuous-core
+    include soundness/wisteria-core
+    include soundness/xylophone-core
+    include soundness/ypsiloid-core
+
+  module system
+    description  The JVM services every tool shares: atomic file replacement, digests and stores, framed streams, detached processes
+    source src/system/*.scala
+    include soundness/ambience-core
+    include soundness/aviation-core
+    include soundness/capricious-core
+    include soundness/contingency-core
+    include soundness/eucalyptus-core
+    include soundness/galilei-jvm
+    include soundness/gastronomy-core
+    include soundness/gossamer-core
+    include soundness/guillotine-core
+    include soundness/hellenism-core
+    include soundness/hieroglyph-core
+    include soundness/kaleidoscope-core
+    include soundness/monotonous-core
+    include soundness/obligatory-core
+    include soundness/parasite-core
+    include soundness/quantitative-core
+    include soundness/serpentine-core
+    include soundness/stratiform-core
+    include soundness/turbulence-stdio
+    include soundness/vacuous-core
+
+  module script
+    description  The contract a single-file script is compiled against: the `Runtime` a tool constructs for it
+    source src/script/*.scala
+    include soundness/ambience-core
+    include soundness/anticipation-text
+    include soundness/turbulence-stdio
+    include soundness/vacuous-core
+
+  module harness
+    description  The runner of a tool's own suite without fume: a line for each test, and the suite's status as the exit code
+    source src/harness/*.scala
+    include soundness/exoskeleton-core
+    include soundness/gossamer-core
+    include soundness/parasite-core
+    include soundness/probably-cli
+    include soundness/probably-events
+    include soundness/rudiments-core
+    include soundness/turbulence-stdio
+
+  module compiler
+    description  Exhibitions of compiler-facing types: highlighted source, diagnostics, a method's bytecode and an expression's TASTy
+    source src/compiler/*.scala
+    include model
+    include soundness/anthology-core
+    include soundness/delicious-core
+    include soundness/harlequin-core
+    include soundness/hellenism-core
+    include soundness/hyperbole-tasty
+    include soundness/kaleidoscope-core
+    include soundness/mandible-core
+
+  module media
+    description  Exhibitions of rich media: a raster image as a data: URI, and an SVG drawing as a figure
+    source src/media/*.scala
+    include model
+    include soundness/gesticulate-core
+    include soundness/hallucination-core
+    include soundness/hallucination-formats
+    include soundness/iridescence-core
+    include soundness/monotonous-core
+    include soundness/savagery-core
+
+  module terminal
+    description  The terminal renderer and frontend, on Ultimatum
+    source src/terminal/*.scala
+    include model
+    include soundness/anticipation-gfx
+    include soundness/dendrology-dag
+    include soundness/dendrology-tree
+    include soundness/escapade-core
+    include soundness/escapade-graphics
+    include soundness/escapade-io
+    include soundness/escritoire-core
+    include soundness/ethereal-core
+    include soundness/hallucination-core
+    include soundness/hallucination-formats
+    include soundness/harlequin-ansi
+    include soundness/hieroglyph-core
+    include soundness/iridescence-core
+    include soundness/monotonous-core
+    include soundness/parasite-jvm
+    include soundness/profanity-core
+    include soundness/tessellate-core
+    include soundness/turbulence-stdio
+    include soundness/ultimatum-core
+    include soundness/ultimatum-tables
+
+  module code
+    description  Code as HTML, plain or animated, with its rules and the script which plays it, for a page which is no Pyrocosm application's
+    source src/code/*.scala
+    source res/code/** resource
+    include model
+    include soundness/cataclysm-core
+    include soundness/honeycomb-core
+
+  module web
+    description  The web renderer and frontend, on Honeycomb, Graffiti and Perihelion
+    source src/web/*.scala
+    source res/web/** resource
+    include model
+    include code
+    include soundness/cataclysm-core
+    include soundness/cosmopolite-core
+    include soundness/eucalyptus-core
+    include soundness/graffiti-core
+    include soundness/honeycomb-core
+    include soundness/iridescence-core
+    include soundness/jacinta-core
+    include soundness/perihelion-core
+    include soundness/scintillate-server
+
+  module notes
+    description  Metadata in git notes, keyed by filtered tree hashes, for every tool
+    source src/notes/*.scala
+    include model
+    include system
+    include soundness/ambience-core
+    include soundness/eucalyptus-core
+    include soundness/guillotine-core
+    include soundness/hieroglyph-core
+    include soundness/stratiform-core
+
+  module remote
+    description  Reaching another machine's tool: `Machine` declarations, the TLS `Peer`, the framed `Channel` and the `Blobs` store
+
+    # Not capture-checked: stratiform's derived TEL codecs expand to instances the capture
+    # checker sees as fresh capabilities where a pure instance is required
+    use library
+    source src/remote/*.scala
+    include system
+    include soundness/ambience-core
+    include soundness/aviation-core
+    include soundness/coaxial-jvm
+    include soundness/contingency-core
+    include soundness/eucalyptus-core
+    include soundness/galilei-jvm
+    include soundness/gastronomy-core
+    include soundness/gossamer-core
+    include soundness/hieroglyph-core
+    include soundness/monotonous-core
+    include soundness/parasite-core
+    include soundness/serpentine-core
+    include soundness/stratiform-base256
+    include soundness/stratiform-core
+    include soundness/urticose-core
+    include soundness/vacuous-core
+    include soundness/zeppelin-core
+
+  module bus
+    description  What the swarm carries between nodes: `Node`, `Advert`, the bus `Event`s and the `Wire` messages, with their codecs
+
+    # Not capture-checked, as `remote` is not: every codec's derivation is here, so that `swarm` is checked
+    use library
+    source src/bus/*.scala
+    include model
+    include remote
+    include soundness/ambience-core
+    include soundness/aviation-core
+    include soundness/coaxial-jvm
+    include soundness/contingency-core
+    include soundness/eucalyptus-core
+    include soundness/galilei-jvm
+    include soundness/gastronomy-core
+    include soundness/gossamer-core
+    include soundness/hieroglyph-core
+    include soundness/inimitable-core
+    include soundness/monotonous-core
+    include soundness/parasite-core
+    include soundness/serpentine-core
+    include soundness/stratiform-base256
+    include soundness/stratiform-core
+    include soundness/urticose-core
+    include soundness/vacuous-core
+    include soundness/zeppelin-core
+
+  module swarm
+    description  The swarm every tool's daemon is a node of: the registry, the links, the gateway and the bus
+    source src/swarm/*.scala
+    include bus
+    include soundness/ambience-core
+    include soundness/aviation-core
+    include soundness/coaxial-jvm
+    include soundness/contingency-core
+    include soundness/eucalyptus-core
+    include soundness/galilei-jvm
+    include soundness/gastronomy-core
+    include soundness/gossamer-core
+    include soundness/hieroglyph-core
+    include soundness/inimitable-core
+    include soundness/monotonous-core
+    include soundness/parasite-core
+    include soundness/parasite-jvm
+    include soundness/revolution-semver
+    include soundness/serpentine-core
+    include soundness/stratiform-base256
+    include soundness/stratiform-core
+    include soundness/syndesis-core
+    include soundness/urticose-core
+    include soundness/vacuous-core
+    include soundness/zeppelin-core
+
+  module hub
+    description  The `pyrocosm` process: one for each machine, the hub every tool's node is a leaf of
+
+    # Not capture-checked: the proxy lends a browser's socket and a tool's to each other across
+    # tasks, which the capture checker has no words for yet
+    use library
+    source src/hub/*.scala
+    include swarm
+    include web
+    include soundness/ambience-core
+    include soundness/aviation-core
+    include soundness/cataclysm-core
+    include soundness/coaxial-jvm
+    include soundness/contingency-core
+    include soundness/cosmopolite-core
+    include soundness/eucalyptus-core
+    include soundness/galilei-jvm
+    include soundness/gastronomy-core
+    include soundness/gossamer-core
+    include soundness/graffiti-core
+    include soundness/hieroglyph-core
+    include soundness/honeycomb-core
+    include soundness/inimitable-core
+    include soundness/iridescence-core
+    include soundness/jacinta-core
+    include soundness/monotonous-core
+    include soundness/parasite-core
+    include soundness/parasite-jvm
+    include soundness/perihelion-core
+    include soundness/revolution-semver
+    include soundness/scintillate-server
+    include soundness/serpentine-core
+    include soundness/stratiform-base256
+    include soundness/stratiform-core
+    include soundness/syndesis-core
+    include soundness/telekinesis-jvm
+    include soundness/urticose-core
+    include soundness/vacuous-core
+    include soundness/zeppelin-core
+    artifact pyrocosm.jar jvm-app
+      set main-class pyrocosm.pyrocosm
+
+  module cli
+    description  The standard command line of a Pyrocosm tool: `about`, `install`, `quit`, `swarm`, its configuration and its web front-end
+    source src/cli/*.scala
+    include hub
+    include soundness/ambience-core
+    include soundness/aviation-core
+    include soundness/escapade-core
+    include soundness/escritoire-core
+    include soundness/ethereal-core
+    include soundness/eucalyptus-core
+    include soundness/exoskeleton-completions
+    include soundness/exoskeleton-manpage
+    include soundness/galilei-jvm
+    include soundness/gastronomy-core
+    include soundness/guillotine-core
+    include soundness/iridescence-core
+    include soundness/parasite-core
+    include soundness/revolution-core
+    include soundness/serpentine-core
+    include soundness/stratiform-core
+    include soundness/telekinesis-core
+    include soundness/telekinesis-jvm
+    include soundness/urticose-core
+
+  module demo
+    description  The gallery: every node in both frontends, the fixture for judging appearance
+    source src/demo/*.scala
+    include terminal
+    include web
+    include cli
+    include soundness/ethereal-core
+    include soundness/exoskeleton-completions
+    artifact gallery.jar jvm-app
+      set main-class pyrocosm.gallery
+
+  module test
+    description  Pyrocosm's own suite
+
+    # Not capture-checked, as `remote` is not, whose codec derivations the tests exercise at their own types
+    use library
+    source src/test/*.scala
+    include model
+    include code
+    include compiler
+    include media
+    include terminal
+    include web
+    include notes
+    include cli
+    include remote
+    include bus
+    include swarm
+    include hub
+    include system
+    include harness
+    include soundness/probably-cli
+    include soundness/probably-events
+    include soundness/yossarian-core
+    artifact tests.jar jvm-app
+      set main-class pyrocosm.Tests
+
+# Soundness 0.84.0, each component a jar of its release
+project soundness
+  description  The components of Soundness 0.84.0 which Pyrocosm is built on, each a file fetched from its release
+
+  module abacist-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/abacist-core-0.84.0.jar
+      hash d98dd452ccf06d3a4433440b9c2ee1090f206e86812b0c83a75151a126135a92
+    include beneficence-core
+    include proscenium-core
+    include quantitative-units
+
+  module acyclicity-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/acyclicity-core-0.84.0.jar
+      hash ed1f20d8b2418d27c2d6cf3eabb6b645ad86451f5b10eb2f45ad0dc4dfa54f30
+    include beneficence-core
+    include gossamer-core
+    include nomenclature-core
+    include proscenium-core
+
+  module adversaria-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/adversaria-core-0.84.0.jar
+      hash 2dd124fbc9c43954a0bed51b1e1c119791fa1d256c8252efd8ff2ab6fce6537b
+    include beneficence-core
+    include panopticon-core
+    include proscenium-core
+    include rudiments-core
+
+  module ambience-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/ambience-core-0.84.0.jar
+      hash 424845810980ccc1fd360d57bd8cb8b8efc9c738c99b37287ff2f1215e46c72b
+    include anticipation-path
+    include anticipation-print
+    include beneficence-core
+    include distillate-core
+    include gossamer-core
+    include proscenium-core
+    include serpentine-core
+
+  module anthology-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anthology-core-0.84.0.jar
+      hash 158b1007dc6cf98a196b68c6de587fca50502defddfa5536902fc431ace9132f
+    include beneficence-core
+    include denominative-core
+    include digression-core
+    include hellenism-jvm
+    include parasite-core
+    include proscenium-core
+
+  module anthology-driver
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anthology-driver-0.84.0.jar
+      hash 2188c938ffc809ea021d418bc17b46c78f231066afb710199a88b23a0a1a5014
+
+  module anthology-scala
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anthology-scala-0.84.0.jar
+      hash dd5a8a41cc5fb6bb88656a8da7e81bb4ff10c2838e7ca692e6e136e8de5708ee
+    include anthology-core
+    include anthology-driver
+    include aperture-core
+    include austronesian-core
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-codec
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-codec-0.84.0.jar
+      hash 2077d2a3737945e82c271a7972b1bcc0104d3de087c90975a1df82ee6bac5891
+    include anticipation-text
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-color
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-color-0.84.0.jar
+      hash 267a33168c26d6260e37d1888a7400feb2113430761434b9d750103752eabfcb
+    include anticipation-opaque
+    include beneficence-core
+    include prepositional-core
+    include proscenium-core
+
+  module anticipation-focus
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-focus-0.84.0.jar
+      hash facda2630296f29cc8421c9bdf8607743618ca701175d987d1afe18981cedbf5
+    include anticipation-text
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-generic
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-generic-0.84.0.jar
+      hash fbf1957fb311a4971e6318abfc2faf557dba2413f112a832b4875ef0c58ac296
+    include beneficence-core
+    include prepositional-core
+    include proscenium-core
+
+  module anticipation-gfx
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-gfx-0.84.0.jar
+      hash 6257a1e4275cb21332567c077762a953ea158ca2360cb15b237ca0c634601ba7
+    include anticipation-color
+    include beneficence-core
+    include prepositional-core
+    include proscenium-core
+
+  module anticipation-http
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-http-0.84.0.jar
+      hash 67bea91e3b5b9fa73ca52f85a6af512f135e1caa98b274ce6b07f790ac303b04
+    include anticipation-codec
+    include anticipation-generic
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-log
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-log-0.84.0.jar
+      hash 579ac6f0db0a9dca37c2c72495faf73e5da7889edf5275d210074d39b3bc7ecb
+    include anticipation-text
+    include beneficence-core
+    include gigantism-core
+    include proscenium-core
+
+  module anticipation-net
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-net-0.84.0.jar
+      hash 108ae46538ec154a04c8308e6f474be6ec9c0388bc53d6bf1487a306e5f06753
+    include anticipation-generic
+    include anticipation-text
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-opaque
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-opaque-0.84.0.jar
+      hash f61a3abdf09c539cc182622f40b532e5daff38fb988d38865709e0996a9adb13
+    include anticipation-text
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-path
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-path-0.84.0.jar
+      hash 121feca3347d6fb403ad13fe9a31aeabb1c94e35bb194343a624c996196e62f1
+    include anticipation-generic
+    include anticipation-text
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-print
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-print-0.84.0.jar
+      hash 94006c19c327a53ec0c9fe25272f70b4c7df148b18e1a9c6b780cde9144b1ba0
+    include anticipation-text
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-text
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-text-0.84.0.jar
+      hash f9d3ebeaa14330de22acedf3bc3ab0fbbb2079f99e4afe35337c0889d6ae4691
+    include beneficence-core
+    include murmuration-core
+    include proscenium-core
+    include symbolism-core
+
+  module anticipation-time
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-time-0.84.0.jar
+      hash 3e35ea073acd0d9fe236e6d9c46ce5873ba5b7460b4d09a0add95bf4c18e23a1
+    include anticipation-generic
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-url
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-url-0.84.0.jar
+      hash 2614307af7232a8d33ccb52001dfec42d59645f4ba40085cd55fc7f4cd328c28
+    include anticipation-generic
+    include anticipation-text
+    include beneficence-core
+    include proscenium-core
+
+  module anticipation-uuid
+    include https://github.com/propensive/soundness/releases/download/0.84.0/anticipation-uuid-0.84.0.jar
+      hash 823b5620ddf862f3faf1c5ad57c6dbd792ceefbada1da7cfe76b1c36d2af586b
+    include anticipation-generic
+    include anticipation-text
+    include beneficence-core
+    include proscenium-core
+
+  module aperture-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/aperture-core-0.84.0.jar
+      hash b7f4b22175c1714931f41d8cbf77452d05e43e6242c72b4196a5548be5052258
+    include beneficence-core
+    include prepositional-core
+    include proscenium-core
+
+  module archimedes-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/archimedes-core-0.84.0.jar
+      hash 70f68491878e6efa6dc5288caf87b7f0b03ba185cf45d90a3e21f82c8d984e73
+    include baroque-core
+    include beneficence-core
+    include contextual-core
+    include gigantism-core
+    include honeycomb-core
+    include mosquito-core
+    include proscenium-core
+    include quantitative-core
+    include xylophone-core
+
+  module austronesian-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/austronesian-core-0.84.0.jar
+      hash c61de592b2486c2d18146659734644f234b9088ce02adee2d4a4c0c96acf9cbd
+    include beneficence-core
+    include probably-core
+    include proscenium-core
+
+  module aviation-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/aviation-core-0.84.0.jar
+      hash 173ad2d52c0f9e463c7b65f81e8388659df1309cb7334c4306f9516fe63bb536
+    include abacist-core
+    include beneficence-core
+    include contextual-core
+    include cosmopolite-core
+    include proscenium-core
+    include quantitative-units
+
+  module baroque-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/baroque-core-0.84.0.jar
+      hash fd782f5db222811851a402fce7b44574bd2044fc70a7f23cb3cb99e3c5dfbf75
+    include beneficence-core
+    include geodesy-core
+    include proscenium-core
+    include quantitative-core
+
+  module beneficence-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/beneficence-core-0.84.0.jar
+      hash 9d1c79ab52a449988fa4d1f50ede7b42f38ee1c31aaebc5188af7e22ef4523ea
+
+  module beneficence-plugin
+    include https://github.com/propensive/soundness/releases/download/0.84.0/beneficence-plugin-0.84.0.jar
+      hash 7c79ad785b2d2725f980121f3d335a85d83b39e1034513c4a545f7c3498730bf
+
+  module breviloquence-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/breviloquence-core-0.84.0.jar
+      hash 0058549fe4bb74f27c6f1a00e032db57db611c96e7ef3477b94981ffadc2f6b6
+    include adversaria-core
+    include beneficence-core
+    include gossamer-core
+    include panopticon-core
+    include proscenium-core
+    include turbulence-core
+    include zephyrine-core
+
+  module capricious-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/capricious-core-0.84.0.jar
+      hash d7a6af3e3f707788c7b516bacdc403e8fa42b2ea40cd61cdadf963823d4e9e92
+    include beneficence-core
+    include hypotenuse-core
+    include proscenium-core
+    include wisteria-core
+
+  module cardinality-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/cardinality-core-0.84.0.jar
+      hash 773785fa7ea7b26829411efd0ea8be046172dc459fb7bc478d2e5fdcd83d45c2
+    include beneficence-core
+    include fulminate-core
+    include proscenium-core
+    include vacuous-core
+
+  module cataclysm-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/cataclysm-core-0.84.0.jar
+      hash c08cfb3e32c10b441a4bb054b6fedf5738cefa58fb4e27625d0be2a9c3afdc76
+    include anticipation-color
+    include anticipation-focus
+    include beneficence-core
+    include contextual-core
+    include contingency-core
+    include denominative-core
+    include fulminate-core
+    include gesticulate-core
+    include gossamer-core
+    include gossamer-lexicon
+    include iridescence-core
+    include nomenclature-core
+    include parasite-core
+    include proscenium-core
+    include quantitative-units
+    include rudiments-core
+    include turbulence-core
+    include vacuous-core
+    include zephyrine-core
+
+  module cataclysm-fonts
+    include https://github.com/propensive/soundness/releases/download/0.84.0/cataclysm-fonts-0.84.0.jar
+      hash a31e2cc9bb4696fac17e29aec563c1a0536faa7cf7de259db4289b767c00d2f9
+    include anticipation-url
+    include beneficence-core
+    include cataclysm-core
+    include monotonous-core
+    include phoenicia-core
+    include proscenium-core
+
+  module chiaroscuro-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/chiaroscuro-core-0.84.0.jar
+      hash be5a889881558af6d7b11819dd0e236d98e3d62f8d7dbcfb38a34ee2d1bac847
+    include beneficence-core
+    include dissonance-core
+    include gossamer-core
+    include kaleidoscope-core
+    include proscenium-core
+    include wisteria-core
+
+  module clavichord-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/clavichord-core-0.84.0.jar
+      hash 19467901fee14f136824f6ebe473300ac8c725ab9da91863437ac452fecc8446
+    include beneficence-core
+    include gossamer-core
+    include proscenium-core
+    include spectacular-core
+
+  module coaxial-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/coaxial-core-0.84.0.jar
+      hash ff82118f923ece965df232059d14cefbf6fcdde5c18ae8ab4993821b915438a2
+    include anticipation-path
+    include aperture-core
+    include beneficence-core
+    include parasite-core
+    include proscenium-core
+    include turbulence-core
+    include urticose-core
+
+  module coaxial-jvm
+    include https://github.com/propensive/soundness/releases/download/0.84.0/coaxial-jvm-0.84.0.jar
+      hash 767caa73bc741c782bf84947f03fe7d7c5c6a6d38b885175e582a7015f6a1701
+    include beneficence-core
+    include coaxial-core
+    include gastronomy-core
+    include proscenium-core
+
+  module concordance-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/concordance-core-0.84.0.jar
+      hash 5a2d1a789353a19c90f67ca2a652b21aa1f69f489236435ae4566e4c8df29f37
+    include anticipation-text
+    include beneficence-core
+    include denominative-core
+    include fulminate-core
+    include gigantism-core
+    include prepositional-core
+    include proscenium-core
+    include vacuous-core
+
+  module contextual-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/contextual-core-0.84.0.jar
+      hash 50671ea8c4b5a998f4a9996e34ec3172a93bb1c849980b3551c97f39f74d7b40
+    include beneficence-core
+    include fulminate-core
+    include gigantism-core
+    include murmuration-core
+    include prepositional-core
+    include proscenium-core
+    include vacuous-core
+
+  module contingency-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/contingency-core-0.84.0.jar
+      hash 025326d90dd35a333e3ddd637f419df522f77a85468873d492f30711f596f69c
+    include beneficence-core
+    include proscenium-core
+    include rudiments-core
+
+  module corpuscular-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/corpuscular-core-0.84.0.jar
+      hash 708eded17a35680b1770acc56f2505a5d9daad9ef1d7534cb913bc154c1e55a8
+    include anticipation-codec
+    include beneficence-core
+    include proscenium-core
+
+  module cosmopolite-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/cosmopolite-core-0.84.0.jar
+      hash 1645b60ba2635b9112d62b5961ec508e2dd11cfee2d55f3c7dae0dca468292f2
+    include beneficence-core
+    include distillate-core
+    include gossamer-core
+    include proscenium-core
+
+  module delicious-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/delicious-core-0.84.0.jar
+      hash f5488faf3fa4aacf6d6f31d129737b1b688cca1c71774ec3437f6e97234dc6e7
+    include beneficence-core
+    include distillate-core
+    include gossamer-core
+    include proscenium-core
+    include vacuous-core
+
+  module dendrology-dag
+    include https://github.com/propensive/soundness/releases/download/0.84.0/dendrology-dag-0.84.0.jar
+      hash 56bdc64289be8a18242b42d847f2a531bdd1a5175a51fb0e30f51a4273401d9a
+    include acyclicity-core
+    include anticipation-print
+    include beneficence-core
+    include proscenium-core
+
+  module dendrology-tree
+    include https://github.com/propensive/soundness/releases/download/0.84.0/dendrology-tree-0.84.0.jar
+      hash 86224a54f798185e36ff4e1a37dcb2702e319e4673bbed40d86ab9bef7b8060e
+    include anticipation-print
+    include beneficence-core
+    include gossamer-core
+    include proscenium-core
+    include tessellate-core
+
+  module denominative-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/denominative-core-0.84.0.jar
+      hash 7ab7534a93be72adfb97f59727a88b0734322d9827db5ee530db7635bed5e7c5
+    include beneficence-core
+    include proscenium-core
+    include vacuous-core
+
+  module digression-ansi
+    include https://github.com/propensive/soundness/releases/download/0.84.0/digression-ansi-0.84.0.jar
+      hash fd1514fce94157b525cf90af7eec76d4f5ccc348414264fc375a4f6af868d562
+    include beneficence-core
+    include digression-core
+    include escapade-core
+    include escritoire-core
+    include iridescence-core
+    include proscenium-core
+
+  module digression-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/digression-core-0.84.0.jar
+      hash 7b330044d3967572b8dfda9f89c75bf5adaf3cbcd6a0b7b89077d491c5f7cd93
+    include beneficence-core
+    include contingency-core
+    include distillate-core
+    include proscenium-core
+    include spectacular-core
+
+  module dissonance-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/dissonance-core-0.84.0.jar
+      hash 55922209c3831c917528510bb36183e41be947967b34f494c601e0e889a0c845
+    include beneficence-core
+    include proscenium-core
+    include turbulence-core
+
+  module distillate-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/distillate-core-0.84.0.jar
+      hash 72a07566576e191b2c06346a1274dd3e3cea44d4140cea9455e11e7fea2de120
+    include beneficence-core
+    include contingency-core
+    include proscenium-core
+
+  module diuretic-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/diuretic-core-0.84.0.jar
+      hash c9ad0c5f49797a7bb8700a1b160e1efec69fb00ec7a1d44ab9d617cf41584a2c
+    include anticipation-path
+    include anticipation-time
+    include anticipation-url
+    include beneficence-core
+    include proscenium-core
+
+  module escapade-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/escapade-core-0.84.0.jar
+      hash d1583ab6855b010a3b63dc81f3de7c131f84f1595b673be0e396996f4399bb35
+    include anticipation-print
+    include anticipation-url
+    include beneficence-core
+    include escapade-csi
+    include gossamer-core
+    include iridescence-core
+    include proscenium-core
+
+  module escapade-csi
+    include https://github.com/propensive/soundness/releases/download/0.84.0/escapade-csi-0.84.0.jar
+      hash 6787540bdb6bb6e65e191dbed7abd3705b26416e53a144c4e5c0520aec9e6062
+    include beneficence-core
+    include gossamer-core
+    include proscenium-core
+
+  module escapade-graphics
+    include https://github.com/propensive/soundness/releases/download/0.84.0/escapade-graphics-0.84.0.jar
+      hash 6bdff2d972038088a16b37d3cd610f3d4d3f430709bc10665825c38fe897dace
+    include anticipation-gfx
+    include beneficence-core
+    include escapade-core
+    include proscenium-core
+
+  module escapade-io
+    include https://github.com/propensive/soundness/releases/download/0.84.0/escapade-io-0.84.0.jar
+      hash 733dac64a4e8e6253616dd062be5643c10a1cf27dd68713f0bb8a2258c7bd796
+    include beneficence-core
+    include escapade-core
+    include proscenium-core
+    include turbulence-core
+
+  module escritoire-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/escritoire-core-0.84.0.jar
+      hash fc5194192a246f7fd99f94d9ec39d163041071eedb4bb30457b53ea7121d2605
+    include anticipation-print
+    include beneficence-core
+    include gossamer-core
+    include polysyllabic-core
+    include proscenium-core
+    include tessellate-core
+
+  module ethereal-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/ethereal-core-0.84.0.jar
+      hash abe561c158dbb3b3093c740ac2269fc643f26e46990ad5ce75a86581ea4286af
+    include beneficence-core
+    include coaxial-jvm
+    include eucalyptus-syslog
+    include exoskeleton-core
+    include galilei-jvm
+    include gastronomy-core
+    include hellenism-core
+    include parasite-core
+    include proscenium-core
+    include quantitative-units
+    include stratiform-core
+    include surveillance-core
+    include zeppelin-core
+
+  module eucalyptus-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/eucalyptus-core-0.84.0.jar
+      hash 220aa47d3a0c6f9252c499a33a8641ededbf10a3710e4a80f68020e1c0e3d7b1
+    include aviation-core
+    include beneficence-core
+    include digression-core
+    include gossamer-core
+    include parasite-core
+    include proscenium-core
+    include turbulence-core
+
+  module eucalyptus-syslog
+    include https://github.com/propensive/soundness/releases/download/0.84.0/eucalyptus-syslog-0.84.0.jar
+      hash 3397d3cf43aeff6befe01350a8d59aa85adc68786220b5828b046c0f51c0fc1a
+    include beneficence-core
+    include eucalyptus-core
+    include guillotine-core
+    include proscenium-core
+
+  module exoskeleton-args
+    include https://github.com/propensive/soundness/releases/download/0.84.0/exoskeleton-args-0.84.0.jar
+      hash 3e9eb89224e9b5b2e205d53301d27fbd3237708a55d027ad99651d331b6daa4c
+    include ambience-core
+    include beneficence-core
+    include escapade-core
+    include parasite-core
+    include profanity-core
+    include proscenium-core
+    include quantitative-units
+
+  module exoskeleton-completions
+    include https://github.com/propensive/soundness/releases/download/0.84.0/exoskeleton-completions-0.84.0.jar
+      hash 402d83e2d060b2a049a181ce9f7c1ba9b340ac7ac73b82fc86c2e50dd764b4bc
+    include beneficence-core
+    include eucalyptus-core
+    include exoskeleton-core
+    include galilei-jvm
+    include guillotine-core
+    include proscenium-core
+
+  module exoskeleton-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/exoskeleton-core-0.84.0.jar
+      hash 92efb13a008ecf8a313c2b1db7219e422893693cbce210ba97756bb96039247b
+    include beneficence-core
+    include digression-ansi
+    include escritoire-core
+    include exoskeleton-args
+    include galilei-core
+    include proscenium-core
+
+  module exoskeleton-manpage
+    include https://github.com/propensive/soundness/releases/download/0.84.0/exoskeleton-manpage-0.84.0.jar
+      hash c3e53dad61ef3b09ed23c853c92f5e9e9154481698082d6a1cea5231300e8cb6
+    include aviation-core
+    include beneficence-core
+    include exoskeleton-completions
+    include proscenium-core
+    include revolution-core
+    include urticose-url
+    include virility-core
+
+  module fulminate-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/fulminate-core-0.84.0.jar
+      hash dc97c41277f1338d642f769dce102b22bf40e546a6709a84b666d3e22716e52d
+    include anticipation-log
+    include anticipation-text
+    include beneficence-core
+    include gigantism-core
+    include murmuration-core
+    include proscenium-core
+
+  module galilei-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/galilei-core-0.84.0.jar
+      hash 1af8d370974289afa7100fb70b244b66f84ee9e409b86cb9c8f28181d73f2f9b
+    include ambience-core
+    include aperture-core
+    include beneficence-core
+    include gastronomy-core
+    include inimitable-core
+    include kaleidoscope-core
+    include proscenium-core
+    include serpentine-core
+    include turbulence-core
+
+  module galilei-jvm
+    include https://github.com/propensive/soundness/releases/download/0.84.0/galilei-jvm-0.84.0.jar
+      hash d2dc9cdd35b98b7e79a3ea57fba14221c1e689af990fe0c34ceec1a82402579a
+    include beneficence-core
+    include diuretic-core
+    include galilei-core
+    include proscenium-core
+
+  module gastronomy-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/gastronomy-core-0.84.0.jar
+      hash 304afc15cab8caf206462dd8043ad37c62412aac9053e8ecce1bc1530285f5f7
+    include beneficence-core
+    include corpuscular-core
+    include monotonous-core
+    include proscenium-core
+    include turbulence-core
+
+  module geodesy-angle
+    include https://github.com/propensive/soundness/releases/download/0.84.0/geodesy-angle-0.84.0.jar
+      hash 740931d2c84aef5dd6e89c8b1ea798d65a6289d4c9728e13f647914998211c43
+    include beneficence-core
+    include hypotenuse-core
+    include proscenium-core
+    include spectacular-core
+
+  module geodesy-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/geodesy-core-0.84.0.jar
+      hash 023607da46bf09a28ac4ed2e452bebac84aad4a57c3f4593598b0b6a4c568d3d
+    include beneficence-core
+    include distillate-core
+    include geodesy-angle
+    include gossamer-core
+    include proscenium-core
+
+  module gesticulate-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/gesticulate-core-0.84.0.jar
+      hash 621f95e8a84007d5c709cd04677d5a2a4fa05d80ca6ab5e3bee375f61caaf7c2
+    include anticipation-path
+    include beneficence-core
+    include contextual-core
+    include gossamer-core
+    include proscenium-core
+    include turbulence-core
+    include zephyrine-core
+
+  module gigantism-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/gigantism-core-0.84.0.jar
+      hash ab04dbf4e642ea3e3b97f49f2c262ba2e18451b908bd5b3d3abf7b09be8f7674
+    include anticipation-text
+    include beneficence-core
+    include murmuration-core
+    include prepositional-core
+    include proscenium-core
+    include vacuous-optional
+
+  module gigantism-derivation
+    include https://github.com/propensive/soundness/releases/download/0.84.0/gigantism-derivation-0.84.0.jar
+      hash 50c39a938eadf57b5905014cd6dfa7ee6efc60c958f651431d90e9fa74470eba
+    include beneficence-core
+    include gigantism-core
+    include proscenium-core
+    include wisteria-core
+
+  module gossamer-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/gossamer-core-0.84.0.jar
+      hash 0fb43d2c00c775217862a84f67803215ae6de8c5b2999dffd8374ff3f6009ec7
+    include beneficence-core
+    include hieroglyph-core
+    include hypotenuse-core
+    include kaleidoscope-core
+    include proscenium-core
+    include spectacular-core
+
+  module gossamer-lexicon
+    include https://github.com/propensive/soundness/releases/download/0.84.0/gossamer-lexicon-0.84.0.jar
+      hash f3d8dfccefa36dd033ea1759c544c3277e24366f2a7187e0976dbad6845c3c89
+    include beneficence-core
+    include gossamer-core
+    include proscenium-core
+
+  module graffiti-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/graffiti-core-0.84.0.jar
+      hash 4805c64fb6f50ab5e6f059ff69f138311a75fbf1ee8cdbff93f6ad226b942b78
+    include beneficence-core
+    include cataclysm-core
+    include honeycomb-core
+    include parasite-core
+    include proscenium-core
+
+  module guillotine-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/guillotine-core-0.84.0.jar
+      hash 5c6c9647266784c73d2f45ec3c77dac3e141fe321daba9766c1c0327fe10674b
+    include ambience-core
+    include aperture-core
+    include beneficence-core
+    include contextual-core
+    include parasite-core
+    include proscenium-core
+    include turbulence-core
+
+  module hallucination-bmp
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hallucination-bmp-0.84.0.jar
+      hash 56f24832edb13d30f09d066cf9b78eb24e124079c5f92b5ea39b035298444195
+    include beneficence-core
+    include hallucination-core
+    include proscenium-core
+
+  module hallucination-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hallucination-core-0.84.0.jar
+      hash 2a560fee189f84bb1841996046646bc3d6fec03df7ed52367d20029704b69b28
+    include anticipation-gfx
+    include beneficence-core
+    include gesticulate-core
+    include iridescence-core
+    include pneumatic-flate
+    include proscenium-core
+
+  module hallucination-formats
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hallucination-formats-0.84.0.jar
+      hash 38ea0ac327fc2f77fcc35b2c72313bf2eb63bbb35be825242a554554bd5e80cd
+    include beneficence-core
+    include hallucination-bmp
+    include hallucination-gif
+    include hallucination-jpeg
+    include hallucination-png
+    include hallucination-webp
+    include proscenium-core
+
+  module hallucination-gif
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hallucination-gif-0.84.0.jar
+      hash 6d4648b5aa2313079b3cfa93b40d95a5e1acb5143725ab81880d0878fbe7c16f
+    include beneficence-core
+    include hallucination-core
+    include proscenium-core
+
+  module hallucination-jpeg
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hallucination-jpeg-0.84.0.jar
+      hash e086683642f5f96500ddc818d57820e17528b663d71df699dd5b13de61b242c6
+    include beneficence-core
+    include hallucination-core
+    include proscenium-core
+
+  module hallucination-png
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hallucination-png-0.84.0.jar
+      hash 322e31ff7e6ecca8c143ef775bff4a1b24ca01c0f2cc70b0f69a9ac25a9f1c6e
+    include beneficence-core
+    include corpuscular-core
+    include hallucination-core
+    include proscenium-core
+
+  module hallucination-webp
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hallucination-webp-0.84.0.jar
+      hash a7d7f7956fb659a120b52a801a75e8a67e0577b95e272eedb0d3f1761b6ee43c
+    include beneficence-core
+    include hallucination-core
+    include proscenium-core
+
+  module harlequin-ansi
+    include https://github.com/propensive/soundness/releases/download/0.84.0/harlequin-ansi-0.84.0.jar
+      hash 1b422541c22263a76cef7400874e0f67f7dd13828baab0944fd51a9acaf1edc3
+    include beneficence-core
+    include escapade-core
+    include harlequin-core
+    include proscenium-core
+
+  module harlequin-compiler
+    include https://github.com/propensive/soundness/releases/download/0.84.0/harlequin-compiler-0.84.0.jar
+      hash be0822ef13f70ce1423da2d59d415d5726421b5b58d14025a3a81b785628bec9
+    include beneficence-core
+    include proscenium-core
+    include scala-lang.org/scala3-compiler 3.11
+
+  module harlequin-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/harlequin-core-0.84.0.jar
+      hash 636f84e3ea39b566ae5aa8a044358864d5d3c1f24f8fb4c3887132c9a32bab87
+    include beneficence-core
+    include harlequin-compiler
+    include prophesy-core
+    include proscenium-core
+    include stenography-core
+    include scala-lang.org/scala3-compiler 3.11
+
+  module hellenism-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hellenism-core-0.84.0.jar
+      hash 76424256ea17f16f0ec7d94e1ce92bdb8e8123e4b3a24d684831b4a0210d13ac
+    include anticipation-url
+    include beneficence-core
+    include gossamer-core
+    include nomenclature-core
+    include proscenium-core
+    include serpentine-core
+    include turbulence-core
+
+  module hellenism-jvm
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hellenism-jvm-0.84.0.jar
+      hash d69730adc4a18c1fc64b47044a4c829a13e5e610df65c22aaa663c9f6da6a12f
+    include ambience-core
+    include beneficence-core
+    include diuretic-core
+    include galilei-jvm
+    include hellenism-core
+    include proscenium-core
+
+  module hieroglyph-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hieroglyph-core-0.84.0.jar
+      hash 4613d39237fd541307c62ea6d7bd674886ae2d1d685033c632116900d189a727
+    include beneficence-core
+    include kaleidoscope-core
+    include proscenium-core
+
+  module honeycomb-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/honeycomb-core-0.84.0.jar
+      hash d3e95e38cc1a07cdccf94593c9262642e24b2604d35931e36ebe010efdee6241
+    include adversaria-core
+    include anticipation-focus
+    include anticipation-url
+    include beneficence-core
+    include digression-core
+    include gesticulate-core
+    include gossamer-lexicon
+    include nomenclature-core
+    include panopticon-core
+    include parasite-core
+    include proscenium-core
+    include typonym-core
+
+  module hyperbole-tasty
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hyperbole-tasty-0.84.0.jar
+      hash 45496ad15f7029ee3b02b7c4a6211e1424cfd7d3fc1e02e97a99e29d07bec87d
+    include beneficence-core
+    include digression-core
+    include gossamer-core
+    include proscenium-core
+    include rudiments-core
+    include scala-lang.org/tasty-core 3.11
+
+  module hypotenuse-check
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hypotenuse-check-0.84.0.jar
+      hash ccff21874ac129589b9c862c716a5797a9347eb4c8f10dbcb9cb096f4f7a3d8e
+    include beneficence-core
+    include hypotenuse-core
+    include proscenium-core
+
+  module hypotenuse-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/hypotenuse-core-0.84.0.jar
+      hash c48de2670f011478a74042fee5a3385b775b4c8b5a6abf28aa43916bb58ebc0e
+    include anticipation-opaque
+    include beneficence-core
+    include contingency-core
+    include distillate-core
+    include proscenium-core
+
+  module inimitable-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/inimitable-core-0.84.0.jar
+      hash 2690b70bf81c07a946923d1dc6a6a6d516c67901f9f19f6ebfec3d79ad736866
+    include anticipation-uuid
+    include beneficence-core
+    include capricious-core
+    include contingency-core
+    include distillate-core
+    include proscenium-core
+    include spectacular-core
+
+  module iridescence-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/iridescence-core-0.84.0.jar
+      hash c310571037ac79789afe1383e2d781c651113744d71c794993383e6651553d32
+    include anticipation-color
+    include beneficence-core
+    include geodesy-angle
+    include hypotenuse-core
+    include proscenium-core
+
+  module jacinta-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/jacinta-core-0.84.0.jar
+      hash 589703f600258abf865cc32025413cf32ea7fb907fc7a2688901492672f54fc1
+    include adversaria-core
+    include anticipation-net
+    include anticipation-time
+    include anticipation-url
+    include anticipation-uuid
+    include beneficence-core
+    include hellenism-core
+    include hypotenuse-core
+    include panopticon-core
+    include parasite-core
+    include phalanx-core
+    include polyvinyl-core
+    include proscenium-core
+    include serpentine-core
+    include turbulence-core
+    include zephyrine-core
+
+  module kaleidoscope-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/kaleidoscope-core-0.84.0.jar
+      hash 3cbe19b2430fb8a2e77aefc62247aab102722f27bce2e9c25bec3c4d8f663683
+    include beneficence-core
+    include contextual-core
+    include contingency-core
+    include distillate-core
+    include praxinoscope-core
+    include prepositional-core
+    include proscenium-core
+
+  module legerdemain-query
+    include https://github.com/propensive/soundness/releases/download/0.84.0/legerdemain-query-0.84.0.jar
+      hash ab44eca7aa16340089495934430a9877adffb1cfcc9c7f4d424d6883dd55c6fc
+    include beneficence-core
+    include distillate-core
+    include gossamer-core
+    include proscenium-core
+
+  module mandible-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/mandible-core-0.84.0.jar
+      hash 799ef6fb9a49ad624afbea2bba61f58f96444f3c7e79e79ea38d1c940efa3cee
+    include anthology-scala
+    include beneficence-core
+    include digression-core
+    include escapade-core
+    include escritoire-core
+    include galilei-core
+    include hellenism-jvm
+    include proscenium-core
+    include scala-lang.org/scala3-staging 3.11
+
+  module mercator-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/mercator-core-0.84.0.jar
+      hash a28c540fabb5aa1dce6972ed28bfdcdcde9bce54026826badaba5bfcdafcb010
+    include beneficence-core
+    include fulminate-core
+    include proscenium-core
+    include vacuous-core
+
+  module monotonous-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/monotonous-core-0.84.0.jar
+      hash 936c14456a05180c2d9dc7e71f8d6c75ffef6cb272abfd7ec137ee75edd599f0
+    include beneficence-core
+    include distillate-core
+    include gossamer-core
+    include phalanx-core
+    include proscenium-core
+    include zephyrine-core
+
+  module mosquito-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/mosquito-core-0.84.0.jar
+      hash ced5008789619a0ce083123639f782fb69202f7ac638df7895c83f0f51d63a0a
+    include beneficence-core
+    include gossamer-core
+    include proscenium-core
+
+  module murmuration-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/murmuration-core-0.84.0.jar
+      hash 32e78078df7d9f2c80a228b0afcdf8e319d63bad3f74b076d74a414f5fbc6d19
+    include beneficence-core
+    include prepositional-core
+    include proscenium-core
+
+  module nomenclature-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/nomenclature-core-0.84.0.jar
+      hash bd5cb701fb3f8d5c9a68ac1f9e1ff51828e4fadc187b28077bb3ad3da6d3703a
+    include anticipation-focus
+    include beneficence-core
+    include distillate-core
+    include gossamer-core
+    include proscenium-core
+
+  module obligatory-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/obligatory-core-0.84.0.jar
+      hash 754e0f1336b64184149a609a153fb27f39ecf1abc39fe290ee72d03dbcef6203
+    include anticipation-codec
+    include beneficence-core
+    include contingency-core
+    include fulminate-core
+    include gossamer-core
+    include prepositional-core
+    include proscenium-core
+    include zephyrine-core
+
+  module panopticon-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/panopticon-core-0.84.0.jar
+      hash c1312bb220f8899e481e967088abef62c3624e3b7bb68d160f640c37b01e414f
+    include beneficence-core
+    include proscenium-core
+    include rudiments-core
+
+  module parasite-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/parasite-core-0.84.0.jar
+      hash 89fb845085f0e53b7a5fa4b95b03472f9c0a61bb9f39364e695d9a846764c902
+    include ambience-core
+    include anticipation-time
+    include beneficence-core
+    include digression-core
+    include mercator-core
+    include nomenclature-core
+    include proscenium-core
+    include turbulence-stdio
+
+  module parasite-jvm
+    include https://github.com/propensive/soundness/releases/download/0.84.0/parasite-jvm-0.84.0.jar
+      hash 69e4611a87d9a1978d356c6d008cba83abcf474a5361b451bf6551c588d8e018
+    include beneficence-core
+    include parasite-core
+    include proscenium-core
+
+  module perihelion-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/perihelion-core-0.84.0.jar
+      hash 10b976aa0b4a10e0fdc62c02b19864d50bdc563dcf1cde5d74312b720a66f7b6
+    include beneficence-core
+    include coaxial-jvm
+    include contingency-core
+    include gastronomy-core
+    include hypotenuse-core
+    include monotonous-core
+    include parasite-core
+    include proscenium-core
+    include telekinesis-core
+
+  module phalanx-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/phalanx-core-0.84.0.jar
+      hash b43e8e797f3c4018d0cba6de98399d38d1c873bc51d5368e8b9c2f2585fda53d
+    include beneficence-core
+    include gigantism-core
+    include hypotenuse-core
+    include proscenium-core
+    include zephyrine-core
+
+  module phoenicia-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/phoenicia-core-0.84.0.jar
+      hash dfbc1a2162b07b6e90cd403061f57715eda363ce775d825d714bf264d7a66098
+    include beneficence-core
+    include proscenium-core
+    include quantitative-units
+    include turbulence-core
+    include zephyrine-layout
+
+  module pneumatic-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/pneumatic-core-0.84.0.jar
+      hash 9e29bfdd0decf4f72997c85b7c87acb1cc43f3f0690381471f02df44425d274a
+    include beneficence-core
+    include corpuscular-core
+    include proscenium-core
+    include zephyrine-core
+
+  module pneumatic-flate
+    include https://github.com/propensive/soundness/releases/download/0.84.0/pneumatic-flate-0.84.0.jar
+      hash 9433da8db4afeb6124a085e6452fc734273edcd5b3d476c614dda7f7ddae6e7b
+    include beneficence-core
+    include pneumatic-core
+    include proscenium-core
+
+  module polysyllabic-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/polysyllabic-core-0.84.0.jar
+      hash 837a6ba4225701799bbbf82a5f354961f8e5ed8414867aa8157ca1fa68efb681
+    include beneficence-core
+    include distillate-core
+    include gossamer-core
+    include gossamer-lexicon
+    include proscenium-core
+
+  module polyvinyl-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/polyvinyl-core-0.84.0.jar
+      hash f0b150e51c863ed5902902548ea99ea9fac1837bd6863251526a6e28f318944f
+    include beneficence-core
+    include contingency-core
+    include fulminate-core
+    include proscenium-core
+
+  module praxinoscope-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/praxinoscope-core-0.84.0.jar
+      hash 2750875b95fa7368b1e3b4e64bcc59066e0fc3d35475d09157883453dea6fdab
+    include beneficence-core
+    include contingency-core
+    include gigantism-derivation
+    include proscenium-core
+
+  module prepositional-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/prepositional-core-0.84.0.jar
+      hash 19876ffa65e7cf7699c84cefef4d9bdd4a67e04ef2945a281839389bd6b16e39
+    include beneficence-core
+    include proscenium-core
+
+  module probably-cli
+    include https://github.com/propensive/soundness/releases/download/0.84.0/probably-cli-0.84.0.jar
+      hash 17274fca5712ee60d7908e2f95237fccecd4fd3cb38dd86ca8af76fd25d2782d
+    include beneficence-core
+    include probably-core
+    include proscenium-core
+
+  module probably-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/probably-core-0.84.0.jar
+      hash 40e2e6977d4548a9a055ca2c4357cc75a7fce4fe82f08a6c80e2367a7191beab
+    include beneficence-core
+    include chiaroscuro-core
+    include digression-core
+    include hypotenuse-check
+    include kaleidoscope-core
+    include nomenclature-core
+    include probably-coverage
+    include proscenium-core
+
+  module probably-coverage
+    include https://github.com/propensive/soundness/releases/download/0.84.0/probably-coverage-0.84.0.jar
+      hash d7bbe4ad07f47ed85b1f9900ff67c906dcca896bbda14ddff1c618bfcd314f60
+
+  module probably-events
+    include https://github.com/propensive/soundness/releases/download/0.84.0/probably-events-0.84.0.jar
+      hash 8ba5c9e0fa3426339e6b49d71cac16be3e0fca2bcdb06c240f07e3ca11098732
+    include beneficence-core
+    include probably-cli
+    include proscenium-core
+    include stratiform-base256
+    include stratiform-core
+
+  module profanity-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/profanity-core-0.84.0.jar
+      hash 7f1b2ae0894237b4b89b37dd491947cd2fc6b7e79b12964788545949e06383f7
+    include ambience-core
+    include beneficence-core
+    include clavichord-core
+    include escapade-core
+    include iridescence-core
+    include parasite-core
+    include proscenium-core
+    include quantitative-units
+    include turbulence-core
+
+  module prophesy-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/prophesy-core-0.84.0.jar
+      hash a3391c6b168843c1f4e632e6186799a2ba6b12e060abbdad581dd23e636215a9
+    include beneficence-core
+    include gossamer-core
+    include proscenium-core
+    include stenography-core
+
+  module proscenium-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/proscenium-core-0.84.0.jar
+      hash 4bcb9d8ea62fe87ade73a5301550d80180d6508815f8d29f5d606461fb8a0629
+    include beneficence-core
+    include proscenium-universal
+
+  module proscenium-universal
+    include https://github.com/propensive/soundness/releases/download/0.84.0/proscenium-universal-0.84.0.jar
+      hash d79fce644a7293b5371155b0a107807727f8938afbc72d63004bf57186f8f934
+
+  module punctuation-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/punctuation-core-0.84.0.jar
+      hash 7c836ce4219e179efa24045bf9d70c42abff1338e649615a3b45fee05881afe0
+    include beneficence-core
+    include honeycomb-core
+    include proscenium-core
+
+  module quantitative-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/quantitative-core-0.84.0.jar
+      hash 34829ace3a472b13355bfcea5b3a79a5b7143d8fda81c2ab0579c130c6860488
+    include anticipation-opaque
+    include anticipation-time
+    include beneficence-core
+    include gossamer-core
+    include hypotenuse-check
+    include hypotenuse-core
+    include proscenium-core
+
+  module quantitative-units
+    include https://github.com/propensive/soundness/releases/download/0.84.0/quantitative-units-0.84.0.jar
+      hash 1f89ab6a126c4153c4d3d4ce0e82f2f7cf65f0e04c97c8e72989df2e85872e76
+    include beneficence-core
+    include proscenium-core
+    include quantitative-core
+
+  module revolution-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/revolution-core-0.84.0.jar
+      hash e93d72191a022cfd8efe5fd05941c557926facc2eed58f510d45afae65ffc0ef
+    include beneficence-core
+    include digression-core
+    include proscenium-core
+    include revolution-semver
+    include turbulence-core
+
+  module revolution-semver
+    include https://github.com/propensive/soundness/releases/download/0.84.0/revolution-semver-0.84.0.jar
+      hash 251effef502b308ee5a21a97d949c96fbd8695191e12a91e3cbdab9c8232465e
+    include beneficence-core
+    include distillate-core
+    include gossamer-core
+    include proscenium-core
+
+  module rudiments-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/rudiments-core-0.84.0.jar
+      hash 667cae42fdf9a1cf2c52192ac8b0ba8b0032449ca2c19dc23141cb2e6e0a4cc7
+    include anticipation-codec
+    include beneficence-core
+    include concordance-core
+    include denominative-core
+    include murmuration-core
+    include proscenium-core
+    include vacuous-core
+
+  module savagery-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/savagery-core-0.84.0.jar
+      hash 3e0c54da6fce918413687f8f6ca369108a7d469bf5df74cade422c9e042edbab
+    include beneficence-core
+    include cardinality-core
+    include cataclysm-core
+    include cataclysm-fonts
+    include geodesy-angle
+    include iridescence-core
+    include mosquito-core
+    include proscenium-core
+    include xylophone-core
+
+  module scintillate-server
+    include https://github.com/propensive/soundness/releases/download/0.84.0/scintillate-server-0.84.0.jar
+      hash 591a01ffad8608545b26c647fc28128055bc0845075d8694122225448511e22d
+    include beneficence-core
+    include coaxial-jvm
+    include hellenism-core
+    include proscenium-core
+    include telekinesis-core
+    include telekinesis-http2
+
+  module serpentine-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/serpentine-core-0.84.0.jar
+      hash bfac2758e123a4323742aa5ec927897f767ac744e890721549edcb15fb96e592
+    include anticipation-path
+    include anticipation-print
+    include beneficence-core
+    include nomenclature-core
+    include proscenium-core
+
+  module spectacular-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/spectacular-core-0.84.0.jar
+      hash 8a3166aa28aa18e8358b577cc1a9c498ffddedcfdf941c13425e351196097fdd
+    include anticipation-color
+    include beneficence-core
+    include hypotenuse-core
+    include proscenium-core
+    include stenography-core
+    include wisteria-core
+
+  module stenography-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/stenography-core-0.84.0.jar
+      hash c2588a5b72e5eb321d57346deb56a6827551a69bc0a51664645f4fbf988f5faa
+    include beneficence-core
+    include proscenium-core
+    include rudiments-core
+    include scala-lang.org/scala3-compiler 3.11
+
+  module stratiform-base256
+    include https://github.com/propensive/soundness/releases/download/0.84.0/stratiform-base256-0.84.0.jar
+      hash 2d22221c3cf8cfee0a8975075a20bb3806f5df488622ad59e280b2bcf61b8831
+    include anticipation-codec
+    include beneficence-core
+    include contingency-core
+    include fulminate-core
+    include proscenium-core
+
+  module stratiform-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/stratiform-core-0.84.0.jar
+      hash fae1b2030c5ed6a7288396c2d2ec9f2f617e8f49de1eadf32095faf9ebf5678c
+    include adversaria-core
+    include anticipation-codec
+    include aperture-core
+    include beneficence-core
+    include contextual-core
+    include contingency-core
+    include distillate-core
+    include fulminate-core
+    include gastronomy-core
+    include gigantism-core
+    include gossamer-core
+    include hellenism-core
+    include parasite-core
+    include polyvinyl-core
+    include praxinoscope-core
+    include prepositional-core
+    include proscenium-core
+    include stratiform-base256
+    include turbulence-core
+    include ulysses-core
+    include wisteria-core
+    include zephyrine-core
+
+  module surveillance-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/surveillance-core-0.84.0.jar
+      hash b084747517e4df8f63b9f2b09cf6bd94e7aa74fe8caa083178c9b72b8e74b7de
+    include anticipation-path
+    include aperture-core
+    include beneficence-core
+    include nomenclature-core
+    include parasite-core
+    include proscenium-core
+    include spectacular-core
+    include turbulence-core
+
+  module symbolism-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/symbolism-core-0.84.0.jar
+      hash 153de01fa92a0f5a849cbc0ac423b915e86d320d302da57ed45e1c60af5a15dd
+    include beneficence-core
+    include prepositional-core
+    include proscenium-core
+
+  module syndesis-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/syndesis-core-0.84.0.jar
+      hash 108732486007ad51675aff21c17a39a8dd3913535ba9f3bf3f74b7df97eba0d9
+    include beneficence-core
+    include capricious-core
+    include coaxial-core
+    include parasite-core
+    include proscenium-core
+    include turbulence-core
+    include urticose-dns
+
+  module telekinesis-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/telekinesis-core-0.84.0.jar
+      hash e2c3a5cc41ac6f977d8579c09636009dee06d41d185d14ca3dd341d98d90de60
+    include beneficence-core
+    include gesticulate-core
+    include inimitable-core
+    include legerdemain-query
+    include monotonous-core
+    include proscenium-core
+    include turbulence-core
+    include urticose-url
+
+  module telekinesis-http2
+    include https://github.com/propensive/soundness/releases/download/0.84.0/telekinesis-http2-0.84.0.jar
+      hash 540804331dcfd5c5d2e6447bc248ea954bcbf41e8eec1d00d6c021a323601775
+    include beneficence-core
+    include coaxial-jvm
+    include contingency-core
+    include gossamer-core
+    include parasite-core
+    include proscenium-core
+    include telekinesis-core
+    include turbulence-core
+    include zephyrine-core
+
+  module telekinesis-jvm
+    include https://github.com/propensive/soundness/releases/download/0.84.0/telekinesis-jvm-0.84.0.jar
+      hash 94bc5f860ab0a4cfdaacbf034712b9e12d91f0a0167dd091e8023e4ee4ed9f9e
+    include beneficence-core
+    include coaxial-jvm
+    include proscenium-core
+    include telekinesis-core
+    include telekinesis-http2
+    include telekinesis-sockets
+
+  module telekinesis-sockets
+    include https://github.com/propensive/soundness/releases/download/0.84.0/telekinesis-sockets-0.84.0.jar
+      hash db832ece07cb5d6cc91095f69740a11f8a39c3a0a5276319d14fba1ac14b24c7
+    include beneficence-core
+    include coaxial-core
+    include coaxial-jvm
+    include contingency-core
+    include gossamer-core
+    include parasite-core
+    include proscenium-core
+    include telekinesis-core
+    include telekinesis-http2
+    include turbulence-core
+    include zephyrine-core
+
+  module tessellate-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/tessellate-core-0.84.0.jar
+      hash c6d90425727d79f9d57f97d19aa8bd596b2854b80f551ef3e044f2318d390096
+    include beneficence-core
+    include gossamer-core
+    include polysyllabic-core
+    include proscenium-core
+
+  module turbulence-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/turbulence-core-0.84.0.jar
+      hash 434e3711b7a1aee0688297059570678026798853f34f37525ae44a3130f6b9c7
+    include anticipation-http
+    include anticipation-print
+    include anticipation-time
+    include beneficence-core
+    include hieroglyph-core
+    include hypotenuse-core
+    include proscenium-core
+    include turbulence-stdio
+    include zephyrine-core
+
+  module turbulence-stdio
+    include https://github.com/propensive/soundness/releases/download/0.84.0/turbulence-stdio-0.84.0.jar
+      hash 0e26b90fa888b3cc9756c4affe569a5270a59bf804d9abcf781488fba3e1eae0
+    include anticipation-print
+    include beneficence-core
+    include proscenium-core
+    include rudiments-core
+
+  module typonym-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/typonym-core-0.84.0.jar
+      hash 3cf8a66df34255fc3e5e91db9f16d6836062865743a4e60a5b5993ff86ef3083
+    include beneficence-core
+    include gigantism-core
+    include murmuration-core
+    include prepositional-core
+    include proscenium-core
+
+  module ultimatum-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/ultimatum-core-0.84.0.jar
+      hash 4b064d1832e9c0006cc7e5c0ef69a8a5d9191f6df992b4cddc5248c9162fdcd0
+    include aviation-core
+    include beneficence-core
+    include escapade-core
+    include parasite-core
+    include profanity-core
+    include proscenium-core
+    include quantitative-units
+    include tessellate-core
+    include yossarian-core
+
+  module ultimatum-tables
+    include https://github.com/propensive/soundness/releases/download/0.84.0/ultimatum-tables-0.84.0.jar
+      hash 296eeaaf80fd149159ce2ead57ba0202e6bc6be4b37a3f2bbff191f6d95ee73a
+    include beneficence-core
+    include escritoire-core
+    include proscenium-core
+    include ultimatum-core
+
+  module ulysses-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/ulysses-core-0.84.0.jar
+      hash 525cb5f27820d95d6f84b7d030129f8da10b9eab99df2c13a26481e24d6cf3c3
+    include beneficence-core
+    include cardinality-core
+    include gastronomy-core
+    include proscenium-core
+
+  module urticose-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/urticose-core-0.84.0.jar
+      hash 0b428c3f7a78e05d21e268ca7639282c53c596f71133598f351704746b7fe9ca
+    include anticipation-net
+    include beneficence-core
+    include distillate-core
+    include gigantism-derivation
+    include gossamer-core
+    include proscenium-core
+
+  module urticose-dns
+    include https://github.com/propensive/soundness/releases/download/0.84.0/urticose-dns-0.84.0.jar
+      hash 67df16cfbb722dae2dc34f065c541534bfedd982b5e0c1fec11aef99714002df
+    include beneficence-core
+    include proscenium-core
+    include urticose-core
+    include zephyrine-core
+
+  module urticose-url
+    include https://github.com/propensive/soundness/releases/download/0.84.0/urticose-url-0.84.0.jar
+      hash 7e24633ec8832d70c07bc297b21c8c835a6f94fb5208dbe79bb19978b8bd4655
+    include anticipation-url
+    include beneficence-core
+    include contextual-core
+    include proscenium-core
+    include serpentine-core
+    include urticose-core
+
+  module vacuous-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/vacuous-core-0.84.0.jar
+      hash 7a82ad36374f0ec911bd6318b1dfaedc27e2ba9c04d4f1a5284f362cdca3b776
+    include beneficence-core
+    include fulminate-core
+    include proscenium-core
+    include vacuous-optional
+
+  module vacuous-optional
+    include https://github.com/propensive/soundness/releases/download/0.84.0/vacuous-optional-0.84.0.jar
+      hash 3a9727f27b69d2b314a8ddbbeb8873b0d46e46b5f1bb65695cfccf5e57f811af
+    include beneficence-core
+    include proscenium-core
+
+  module vicarious-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/vicarious-core-0.84.0.jar
+      hash 4b15fd8c89850aa4b0b0fbd2cb7c6264d3f095c28334487c90b63d83089fd472
+    include beneficence-core
+    include proscenium-core
+    include rudiments-core
+
+  module virility-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/virility-core-0.84.0.jar
+      hash b088866a4002c6209ab64babaa4360f2ea9bd785611d712d8d948084ae2fadb6
+    include beneficence-core
+    include gossamer-core
+    include proscenium-core
+
+  module wisteria-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/wisteria-core-0.84.0.jar
+      hash bbdc6fb5e24eb987530552229b50750c6493214eaf5549de0f1800ddeace0685
+    include beneficence-core
+    include contingency-core
+    include proscenium-core
+    include vicarious-core
+
+  module xylophone-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/xylophone-core-0.84.0.jar
+      hash 03a85efe4c7e79783b61d051e8821e90df67dcf1e7fe86012d59fbab9f4efe26
+    include adversaria-core
+    include anticipation-focus
+    include anticipation-time
+    include anticipation-url
+    include beneficence-core
+    include contextual-core
+    include gossamer-lexicon
+    include hellenism-core
+    include panopticon-core
+    include parasite-core
+    include polyvinyl-core
+    include proscenium-core
+    include turbulence-core
+    include typonym-core
+    include wisteria-core
+    include zephyrine-core
+
+  module yossarian-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/yossarian-core-0.84.0.jar
+      hash d430ea1578c546f984bfc7bb66034363b8ed82270b110babb37a61ca354cea19
+    include anticipation-color
+    include beneficence-core
+    include gossamer-core
+    include proscenium-core
+    include turbulence-core
+
+  module ypsiloid-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/ypsiloid-core-0.84.0.jar
+      hash 0d1d17b11779a08a8430077c8267b8421417220cf9a796eb99e81ca47366c7e8
+    include adversaria-core
+    include beneficence-core
+    include contextual-core
+    include contingency-core
+    include distillate-core
+    include gigantism-core
+    include gossamer-core
+    include hellenism-core
+    include hypotenuse-core
+    include panopticon-core
+    include proscenium-core
+    include serpentine-core
+    include turbulence-core
+    include vacuous-core
+    include wisteria-core
+    include zephyrine-core
+
+  module zephyrine-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/zephyrine-core-0.84.0.jar
+      hash 2bb1b1a2db5d6c909ae41c08f419935773a82a32f257c1f98a95b3d126b13137
+    include beneficence-core
+    include hieroglyph-core
+    include proscenium-core
+
+  module zephyrine-layout
+    include https://github.com/propensive/soundness/releases/download/0.84.0/zephyrine-layout-0.84.0.jar
+      hash 763d4f3b07bdcf6781c340ee68569c54a288c0caddc85c3b5eb23444d2d8e22f
+    include beneficence-core
+    include hypotenuse-core
+    include proscenium-core
+    include zephyrine-core
+
+  module zeppelin-core
+    include https://github.com/propensive/soundness/releases/download/0.84.0/zeppelin-core-0.84.0.jar
+      hash f28abbfa2321116810330016ac24f28efe7f7e2eca7a45fd5a01a7c95ad97fc5
+    include beneficence-core
+    include galilei-core
+    include pneumatic-flate
+    include proscenium-core
+    include turbulence-core
+    include zephyrine-core
