@@ -92,7 +92,7 @@ object Presences:
     val tools: Sequence[Advert] = adverts.filter(_.node.tool != Wire.tool)
 
     val all: scala.Vector[(Origin, Advert)] =
-      tools.map { advert => (origin(swarm, advert), advert) }.stdlib
+      tools.map { advert => (origin(swarm, advert), advert) }.stdlib.to(scala.Vector)
 
     def named(origin: Origin, advert: Advert): Origin =
       val twins: Int =
@@ -128,6 +128,7 @@ object Presences:
         Sequence((from, activity.copy(destination = destination)))
 
     val sorted: scala.Vector[(Origin, Activity)] =
-      placed.stdlib.sortBy: (origin, _) => (origin.tool.s, origin.machine.s, origin.url.or(t"").s)
+      placed.stdlib.to(scala.Vector).sortBy: (origin, _) =>
+        (origin.tool.s, origin.machine.s, origin.url.or(t"").s)
 
     Sequence(sorted*)
