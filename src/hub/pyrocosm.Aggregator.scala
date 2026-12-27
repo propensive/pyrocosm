@@ -38,12 +38,19 @@ import strategies.throwUnsafely
 // and resources of every tool at once — each tool's tools and prompts named under its own
 // prefix, `fume_run` for fume's `run` — and calls them by those names, which the hub routes to
 // the tool's own `/mcp` under a session it opens there as it is first needed. A resource is
-// read from whichever tool answers for it. The server-to-client stream a GET opens is not
-// carried: no tool sends notifications yet. Nothing here is a tool's own: the hub knows only
-// which tool is which.
+// read from the tool its URI's scheme names (`fume://schema` is fume's), and otherwise from
+// whichever tool answers for it. A tool is found by the `mcp` service its daemon advertises,
+// which every daemon of a tool with an MCP server runs (`McpService`), and otherwise by its
+// front-end, which an older tool mounts its server on. The tools are asked for their listings
+// at once, and one which has not answered within `patience` lists nothing, so that no tool
+// holds up the others. The server-to-client stream a GET opens is not carried: no tool sends
+// notifications yet. Nothing here is a tool's own: the hub knows only which tool is which.
 object Aggregator:
   // The protocol spoken to a client which names none.
   val protocol: Text = t"2025-06-18"
+
+  // How long a tool has to answer for its part of a listing.
+  val patience: Duration = 5.0*Second
 
   // A JSON-RPC request, and the two answers.
   case class Rpc
@@ -77,11 +84,17 @@ object Aggregator:
   case class Addressed(uri: Text)
   case class Versioned(protocolVersion: Optional[Text] = Unset)
 
+  // An answer, for whether it is an error.
+  case class Outcome(error: Optional[Json] = Unset)
+
   // The merged listings.
   case class Tools(tools: List[Json])
   case class Prompts(prompts: List[Json])
   case class Resources(resources: List[Json])
   case class Templates(resourceTemplates: List[Json])
+
+  // The services a tool's MCP server is reached by: its own, then its front-end's.
+  val services: List[Text] = List(t"mcp", t"serve")
 
   val ParseError: Int = -32700
   val InvalidRequest: Int = -32600
@@ -90,20 +103,41 @@ object Aggregator:
 
   private val sessionHeader: Text = t"mcp-session-id"
 
-class Aggregator(hub: Hub, version: Text):
+class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
   import Aggregator.*
 
   // Each client session's sessions with the tools, by the tool's name.
   private val sessions: TrieMap[Text, TrieMap[Text, Text]] = TrieMap()
 
-  // The tools serving a front-end on this machine, and the port of each.
+  // The tools on this machine which may serve MCP, and the port of each: a tool's own `mcp`
+  // service, or else its front-end. A tool with two nodes here is the first of them.
   private def tools: List[(Text, Int)] =
-    hub.nodes()
-    . filter: advert => advert.node.shares(hub.node) && advert.node.tool != Wire.tool
-    . to[List]
-    . bind: advert =>
-        advert.services.seek(_.name == t"serve").lay(Nil: List[(Text, Int)]): service =>
-          List((advert.node.tool, service.port))
+    def reached(advert: Advert, names: List[Text]): Optional[Int] = names match
+      case name :: rest =>
+        advert.services.seek { service => service.name == name && service.port != 0 } match
+          case service: Service => service.port
+          case _                => reached(advert, rest)
+
+      case _ =>
+        Unset
+
+    def distinct(found: List[(Text, Int)], kept: List[(Text, Int)]): List[(Text, Int)] =
+      found match
+        case next :: rest =>
+          distinct(rest, if kept.exists(_(0) == next(0)) then kept else next :: kept)
+
+        case _ =>
+          kept.reverse
+
+    val found: List[(Text, Int)] =
+      hub.nodes()
+      . filter: advert => advert.node.shares(hub.node) && advert.node.tool != Wire.tool
+      . to[List]
+      . bind: advert =>
+          reached(advert, Aggregator.services).lay(Nil: List[(Text, Int)]): port =>
+            List((advert.node.tool, port))
+
+    distinct(found, Nil)
 
   private def header(request: Http.Request, key: Text): Optional[Text] =
     request.textHeaders.seek(_.key.lower == key).let(_.value)
@@ -135,24 +169,48 @@ class Aggregator(hub: Hub, version: Text):
         val body: Text = Loopback.bounded(request).utf8
 
         safely(body.read[Json].as[Rpc]) match
-          case rpc: Rpc => post(session, rpc, body)
+          case rpc: Rpc => admit(session, rpc, body)
 
           case _ =>
             val message: Text = t"The request was not a JSON-RPC request"
             json(Http.Ok, session, failure(Unset, ParseError, message))
 
       case Http.Delete =>
-        session.let(sessions.remove(_).getOrElse(Unset)).or(Unset).let: upstreams =>
-          upstreams.foreach: (tool, id) =>
-            tools.seek(_(0) == tool).let: (_, port) => send(port, Http.Delete, id, Unset)
+        session.let(sessions.remove(_).getOrElse(Unset)).or(Unset) match
+          case upstreams: TrieMap[Text, Text] @unchecked =>
+            upstreams.foreach: (tool, id) =>
+              tools.seek(_(0) == tool).let: (_, port) => send(port, Http.Delete, id, Unset)
 
-        Http.Response(Http.NoContent)()
+            Http.Response(Http.NoContent)()
+
+          case _ =>
+            if session.absent then Http.Response(Http.BadRequest)()
+            else Http.Response(Http.NotFound)()
 
       case Http.Options =>
         Http.Response(Http.NoContent)()
 
       case _ =>
         Http.Response(Http.MethodNotAllowed)()
+
+  // The sessions a client's session has with the tools, if the session is one opened here.
+  private def upstreams(session: Optional[Text]): Optional[TrieMap[Text, Text]] =
+    session.let(sessions.get(_).getOrElse(Unset)).or(Unset)
+
+  // Whether a method is answered by the tools, and so under a session opened here.
+  private def sessional(method: Text): Boolean =
+    method != t"initialize" && method != t"ping" && !method.starts(t"notifications/")
+
+  // A request the tools would answer is refused without a session: one which names none is a
+  // bad request, and one which names a session the hub does not know — a hub which has started
+  // since has none of the last one's — is not found, which tells the client to initialise again.
+  private def admit(session: Optional[Text], rpc: Rpc, body: Text): Http.Response =
+    def refused(status: Http.Status, message: Text): Http.Response =
+      json(status, Unset, failure(rpc.id, InvalidRequest, message))
+
+    if !sessional(rpc.method) || upstreams(session).present then post(session, rpc, body)
+    else if session.absent then refused(Http.BadRequest, t"No session was named")
+    else refused(Http.NotFound, t"The session is not known")
 
   private def post(session: Optional[Text], rpc: Rpc, body: Text): Http.Response = rpc.method match
     case t"initialize" =>
@@ -218,24 +276,44 @@ class Aggregator(hub: Hub, version: Text):
           json(Http.Ok, session, failure(rpc.id, InvalidRequest, t"No name was given"))
 
     case t"resources/read" =>
-      // Whichever tool answers without an error has the resource.
-      val answers: List[Text] =
-        tools.bind: (tool, port) => call(session, tool, port, body).let(List(_)).or(Nil)
+      // The tool the URI's scheme names is asked first, and has the resource if it answers
+      // without an error; failing that, whichever tool does.
+      val scheme: Optional[Text] =
+        rpc.params.let { params => safely(params.as[Addressed]) }.or(Unset).let: addressed =>
+          addressed.uri.cut(t"://").head
 
-      def ok(text: Text): Boolean = safely(text.read[Json].error).absent
+      val all: List[(Text, Int)] = tools
+      val (named, others) = all.partition(_(0) == scheme)
+
+      def ok(text: Text): Boolean = safely(text.read[Json].as[Outcome]) match
+        case Outcome(error) => error.absent
+        case _              => false
+
+      def read(candidates: List[(Text, Int)]): Optional[Text] = candidates match
+        case (tool, port) :: rest =>
+          call(session, tool, port, body) match
+            case text: Text if ok(text) => text
+            case _                      => read(rest)
+
+        case _ =>
+          Unset
 
       val absent: Text = failure(rpc.id, MethodNotFound, t"No tool has that resource")
 
-      answers.seek(ok(_)).lay(json(Http.Ok, session, absent)): text => json(Http.Ok, session, text)
+      read(named + others).lay(json(Http.Ok, session, absent)): text => json(Http.Ok, session, text)
 
     case other =>
       json(Http.Ok, session, failure(rpc.id, MethodNotFound, t"The method $other is not known"))
 
   // The listing under `key` of every tool's answer to `body`, each entry's `name` prefixed with
-  // the tool's where names are the tool's own; a tool which does not answer lists nothing.
+  // the tool's where names are the tool's own. The tools are asked at once; one which does not
+  // answer, or has not within `patience`, lists nothing.
   private def merged(session: Optional[Text], body: Text, key: Text, renamed: Boolean): List[Json] =
-    tools.bind: (tool, port) =>
-      call(session, tool, port, body).lay(Nil: List[Json]): text =>
+    val asked: List[(Text, Task[Optional[Text]])] =
+      tools.map: (tool, port) => (tool, async(call(session, tool, port, body)))
+
+    asked.bind: (tool, task) =>
+      safely(task.await(Aggregator.patience)).or(Unset).lay(Nil: List[Json]): text =>
         val entries: List[Json] = safely(text.read[Json].result.apply(key).as[List[Json]]).or(Nil)
 
         entries.map: (entry: Json) =>
@@ -244,15 +322,15 @@ class Aggregator(hub: Hub, version: Text):
           else entry
 
   // Posts `body` to the tool's `/mcp`, under this client's session with the tool, opened first
-  // if there is none: the tool's answer, or nothing if the tool does not serve MCP.
+  // if there is none: the tool's answer, or nothing if the tool does not serve MCP, or the
+  // client's session is not one opened here.
   private def call(session: Optional[Text], tool: Text, port: Int, body: Text): Optional[Text] =
-    val upstreams: TrieMap[Text, Text] = session.let(sessions.getOrElse(_, TrieMap())).or(TrieMap())
+    upstreams(session).let: upstreams =>
+      val id: Optional[Text] =
+        upstreams.get(tool).map(Optional(_)).getOrElse(initialise(port)).tap: id =>
+          id.let: id => upstreams(tool) = id
 
-    val id: Optional[Text] =
-      upstreams.get(tool).map(Optional(_)).getOrElse(initialise(port)).tap: id =>
-        id.let: id => upstreams(tool) = id
-
-    id.let(send(port, Http.Post, _, body))
+      id.let(send(port, Http.Post, _, body))
 
   // Opens a session with a tool: the id it gives, or nothing if it does not serve MCP.
   private def initialise(port: Int): Optional[Text] =

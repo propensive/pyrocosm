@@ -222,6 +222,11 @@ object settings:
   def hubDeps(soundness: String) =
     swarmDeps(soundness) ++ webDeps(soundness) ++ Seq("telekinesis-jvm").map(component(soundness))
 
+  // A tool's MCP server as a service of its daemon: synesthesia is the server, which
+  // scintillate serves.
+  def mcpDeps(soundness: String) =
+    cliDeps(soundness) ++ Seq("synesthesia-core", "scintillate-server").map(component(soundness))
+
   def demoDeps(soundness: String) = Seq("exoskeleton-completions", "ethereal-core").map(component(soundness))
   def testDeps(soundness: String) = Seq("probably-cli", "probably-events", "yossarian-core").map(component(soundness))
 
@@ -423,6 +428,12 @@ object pyrocosm extends Project:
       (settings.scalaOptions ++ settings.predef).filterNot: option =>
         option == "-Ycc-new" || option == "-language:experimental.captureChecking"
 
+  // A tool's MCP server as a service of its daemon (`McpService`), which the hub's one MCP
+  // endpoint finds: a module of its own, so that a tool with no MCP server depends on no
+  // synesthesia. `dev.propensive:pyrocosm-mcp`.
+  object mcp extends Component(cli), Publishing:
+    def mvnDeps = Task(settings.mcpDeps(deps.soundness()))
+
   // The gallery: every node in both frontends, the fixture for judging appearance.
   object demo extends Component(terminal, web, cli):
     def mvnDeps = Task(settings.demoDeps(deps.soundness()))
@@ -438,7 +449,7 @@ object pyrocosm extends Project:
       os.write.over(directory / "date", buildDate() + "\n", createFolders = true)
       super.resources() ++ Seq(PathRef(Task.dest))
 
-  object test extends Component(model, code, compiler, media, terminal, web, notes, cli, remote, bus, swarm, hub, system, harness):
+  object test extends Component(model, code, compiler, media, terminal, web, notes, cli, mcp, remote, bus, swarm, hub, system, harness):
     def mvnDeps = Task(settings.testDeps(deps.soundness()))
     def finalMainClass = "pyrocosm.Tests"
 
@@ -458,7 +469,7 @@ object release extends Module:
   def modules: Seq[PublishModule] =
     Seq(pyrocosm.model, pyrocosm.code, pyrocosm.compiler, pyrocosm.media, pyrocosm.terminal, pyrocosm.web,
         pyrocosm.notes, pyrocosm.cli, pyrocosm.remote, pyrocosm.script, pyrocosm.bus, pyrocosm.swarm,
-        pyrocosm.hub, pyrocosm.system, pyrocosm.harness)
+        pyrocosm.hub, pyrocosm.system, pyrocosm.harness, pyrocosm.mcp)
 
   private def withDescriptors(source: os.Path, target: os.Path, entries: Seq[(String, os.Path)])
   :   Unit =
