@@ -163,53 +163,111 @@ object Peer:
   private def ensure(directory: Path on Linux): Unit raises Io.Error =
     if !directory.existent() then directory.create[Directory](CreateFlag.Parents)
 
+  // What a machine has one of — its identity, its token — is made by one process, and one
+  // thread of it, at a time: a daemon and the hub it starts each reach for both in the same
+  // moment, on a machine which has neither yet, and each would otherwise make its own, the
+  // one holding a certificate the other does not expect of it. The lock is a file's, beside
+  // the identity, held while `make` looks again for what it would make and makes it only if
+  // it is still not there. Where the lock cannot be had, `make` is carried out without it.
+  private val making: Object = new Object
+
+  private def once[result](using Environment)(make: => result): result = making.synchronized:
+    val channel: Optional[java.nio.channels.FileChannel] =
+      try
+        directory.let: directory =>
+          val path: jnf.Path = jnf.Path.of(directory.encode.s).nn
+          jnf.Files.createDirectories(path)
+
+          val lock: jnf.Path = path.resolve("making.lock").nn
+
+          java.nio.channels.FileChannel
+          . open(lock, jnf.StandardOpenOption.CREATE, jnf.StandardOpenOption.WRITE)
+          . nn
+
+      catch case _: Exception => Unset
+
+    try
+      try channel.let(_.lock()) catch case _: Exception => ()
+      make
+    finally
+      // Closing the channel releases its lock.
+      channel.let: channel =>
+        try channel.close() catch case _: Exception => ()
+
+  // Puts `text` in the file `path`, readable by the user alone, so that it is there whole or
+  // not at all: whoever finds the file finds all of it.
+  private def publish(path: Path on Linux, text: Text): Unit =
+    val target: jnf.Path = jnf.Path.of(path.encode.s).nn
+    val partial: jnf.Path = target.resolveSibling(s"${target.getFileName}.${random(8).s}").nn
+    jnf.Files.writeString(partial, text.s)
+
+    try
+      jnf.Files.setPosixFilePermissions
+        ( partial, jnf.attribute.PosixFilePermissions.fromString("rw-------") )
+    catch case _: Exception => ()
+
+    jnf.Files.move(partial, target, jnf.StandardCopyOption.ATOMIC_MOVE)
+
   // This machine's identity, generated on first use: `identity.p12` and `identity.password`
-  // under `directory`, both readable by the user alone.
+  // under `directory`, both readable by the user alone. The password is written when the
+  // keystore is complete, so the two are there together only once both are whole; a keystore
+  // with no password is one whose making was cut short, and is made again.
   def identity(using Environment): Identity raises Error =
     directory.lay(abort(Error(Error.Reason.Identity))): directory =>
       val keystore: Path on Linux = unsafely(directory / "identity.p12")
       val passwordFile: Path on Linux = unsafely(directory / "identity.password")
 
+      def kept(): Optional[Identity] raises Io.Error =
+        if !keystore.existent() || !passwordFile.existent() then Unset
+        else Identity(keystore.read[Data], passwordFile.read[Text].s.trim.nn.tt)
+
+      def generated(): Identity raises Io.Error raises Error =
+        ensure(directory)
+        if keystore.existent() then jnf.Files.deleteIfExists(jnf.Path.of(keystore.encode.s))
+        val password: Text = random(24)
+        val keytool: String = java.lang.System.getProperty("java.home").nn + "/bin/keytool"
+        val hostname: Text = Machine.Identity.local.hostname
+
+        val process =
+          ProcessBuilder
+            ( keytool, "-genkeypair", "-alias", "pyrocosm", "-keyalg", "EC", "-groupname",
+              "secp256r1", "-dname", s"CN=$hostname", "-validity", "36500", "-storetype",
+              "PKCS12", "-keystore", keystore.encode.s, "-storepass", password.s, "-keypass",
+              password.s )
+
+          . redirectErrorStream(true).nn.start().nn
+
+        process.getInputStream.nn.readAllBytes()
+
+        if process.waitFor() != 0 || !keystore.existent() then abort(Error(Error.Reason.Identity))
+
+        restrict(keystore)
+        publish(passwordFile, password)
+        Identity(keystore.read[Data], password)
+
       safely:
-        if keystore.existent() && passwordFile.existent() then
-          Identity(keystore.read[Data], passwordFile.read[Text].s.trim.nn.tt)
-        else
-          ensure(directory)
-          val password: Text = random(24)
-          val keytool: String = java.lang.System.getProperty("java.home").nn + "/bin/keytool"
-          val hostname: Text = Machine.Identity.local.hostname
-
-          val process =
-            ProcessBuilder
-              ( keytool, "-genkeypair", "-alias", "pyrocosm", "-keyalg", "EC", "-groupname",
-                "secp256r1", "-dname", s"CN=$hostname", "-validity", "36500", "-storetype",
-                "PKCS12", "-keystore", keystore.encode.s, "-storepass", password.s, "-keypass",
-                password.s )
-
-            . redirectErrorStream(true).nn.start().nn
-
-          process.getInputStream.nn.readAllBytes()
-
-          if process.waitFor() != 0 || !keystore.existent() then abort(Error(Error.Reason.Identity))
-
-          passwordFile.write(password)
-          restrict(keystore)
-          restrict(passwordFile)
-          Identity(keystore.read[Data], password)
+        kept().or:
+          once:
+            kept().or(generated())
 
       . or(abort(Error(Error.Reason.Identity)))
 
   // The token this machine's listeners expect, generated on first use.
   def token(using Environment): Optional[Text] =
     tokenFile.let: file =>
+      def kept(): Optional[Text] raises Io.Error =
+        if file.existent() then file.read[Text].s.trim.nn.tt else Unset
+
+      def generated(): Text raises Io.Error =
+        file.parent.let(ensure(_))
+        val secret: Text = random(32)
+        publish(file, secret)
+        secret
+
       safely:
-        if file.existent() then file.read[Text].s.trim.nn.tt
-        else
-          file.parent.let(ensure(_))
-          val secret: Text = random(32)
-          file.write(secret)
-          restrict(file)
-          secret
+        kept().or:
+          once:
+            kept().or(generated())
 
   // One connection after its handshake: the tool's messages and raw payloads both ways, and
   // what the other side said about itself (a controller sees the worker's identity and

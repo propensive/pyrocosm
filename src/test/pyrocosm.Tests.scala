@@ -3932,6 +3932,48 @@ machine mac-mini
 
         . assert(_ == List(false, false, false, false, true))
 
+      suite(m"A machine's identity"):
+        // A daemon and the hub it starts each reach for the identity and the token as they
+        // start, which on a machine with neither is in the same moment.
+        test(m"processes which make the identity and the token at once all have the one"):
+          Filing.temporary: scratch =>
+            val state: Text = subdirectory(scratch, t"state")
+            val config: Text = subdirectory(scratch, t"config")
+            val runtime: String = java.lang.System.getProperty("java.home").nn + "/bin/java"
+
+            val classpath: String =
+              pyrocosm.classpath(Optional(IdentityProbe.getClass.getClassLoader.nn))
+              . join(java.io.File.pathSeparator.nn.tt).s
+
+            val processes: List[java.lang.Process] = List(1, 2, 3, 4).map: _ =>
+              val builder = ProcessBuilder(runtime, "-cp", classpath, "pyrocosm.IdentityProbe")
+              builder.environment.nn.put("XDG_STATE_HOME", state.s)
+              builder.environment.nn.put("XDG_CONFIG_HOME", config.s)
+              builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+              builder.start().nn
+
+            // What each says is the last line it prints.
+            val said: List[Text] = processes.map: process =>
+              val output: String = String(process.getInputStream.nn.readAllBytes(), "UTF-8")
+              process.waitFor()
+              output.trim.nn.linesIterator.toList.lastOption.getOrElse("").trim.nn.tt
+
+            given Environment = name =>
+              if name == t"XDG_STATE_HOME" then state
+              else if name == t"XDG_CONFIG_HOME" then config
+              else Unset
+
+            // What is kept, as a process which comes to it afterwards finds it.
+            val fingerprint: Text =
+              safely(Peer.identity).let(_.fingerprint.serialize[Hex]).or(t"none")
+
+            val kept: Text = t"$fingerprint ${Peer.token.or(t"none")}"
+
+            (said.to[Set].to[List].join(t" | "), kept)
+
+        . assert: (said, kept) =>
+            said == kept && !kept.contains(t"none")
+
       suite(m"Peer"):
         Filing.temporary: scratch =>
           // Each test here is a `check`, which runs inline, not an `assert`, which a runner with
