@@ -22,6 +22,8 @@
                                                                                                   */
 package pyrocosm
 
+import java.util.concurrent as juc
+
 import soundness.{Channel as _, Registry as _, Service as _, Status as _, *}
 
 import Journal.{Event, Party}
@@ -214,11 +216,20 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
       tools:    Optional[Text],
       called:   Optional[Text],
       deleted:  Int,
-      patched:  Optional[Int] )
+      patched:  Optional[Int],
+      beta:     Optional[Text],
+      read:     Optional[Text],
+      misread:  Int,
+      found:    Optional[Text],
+      refused:  (Int, Int, Int) )
 
-  // A tool's own MCP server, as its front-end's fallback answers `/mcp`: one tool, `hello`,
-  // which says who called it; a session named by the header the protocol uses.
-  private def mcpFake(request: Http.Request): Optional[Http.Response] =
+  // A tool's own MCP server, as it answers `/mcp` on its front-end or on a port of its own: one
+  // tool, `hello`, which says who called it; a resource for any URI which has the tool's name
+  // in it, each asking for one counted in `reads`; a session named by the header the protocol
+  // uses.
+  private def mcpFake(name: Text, reads: juc.atomic.AtomicInteger)(request: Http.Request)
+  :   Optional[Http.Response] =
+
     import codepages.utf8Codepage
 
     if request.target != t"/mcp" || request.method != Http.Post then Unset else
@@ -232,10 +243,17 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
         Http.Ok
           ( List
               ( Http.Header(t"content-type", t"application/json"),
-                Http.Header(t"mcp-session-id", t"alpha-session") ),
+                Http.Header(t"mcp-session-id", t"$name-session") ),
             Http.Body.Fixed(t"""{"jsonrpc":"2.0","id":$id,"result":$result}""".in[Data]) )
 
-      val server: Text = t"""{"name":"alpha","version":"0"}"""
+      def refuse(message: Text): Http.Response =
+        val error: Text = t"""{"code":-32602,"message":"$message"}"""
+
+        Http.Ok
+          ( List(Http.Header(t"content-type", t"application/json")),
+            Http.Body.Fixed(t"""{"jsonrpc":"2.0","id":$id,"error":$error}""".in[Data]) )
+
+      val server: Text = t"""{"name":"$name","version":"0"}"""
 
       val initialized: Text =
         t"""{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":$server}"""
@@ -250,9 +268,18 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           val params = rpc.let(_.params).or(Unset)
 
           val named = params.let: value => safely(value.as[Aggregator.Named]).let(_.name)
-          val name: Text = named.or(Unset).or(t"?")
+          val called: Text = named.or(Unset).or(t"?")
 
-          answer(t"""{"content":[{"type":"text","text":"hello from alpha: $name"}]}""")
+          answer(t"""{"content":[{"type":"text","text":"hello from $name: $called"}]}""")
+
+        case t"resources/read" =>
+          reads.incrementAndGet()
+          val params = rpc.let(_.params).or(Unset)
+          val addressed = params.let: value => safely(value.as[Aggregator.Addressed]).let(_.uri)
+          val uri: Text = addressed.or(Unset).or(t"")
+
+          if !uri.contains(name) then refuse(t"no such resource") else
+            answer(t"""{"contents":[{"uri":"$uri","text":"the notes of $name"}]}""")
 
         case method if method.starts(t"notifications/") => Http.Response(Http.Accepted)()
         case _                                          => answer(t"{}")
@@ -957,8 +984,13 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
 
           val presence: Presence = Presence()
 
+          val alphaReads: juc.atomic.AtomicInteger = juc.atomic.AtomicInteger(0)
+          val betaReads: juc.atomic.AtomicInteger = juc.atomic.AtomicInteger(0)
+
           val frontend: WebFrontend =
-            WebFrontend(0, fallback = mcpFake(_), presence = presence, prefix = t"/alpha")
+            WebFrontend
+              ( 0, fallback = mcpFake(t"alpha", alphaReads)(_), presence = presence,
+                prefix = t"/alpha" )
 
           async(frontend.run(interface) { _ => () })
           await(25)(presence.web().present)
@@ -968,6 +1000,20 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
             Swarm.start(t"alpha", t"0.1.0", () => List(Service(t"serve", webPort)), Nil, port)
 
           await(50)(hub.nodes().exists(_.node.tool == t"alpha"))
+
+          // A second tool, which serves no front-end: its MCP server is on a port of its own,
+          // which its node advertises as its `mcp` service.
+          val betaPort: Int = Port[Tcp]().number
+
+          val betaServer =
+            SocketServer(betaPort).handle:
+              mcpFake(t"beta", betaReads)(summon[Http.Request])
+              . or(Http.Response(Http.NotFound)(t"Not found"))
+
+          val beta: Swarm =
+            Swarm.start(t"beta", t"0.1.0", () => List(Service(t"mcp", betaPort)), Nil, port)
+
+          await(50)(hub.nodes().exists(_.node.tool == t"beta"))
 
           def fetch(base: Int, path: Text): Http.Response =
             t"http://127.0.0.1:${base.show}$path".as[HttpUrl].fetch()
@@ -1064,8 +1110,34 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           val hello: Text = t"""{"name":"alpha_hello","arguments":{}}"""
           val call: Text = t"""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":$hello}"""
           val called: Optional[Text] = safely(mcp(Http.Post, session, call).receive[Text])
-          val deleted: Int = safely(mcp(Http.Delete, session, t"").status.code).or(0)
 
+          // The tool with no front-end is called by its name too.
+          val hi: Text = t"""{"name":"beta_hello","arguments":{}}"""
+          val greet: Text = t"""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":$hi}"""
+          val greeted: Optional[Text] = safely(mcp(Http.Post, session, greet).receive[Text])
+
+          // A resource is read from the tool its URI's scheme names, and no other is asked; one
+          // whose scheme names no tool is read from whichever tool has it.
+          def reading(id: Int, uri: Text): Text =
+            t"""{"jsonrpc":"2.0","id":$id,"method":"resources/read","params":{"uri":"$uri"}}"""
+
+          val read: Optional[Text] =
+            safely(mcp(Http.Post, session, reading(5, t"beta://notes")).receive[Text])
+
+          val misread: Int = alphaReads.get
+
+          val found: Optional[Text] =
+            safely(mcp(Http.Post, session, reading(6, t"doc://alpha/notes")).receive[Text])
+
+          // A listing is refused without a session, under one the hub never opened, and under
+          // one which has ended.
+          val sessionless: Int = safely(mcp(Http.Post, Unset, listing).status.code).or(0)
+          val unknown: Int = safely(mcp(Http.Post, t"nobody", listing).status.code).or(0)
+          val deleted: Int = safely(mcp(Http.Delete, session, t"").status.code).or(0)
+          val ended: Int = safely(mcp(Http.Post, session, listing).status.code).or(0)
+
+          Swarm.stop(t"beta")
+          betaServer.cancel()
           Swarm.stop(t"alpha")
           frontend.stop()
           portal.stop()
@@ -1076,7 +1148,8 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           Served
             ( page.contains(meta), page.contains(t"Alpha's page"),
               landing.contains(t"""href="/alpha/""""), direct.contains(meta), missing, pong,
-              session.present, tools, called, deleted, patched )
+              session.present, tools, called, deleted, patched, greeted, read, misread, found,
+              (sessionless, unknown, ended) )
 
       test(m"a tool's page is served under its path on the origin, and is the same page directly"):
         (served.prefixed, served.content, served.direct)
@@ -1105,6 +1178,27 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           served.deleted )
 
       . assert(_ == (true, true, true, 204))
+
+      test(m"a tool with no front-end is found by its MCP service, listed and called"):
+        ( served.tools.let(_.contains(t""""beta_hello"""")),
+          served.beta.let(_.contains(t"hello from beta: hello")) )
+
+      . assert(_ == (true, true))
+
+      test(m"a resource is read from the tool its scheme names, and no other is asked"):
+        (served.read.let(_.contains(t"the notes of beta")), served.misread)
+
+      . assert(_ == (true, 0))
+
+      test(m"a resource whose scheme names no tool is read from whichever tool has it"):
+        served.found.let(_.contains(t"the notes of alpha"))
+
+      . assert(_ == true)
+
+      test(m"a listing is refused with no session, an unknown session and an ended one"):
+        served.refused
+
+      . assert(_ == (400, 404, 404))
 
     suite(m"The journal"):
       test(m"entries are returned oldest first, after the one asked for"):

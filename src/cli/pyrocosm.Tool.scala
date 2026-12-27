@@ -58,6 +58,10 @@ object Tool:
     // which a tool's daemons offer each other, and which is of no use unless they all do.
     def always: Boolean = false
 
+    // The port the service is reached on, where it is not the one it was asked to serve on: a
+    // service asked for port 0 takes a free port of its own, and says here which, once it has.
+    def bound: Optional[Int] = Unset
+
   // A web front-end the daemon can serve, started by `serve` on `port`. Pyrocosm's
   // `WebFrontend` is the usual implementation, but this module does not depend on it, so that
   // a tool with no web front-end depends on no web server either.
@@ -217,8 +221,16 @@ object Tool:
   // holds them without laundering.
   private val serving: juc.ConcurrentHashMap[Text, Service] = juc.ConcurrentHashMap()
 
-  // The services this daemon runs, as `<tool>/<keyword>` and the port of each.
-  def services: List[(Text, Int)] = (ports: ju.Map[Text, Int]).to[List]
+  // The services this daemon runs, as `<tool>/<keyword>` and the port each is reached on.
+  def services: List[(Text, Int)] =
+    (ports: ju.Map[Text, Int]).to[List].map: (key, port) => (key, reached(key, port))
+
+  // The port a launched service is reached on: the one it says it bound, else the one it was
+  // asked to serve on.
+  private def reached(key: Text, port: Int): Int =
+    Optional(serving.get(key)) match
+      case service: Service => service.bound.or(port)
+      case _                => port
 
   // The newest release each tool in this daemon knows of, by tool name, from the last check
   // (`refresh`); and the tools whose daily check has been started in this daemon.
@@ -283,13 +295,19 @@ object Tool:
   // swarm to advertise.
   private val ports: juc.ConcurrentHashMap[Text, Int] = juc.ConcurrentHashMap()
 
-  // What this daemon serves, as the swarm advertises it.
+  // What this daemon serves, as the swarm advertises it: each service at the port it is reached
+  // on. One which is still to bind a port of its own is nowhere yet, and is left out; but not
+  // the web front-end, which says where it is through the presence, and which the swarm places.
   private def offered(tool: Tool): List[_root_.pyrocosm.Service] =
     val prefix: Text = t"${tool.name}/"
 
     (ports: ju.Map[Text, Int]).to[List].bind: (key, port) =>
-      if !key.starts(prefix) then Nil
-      else List(_root_.pyrocosm.Service(key.skip(prefix.length), port))
+      if !key.starts(prefix) then Nil else
+        val keyword: Text = key.skip(prefix.length)
+        val number: Int = reached(key, port)
+
+        if number == 0 && keyword != t"serve" then Nil
+        else List(_root_.pyrocosm.Service(keyword, number))
 
   // The two services every tool's daemon asks of the machine's hub through its node: being the
   // machine's gateway (`swarm` in a config, on `swarm-port`, with `swarm-token` as the secret

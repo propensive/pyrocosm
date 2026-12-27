@@ -522,10 +522,30 @@ initialises one session there; `tools/list`, `prompts/list`, `resources/list` an
 `resources/templates/list` are each tool's answers merged, a tool's tools and prompts named
 under its prefix (`fume_run`); `tools/call` and `prompts/get` are routed by that prefix to the
 tool's own `/mcp`, under a session the hub opens there as it is first needed, and the tool's
-answer passed back; a resource is read from whichever tool answers for it; `DELETE` ends every
-session. A tool's own `/<tool>/mcp` is still proxied like any path. Not carried: the
-server-to-client stream a GET opens, which no tool uses yet. Not yet: two front-ends of one
-tool on one machine.
+answer passed back; a resource is read from the tool its URI's scheme names (`fume://schema`),
+and otherwise from whichever tool answers for it; `DELETE` ends every session. The hub knows
+only which tool is which: a tool's tools are its own, and nothing of synesthesia is in the hub.
+
+A tool serves its MCP server by `McpService` (the `mcp` module, which alone depends on
+synesthesia): a service of its daemon which every daemon of the tool runs from its start, on a
+free port it says it has bound (`Tool.Service.bound`), and which its node advertises as `mcp`.
+So a tool's tools are at the origin for as long as its daemon lives, whether or not its
+front-end is served. The hub finds a tool by that service, and otherwise by its front-end, on
+which an older tool mounts its server, and on which a tool still mounts it (`McpService.answer`,
+as the front-end's fallback) for an older hub, since the hub is whichever tool's daemon started
+it. A tool's own `/<tool>/mcp` is still proxied like any path.
+
+The tools are asked for their listings at once, and one which has not answered within five
+seconds lists nothing; a call waits for its tool. A request the tools would answer is refused
+without a session the hub opened — 400 if it names none, 404 if it names one the hub does not
+know, as after the hub has started again, which tells the client to initialise again.
+
+Not carried: the server-to-client stream a GET opens, so a tool cannot yet send progress, log
+or ask the client anything through the hub, and a tool whose call would take long answers at
+once and is asked again (fume's `launch` and `run`). Nor does the hub say when the tools
+change (`listChanged` is false): a client which listed before a tool's daemon started lists
+again to see it. Both wait on the stream. Not yet: two daemons of one tool on one machine, of
+which the first is the one asked.
 
 ## Roadmap
 
