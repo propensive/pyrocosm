@@ -988,6 +988,19 @@ project f pyrocosm
       summary  The universe a plan is for is one which nothing builds yet
       source src/core/fury.Building.scala
       source src/core/fury.Editing.scala
+    error 24 unanswerable
+      summary  What an agent asked of the MCP server cannot be answered
+      source src/core/fury.Api.scala
+      variant 1 unknown-build
+        summary  no build is known by the id given
+      variant 2 unknown-launch
+        summary  no build was launched under the id given
+      variant 3 no-build-file
+        summary  there is no build file at or above the workspace
+      variant 4 invalid-build-file
+        summary  the build file has errors
+      variant 5 no-targets
+        summary  no module was named to build
 
   subdivision 34 fury-launcher
 
