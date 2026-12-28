@@ -85,6 +85,7 @@ object Tool:
   object RemoteFailed extends Status(12, t"the connection to another machine could not be made")
   object Unimplemented extends Status(15, t"this feature is not implemented yet")
   object NoCredential extends Status(16, t"no credential of that name is configured")
+  object Aborted extends Status(130, t"the command was interrupted")
 
   // A project a command runs in: the nearest `.pyrocosm/<name>/config.tel` at or above the
   // working directory names it, and its root is three levels up from the file — the directory
@@ -128,10 +129,10 @@ object Tool:
 
   // The exit statuses: `2` and `8` to `31` are Pyrocosm's, for the statuses above and those to
   // come; a tool's own are `32` to `99`, so that no tool's collides with the standard ones;
-  // `130` is a command the user interrupted, as a shell reports one.
+  // `130` is a command the user interrupted, as a shell reports one, and is `Aborted`, above,
+  // for every tool.
   val firstToolStatus: Int = 32
   val lastToolStatus: Int = 99
-  val abortExit: Int = 130
 
   // The standard subcommands and flags, in an object so that `Install` does not shadow
   // `exoskeleton.Install`, the error type, for the rest of this one.
@@ -180,8 +181,8 @@ object Tool:
     val Disconnect =
       Subcommand("disconnect", "stop keeping a link to a machine, or stop accepting other machines")
 
-    // How long an invitation may be accepted for: `--expires 30m`, `2h`, `1d`; an hour unless
-    // said otherwise.
+    // How long an invitation may be accepted for: `--invite-expiry 30m`, `2h`, `1d`; an hour
+    // unless said otherwise.
     val Expires =
       Setting[Text]
         ( t"inviteExpiry", t"how long the invitation may be accepted for, as 30m, 2h or 1d" )
@@ -202,19 +203,9 @@ object Tool:
       new Setting(t"swarmPort", Flag[Text](t"port", false, List('p'), description), Unset):
         type Topic = Text
 
-  // Because a tool runs as a daemon, parsed configurations are cached across invocations and
-  // invalidated whenever the file's modification time or size changes — so an edit is
-  // honoured by the very next command with no daemon restart. A file that fails to parse is
-  // treated (and cached) as absent rather than aborting the command; no tool requires a
-  // configuration file to exist. Reads and parses the file in two separately-scoped `safely`
-  // regions — one `Tactic` for the filesystem read, another for the TEL parse — rather than one
-  // region with a union `Tactic`: a single tactic would be captured by both the path-reader
-  // given and the TEL aggregator, which separation checking rejects as overlapping hidden
-  // capabilities.
-  private val documents: Memo[Tel] = Memo: file =>
-    safely(file.read[Data]).let: data => safely(data.read[Tel])
-
-  private def document(file: Path on Linux): Optional[Tel] = documents(file)
+  // A configuration file's document, kept until the file changes (`Memo.document`), so that an
+  // edit is honoured by the very next command with no daemon restart.
+  private def document(file: Path on Linux): Optional[Tel] = Memo.document(file)
 
   // The services launched in this daemon, by tool name and keyword: at most one of each per
   // tool, for as long as the daemon lives, or until `quit`. The instances are pure, so the map
@@ -873,13 +864,9 @@ object Tool:
       Tool.UsageError
 
     // The width to render at: the terminal's, from `COLUMNS` in the invocation's environment
-    // when it is set, else 100 where nothing says; and never more than 160, past which a line
-    // of prose is hard to read.
-    def columns(using Environment): Int =
-      val declared: Optional[Int] =
-        safely(Environment.columns[Text].as[Int]).let: width => if width > 0 then width else Unset
-
-      declared.or(100).min(160)
+    // when it is set, else 100 where nothing says; and never more than 160 (`Medium.columns`,
+    // where the rule is written).
+    def columns(using Environment): Int = Medium.columns
 
     // Where the web front-end on `port` is found: under the machine's hub for a port of 0,
     // which the hub holds, and at the port itself otherwise.
@@ -1043,10 +1030,10 @@ object Tool:
 
       val repo: Text = tool.repoFile(directory).let(_.encode).or(t"none")
 
-      val user: Text = tool.userFile.let: file =>
-        if file.existent() then file.encode else t"${file.encode} (absent)"
-
-      . or(t"unknown")
+      // A file which may be there, as `about` names it: its path, and whether it is absent.
+      def named(file: Optional[Path on Linux]): Text =
+        file.lay(t"unknown"): file =>
+          if file.existent() then file.encode else t"${file.encode} (absent)"
 
       val upgrade: Optional[Text] = tool.available.let: release =>
         t"${release.version} is available; run `${tool.name} upgrade`"
@@ -1091,29 +1078,43 @@ object Tool:
       val gateway: Optional[Text] = swarm.let: swarm =>
         swarm.listening.lay(t"no"): port => t"accepting other machines on port ${port.show}"
 
+      // The hub's version is Pyrocosm's own, and its record says which tool started it. A hub
+      // of an earlier Pyrocosm names no starter, and gave that tool's version as its own.
       val hub: Optional[Text] = swarm.let: swarm =>
         swarm.hub.lay(t"not linked"): node =>
-          t"pid ${node.pid.show}, started by version ${node.version}"
+          val record: Optional[_root_.pyrocosm.Registry.Record] =
+            _root_.pyrocosm.Registry(_root_.pyrocosm.Registry.directory).hub()
 
+          val starter: Optional[Text] = record.let: record =>
+            if record.pid == node.pid then record.starter else Unset
+
+          starter.lay(t"pid ${node.pid.show}, started by version ${node.version}"): starter =>
+            t"pid ${node.pid.show}, version ${node.version}, started by $starter"
+
+      // After the user's own file, the three every tool shares, under
+      // `$XDG_CONFIG_HOME/pyrocosm/`: each is named whether or not it is there.
       val details: List[Tool.Fact] =
         Tool.facts
-          ( t"PID"         -> java.lang.ProcessHandle.current.nn.pid.show,
-            t"Uptime"      -> Tool.uptime(service.startTime),
-            t"Memory"      -> memory,
-            t"Threads"     -> java.lang.Thread.activeCount.show,
-            t"Java"        -> Optional(java.lang.System.getProperty("java.version")).let(_.tt),
-            t"Executable"  -> service.executable.encode,
-            t"User config" -> user,
-            t"Machine"     -> swarm.let(_.node.machine).or(absent),
-            t"Hub"         -> hub.or(absent),
-            t"Swarm nodes" -> nodes.or(absent),
-            t"Gateway"     -> gateway.or(absent),
-            t"Links"       -> links.or(absent),
-            t"Linked from" -> swarm.let(_.visitors.size.show).or(absent) )
+          ( t"PID"           -> java.lang.ProcessHandle.current.nn.pid.show,
+            t"Uptime"        -> Tool.uptime(service.startTime),
+            t"Memory"        -> memory,
+            t"Threads"       -> java.lang.Thread.activeCount.show,
+            t"Java"          -> Optional(java.lang.System.getProperty("java.version")).let(_.tt),
+            t"Executable"    -> service.executable.encode,
+            t"User config"   -> named(tool.userFile),
+            t"Shared config" -> named(Tool.sharedFile),
+            t"Credentials"   -> named(Credential.sharedFile),
+            t"Machines"      -> named(Machine.sharedFile),
+            t"Machine"       -> swarm.let(_.node.machine).or(absent),
+            t"Hub"           -> hub.or(absent),
+            t"Swarm nodes"   -> nodes.or(absent),
+            t"Gateway"       -> gateway.or(absent),
+            t"Links"         -> links.or(absent),
+            t"Linked from"   -> swarm.let(_.visitors.size.show).or(absent) )
 
       // What depends on where the tool was invoked, apart from the tool and the machine.
       val here: List[Tool.Fact] = Tool.facts(t"Directory" -> directory, t"Repo config" -> repo)
-      val width: Int = invocation.termcap.width.min(120)
+      val width: Int = Medium.columns(invocation.termcap)
 
       Banner.lines(tool.name).each(Out.println(_))
 

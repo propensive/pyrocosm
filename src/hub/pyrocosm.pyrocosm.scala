@@ -69,6 +69,14 @@ object pyrocosm:
   private def logFile(using Environment): Optional[jnf.Path] =
     Registry.directory.let: directory => jnf.Path.of(directory.encode.s).nn.resolve("hub.log").nn
 
+  // Pyrocosm's own version, from the `META-INF/pyrocosm/pyrocosm/version` resource its build
+  // writes into this module's jar, as a tool's build writes the tool's: a release's `X.Y.Z`, a
+  // snapshot's `X.Y.Z-<hex>`, or a development build's. It is what the hub gives as its version,
+  // whichever tool started it; `unknown` if no build wrote one. Read through the loader of the
+  // hub's own classes, which is the one that has the jar.
+  def version: Text =
+    Classloader[Hub].resource(t"META-INF/pyrocosm/pyrocosm/version").let(_.utf8.trim).or(t"unknown")
+
   // Whether a live hub is registered.
   def running(using Environment): Boolean = registry.hub().present
 
@@ -80,7 +88,7 @@ object pyrocosm:
   // Starts a hub for this machine, if none is registered and this JVM has not just started one,
   // and returns at once: a tool's node links to the hub whenever it has registered itself, so
   // nothing need wait for it. Whether a hub is registered now. `tool` and `version` are the
-  // daemon's, which the hub records as its own version, having no release of its own.
+  // daemon's, which the hub records as what started it; its own version is Pyrocosm's.
   def ensure(tool: Text, version: Text)(using environment: Environment): Boolean =
     if running then true else
       val due: Boolean = synchronized:
@@ -115,7 +123,8 @@ object pyrocosm:
 
     Processes.detach(command, variables, logFile.let(_.toString.tt), inherit = false)
 
-  // The hub process. Its arguments are the tool which started it and that tool's version.
+  // The hub process. Its arguments are the tool which started it and that tool's version, which
+  // it records; the version it advertises is Pyrocosm's own (`version`).
   def main(arguments: scala.Array[String]): Unit =
     val words: scala.collection.immutable.ArraySeq[String] =
       scala.collection.immutable.ArraySeq.unsafeWrapArray(arguments)
@@ -125,7 +134,7 @@ object pyrocosm:
     val version: Text = argument(1)
 
     supervise:
-      Swarm.hub(version) match
+      Swarm.hub(pyrocosm.version, starter = t"$tool $version") match
         case hub: Hub =>
           async(transcribe())
 

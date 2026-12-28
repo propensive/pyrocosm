@@ -24,8 +24,8 @@ package pyrocosm
 
 import soundness.*
 
-// Lengths of time as every tool reads and shows them: `--expires 30m`, `--budget 1.5h`, a
-// script's run time, a daemon's uptime, the age of a record. One grammar — a number, whole or
+// Lengths of time as every tool reads and shows them: `--invite-expiry 30m`, `--budget 1.5h`,
+// a script's run time, a daemon's uptime, the age of a record. One grammar — a number, whole or
 // decimal, and a unit, `ms`, `s`, `m`, `h` or `d`, with a bare number meaning seconds — and
 // one rendering: the coarsest non-zero unit first, down to seconds (`5s`, `2m 5s`, `1h 0m 5s`,
 // `2d 1h 0m 5s`), or milliseconds below a second (`420ms`). Relative times within the hour are

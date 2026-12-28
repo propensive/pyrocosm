@@ -87,6 +87,12 @@ object Filing:
   def relative(root: Text, path: Text): Text =
     if path.starts(t"$root/") then path.skip(root.length + 1) else path
 
+  // `path` with a leading `~/` as the invoking user's home, as a shell would expand it; any
+  // other path as it is, and this one too where the JVM knows no home.
+  def expand(path: Text): Text =
+    val home: Optional[Text] = Optional(java.lang.System.getProperty("user.home")).let(_.tt)
+    if path.starts(t"~/") then home.lay(path) { home => t"$home${path.skip(1)}" } else path
+
   // The canonical form of `path`: symlinks resolved, as `realpath`, or `path` itself if it
   // does not exist.
   def canonical(path: Text): Text =

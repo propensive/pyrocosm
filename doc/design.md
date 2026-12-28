@@ -369,7 +369,8 @@ before; `Tool.standard` wraps the dispatch and handles the standard subcommands 
 through to the tool's `arguments match` otherwise:
 
 - `<name> about` prints the name and version, the executable, the daemon's pid and uptime, and
-  the configuration files consulted; `<name> --version` (or `-v`) prints the version alone.
+  the configuration files consulted, the user's own and the three every tool shares, each
+  marked absent when it is; `<name> --version` (or `-v`) prints the version alone.
 - `<name> install` installs the shell tab-completions and the manpage (`--force` overwrites an
   installed manpage). The manpage is generated from the same help tree the completions
   register, so it lists the standard subcommands too.
@@ -424,16 +425,19 @@ process, which the first tool's daemon to find none starts from its own classpat
 which ends half a minute after its last leaf has gone. The hub takes a lock beside the registry
 (`$XDG_RUNTIME_DIR/pyrocosm/swarm/hub.lock`), so two daemons starting one at once leave one, and
 registers itself in `hub.tel` (its pid, start, the port of its loopback listener, the machine's
-certificate fingerprint, and the gateway port when it holds one), written whole and moved into
-place. A leaf reads the record, links to the hub over loopback (TLS to the machine's own
-certificate, the machine's own token), and links again, after a pause which grows with each
-failure, whenever the link ends — starting a hub again if the record names none. Everything a
-leaf knows of other nodes it knows through that link, so it forgets them all when the link
-goes; and a hub passes on what a new link's snapshot teaches it, since its leaves and the
-machines linked to it learn of nodes beyond that link only through the hub. The hub's version is
-the version of the tool which started it: it has no release of its own, and the acceptances
-each end sends when a link is made are what let two builds talk. What it does is logged to
-`hub.log` beside the registry, since no invocation reaches its journal.
+certificate fingerprint, the gateway port when it holds one, and the tool which started it),
+written whole and moved into place. A leaf reads the record, links to the hub over loopback (TLS
+to the machine's own certificate, the machine's own token), and links again, after a pause which
+grows with each failure, whenever the link ends — starting a hub again if the record names none.
+Everything a leaf knows of other nodes it knows through that link, so it forgets them all when
+the link goes; and a hub passes on what a new link's snapshot teaches it, since its leaves and
+the machines linked to it learn of nodes beyond that link only through the hub. The hub's
+version is Pyrocosm's own, that of the Pyrocosm the tool which started it was built against,
+which Pyrocosm's build writes into the hub's jar as a tool's build writes the tool's
+(`META-INF/pyrocosm/pyrocosm/version`); which tool that was, and its version, is in the hub's
+record, and `<tool> about` shows both. Neither decides anything: the acceptances each end sends
+when a link is made are what let two builds talk. What it does is logged to `hub.log` beside the
+registry, since no invocation reaches its journal.
 
 **Between machines**, the hub is the machine's GATEWAY: on the machine's swarm port — 8093 by
 default; `swarm`, `swarm-port` and `swarm-token` in any tool's config, or `<tool> swarm listen`
@@ -844,11 +848,13 @@ candidate can be tried in Fume or Flame before anything is tagged. Both overwrit
 Every tool does the same things the same way, because each is done once, in Pyrocosm, and a
 tool calls it rather than writing its own. Two modules carry what the others do not:
 `pyrocosm-system` (checked, beneath `remote`, `notes`, `swarm`, `hub` and `cli`) holds the JVM
-services — `Filing` (a file replaced whole, a scratch directory, a canonical path), `Digests`
+services — `Filing` (a file replaced whole, a scratch directory, a canonical path, a `~/`
+expanded), `Digests`
 (Blake3, of bytes, parts, trees and classpaths), `ObjectStore` (content-addressed blobs),
 `Frames` (length-prefixed records), `Runtimes` (the process's classpath under Burdock),
 `Processes` (a detached process), `Diversions` (per-thread `System.out`), `Memo` (a value
-kept until its file changes), `Shares` (data one tool publishes for the others, below) and
+kept until its file changes, and `Memo.document`, every configuration file read so), `Shares`
+(data one tool publishes for the others, below) and
 `Timing` (durations) — and `pyrocosm-harness` the plain-`java`
 runner of a tool's own suite. The `cli` module holds the rest: `ambient` (the execute wrapper
 every dispatch arm uses), `Tool.stdio` (the streams it prints through), `Tool.usage` (generated
@@ -884,7 +890,7 @@ The conventions the tools share, decided 2026-11-02:
 - **Exit statuses.** `2` and `8`–`31` are Pyrocosm's (`Tool.UsageError`, `InstallFailed`,
   `NoUpgrade`, `UpgradeFailed`, `NoMachine`, `RemoteFailed`, `NoWeb`, `NotServing`,
   `Unimplemented`, `NoCredential`); a tool's own are `32`–`99`; `130` is a command the user
-  interrupted.
+  interrupted (`Tool.Aborted`).
 - **Error codes.** Every error and diagnostic is named by a bolt code, the scheme of all of
   Propensive's projects: `↯/f.<subdivision>.<error>[.<variant>]` for Pyrocosm's and its tools',
   where each module of Pyrocosm (`Bolts.harness` 1 to `Bolts.cli` 14), then of each tool, is a
@@ -896,7 +902,7 @@ The conventions the tools share, decided 2026-11-02:
   on account of it: a failed ping, `↯/f.10.1/f.8.1.3`. The record of what every code means is
   `bolt.tel`, at the root of this repository, which the index in propensive/bolt names.
 - **Width.** `COLUMNS` in the invocation's environment, else the terminal's own report, else
-  100; never more than 160.
+  100; never more than 160. `Medium.columns` is the rule, and `Tool#columns` is it.
 - **Plain output.** A command's output is plain, its characters alone with no escape sequences,
   unless its output stream is a terminal and `NO_COLOR` is unset, or set to nothing, in the
   invocation's environment (`Medium.styled`). No tool asks: `ambient` gives every command's body

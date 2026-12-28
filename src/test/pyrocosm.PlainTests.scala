@@ -83,6 +83,29 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
 
     . assert(_ == List((true, false), (true, false), (false, false), (true, false)))
 
+    // `COLUMNS` first, then what the terminal says, then 100; and never more than 160.
+    test(m"the width is COLUMNS, else the terminal's, else 100, and at most 160"):
+      def wide(columns: Int): Termcap = new Termcap:
+        def ansi: Boolean = true
+        def color: ColorDepth = ColorDepth.TrueColor
+        override def width: Int = columns
+
+      def declared(columns: Text): Environment =
+        name => if name == t"COLUMNS" then columns else Unset
+
+      val undeclared: Environment = name => Unset
+
+      List
+        ( Medium.columns(wide(72))(using declared(t"90")),
+          Medium.columns(wide(72))(using undeclared),
+          Medium.columns(wide(72))(using declared(t"0")),
+          Medium.columns(colourful)(using undeclared),
+          Medium.columns(using undeclared),
+          Medium.columns(wide(200))(using undeclared),
+          Medium.columns(using declared(t"200")) )
+
+    . assert(_ == List(90, 72, 72, 100, 100, 160, 160))
+
     test(m"only the main panel of an interface is printed"):
       val interface =
         Interface

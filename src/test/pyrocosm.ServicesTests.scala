@@ -291,6 +291,26 @@ object ServicesTests extends Suite(m"Pyrocosm services tests"):
 
       . assert(_ == (false, 64))
 
+      test(m"a leading ~/ is the user's home, and any other path is itself"):
+        val home: Text = Optional(java.lang.System.getProperty("user.home")).let(_.tt).or(t"~")
+        (Filing.expand(t"~/a/b") == t"$home/a/b", Filing.expand(t"/a/~/b"), Filing.expand(t"~a"))
+
+      . assert(_ == (true, t"/a/~/b", t"~a"))
+
+    suite(m"Memo"):
+      test(m"a document is read again once its file has changed, and is unset once it has gone"):
+        Filing.temporary: directory =>
+          val file: Path on Linux = unsafely(directory / "config.tel")
+          val absent: Boolean = Memo.document(file).absent
+          Filing.replace(file, t"tel 1.0\nport 1\n")
+          val first: Optional[Text] = Memo.document(file).let(_.field(t"port")).let(_.primaryAtom)
+          Filing.replace(file, t"tel 1.0\nport 2000\n")
+          val second: Optional[Text] = Memo.document(file).let(_.field(t"port")).let(_.primaryAtom)
+          Filing.wipe(file)
+          (absent, first, second, Memo.document(file).absent)
+
+      . assert(_ == (true, t"1", t"2000", true))
+
     suite(m"Shared"):
       val first: Lines = Lines(List(Line(t"alpha", t"First letter"), Line(t"beta", t"Second")))
       val second: Lines = Lines(List(Line(t"beta", t"Second letter"), Line(t"gamma", t"Third")))

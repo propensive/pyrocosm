@@ -492,6 +492,21 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
 
         . check(_ == (t"pyrocosm", t"0.2.0", 40003, 8093, t"cd"*32))
 
+        // What started the hub is the record's alone: a node says only its own tool and version.
+        test(m"a record names the tool which started the hub, and one of an older hub names none"):
+          registry.registerHub
+            ( Registry.Record
+                ( t"pyrocosm", t"0.3.0", own, begun, 40003, t"cd"*32, Unset, t"fume 0.21.0" ) )
+
+          val named: Optional[Text] = registry.hub().let(_.starter)
+
+          registry.registerHub
+            ( Registry.Record(t"pyrocosm", t"0.2.0", own, begun, 40003, t"cd"*32, 8093) )
+
+          (named, registry.hub().let(_.starter), registry.hub().let(_.gateway))
+
+        . check(_ == (t"fume 0.21.0", Unset, 8093))
+
         test(m"a record is replaced by the next, and removed"):
           registry.registerHub
             ( Registry.Record(t"pyrocosm", t"0.2.0", own, begun, 40004, t"cd"*32, Unset) )

@@ -82,10 +82,18 @@ object Medium:
 
     Stdio(stdio.out, stdio.err, stdio.in, termcap)
 
-  // The width to print at where there is no terminal to ask: `COLUMNS`, when the environment
-  // has it, else 100; and never more than 160, as `Tool.columns` has it.
-  def columns(using Environment): Int =
+  // The width to print at: `COLUMNS`, when the invocation's environment has it; else what the
+  // terminal says of itself, where there is one to ask and its termcap has a width (one with
+  // none is unbounded); else 100; and never more than 160, past which a line of prose is hard
+  // to read. The one place the rule is written: `Tool#columns` is this.
+  def columns(termcap: Optional[Termcap])(using Environment): Int =
     val declared: Optional[Int] =
       safely(Environment.columns[Text].as[Int]).let: width => if width > 0 then width else Unset
 
-    declared.or(100).min(160)
+    val reported: Optional[Int] =
+      termcap.let(_.width).let: width => if width > 0 && width < Int.MaxValue then width else Unset
+
+    declared.or(reported).or(100).min(160)
+
+  // The same, where there is no terminal to ask.
+  def columns(using Environment): Int = columns(Unset)

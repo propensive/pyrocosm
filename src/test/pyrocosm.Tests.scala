@@ -3549,6 +3549,11 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
         . check(_ == t"barn:byre")
 
+        test(m"the status of a command the user interrupted is the one a shell reports"):
+          Tool.Aborted.code
+
+        . check(_ == 130)
+
         test(m"a build that wrote no version resource has an unknown version"):
           demo.version
 

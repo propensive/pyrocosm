@@ -48,12 +48,9 @@ object Credential:
   def sharedFile(using Environment): Optional[Path on Linux] =
     safely(Directories.configHome[Path on Linux] / "pyrocosm" / "credentials.tel")
 
-  // The shared declarations, parsed afresh: the file is small, and a tool's own configuration
-  // (cached by `Tool`) comes first anyway. `Unset` when absent or unreadable.
-  def shared(using Environment): Optional[Tel] =
-    sharedFile.let: file =>
-      if !file.existent() then Unset
-      else safely(file.read[Data]).let: data => safely(data.read[Tel])
+  // The shared declarations, kept until the file changes, as a tool's own configuration is
+  // (`Memo.document`). `Unset` when absent or unreadable.
+  def shared(using Environment): Optional[Tel] = sharedFile.let(Memo.document(_))
 
   // The `credential` blocks of a TEL document, in order, each with its sources in the order
   // written; a block without a name, or a source line without a value, is skipped.
@@ -100,20 +97,11 @@ object Credential:
         environment.variable(name).let(nonEmpty)
 
       case Source.File(path) =>
-        safely(expand(path).as[Path on Linux]).let: file =>
+        safely(Filing.expand(path).as[Path on Linux]).let: file =>
           if file.existent() then safely(file.read[Text]).let(trimmed) else Unset
 
       case Source.Command(arguments) =>
         safely(Command(arguments*).exec[Text]()).let(trimmed)
-
-  // `~/` names the invoking user's home, as a shell would expand it.
-  private def expand(path: Text): Text =
-    if path.starts(t"~/")
-    then
-      Optional(java.lang.System.getProperty("user.home")).lay(path): home =>
-        t"$home${path.s.substring(1).nn}"
-    else
-      path
 
   private def trimmed(text: Text): Optional[Text] = nonEmpty(text.s.trim.nn.tt)
   private def nonEmpty(text: Text): Optional[Text] = if text == t"" then Unset else text

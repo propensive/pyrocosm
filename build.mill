@@ -422,6 +422,16 @@ object pyrocosm extends Project:
     def mvnDeps = Task(settings.hubDeps(deps.soundness()))
     def finalMainClass = "pyrocosm.pyrocosm"
 
+    // Pyrocosm's own version, which the hub gives as its version whichever tool started it
+    // (`<tool> swarm`): written into this module's jar as a tool's is into the tool's, since the
+    // hub runs from the classpath of the tool which started it. See `settings.buildVersion`.
+    def buildVersion = Task.Input(settings.buildVersion(Task.env))
+
+    override def resources = Task:
+      val directory = Task.dest / "META-INF" / "pyrocosm" / "pyrocosm"
+      os.write.over(directory / "version", buildVersion() + "\n", createFolders = true)
+      super.resources() ++ Seq(PathRef(Task.dest))
+
     // Unchecked like `remote`: the proxy lends a browser's socket and a tool's to each other
     // across tasks, which the capture checker has no words for yet.
     override def scalacOptions =

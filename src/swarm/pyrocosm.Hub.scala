@@ -38,7 +38,11 @@ import errorDiagnostics.emptyDiagnostics
 // as any node does; and does what a leaf asks of it. It runs in the `pyrocosm` process, which
 // a tool's daemon starts when it finds no hub, and which ends once its last leaf has gone.
 final class Hub private[pyrocosm]
-  ( version: Text, capabilities: List[Text], swarmPort: Int, backend: Discovery.Backend^{} )
+  ( version:      Text,
+    capabilities: List[Text],
+    swarmPort:    Int,
+    backend:      Discovery.Backend^{},
+    starter:      Optional[Text] )
   ( using environment: Environment )
 extends Swarm(Wire.tool, version, () => Nil, capabilities, swarmPort):
 
@@ -61,9 +65,11 @@ extends Swarm(Wire.tool, version, () => Nil, capabilities, swarmPort):
   private var loopbackPort: Int = 0
 
   private def record: Registry.Record =
-    Registry.Record(tool, version, pid, started.long, loopbackPort, fingerprint, gateway0() match
+    val gateway: Optional[Int] = gateway0() match
       case 0    => Unset
-      case port => port)
+      case port => port
+
+    Registry.Record(tool, version, pid, started.long, loopbackPort, fingerprint, gateway, starter)
 
   // The leaves linked to this hub now.
   def leaves: List[Node] = neighbours.map(_(0))

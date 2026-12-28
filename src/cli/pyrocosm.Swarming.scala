@@ -61,7 +61,7 @@ object Swarming:
   def admitted(tool: Tool)(using Environment): List[Text] =
     Swarm.of(tool.name).lay(List[Text]())(_.peers)
 
-  // A length of time as `--expires` takes it: a number and a unit, `s`, `m`, `h` or `d`.
+  // A length of time as `--invite-expiry` takes it: a number and a unit, `s`, `m`, `h` or `d`.
   def lifetime(text: Text): Optional[Duration] = Timing.parse(text)
 
   // The machines declared to this invocation: the repository's configuration, then the user's,
@@ -111,8 +111,8 @@ object Swarming:
 
       . apply(already(_))
 
-  // `<tool> swarm invite [--expires] [--port]`: starts the gateway, if this machine has none,
-  // and prints the one word another machine joins with, and how to use it.
+  // `<tool> swarm invite [--invite-expiry] [--port]`: starts the gateway, if this machine has
+  // none, and prints the one word another machine joins with, and how to use it.
   def invite(tool: Tool, port: Int, token: Optional[Text], lifetime: Duration)
     ( using Stdio, Monitor, Environment )
   :   Swarmed =
