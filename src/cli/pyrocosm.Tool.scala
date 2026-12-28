@@ -275,6 +275,13 @@ object Tool:
     val all: Configurator = configurator(sharedFile.let(document(_)))
     name => if sharedSettings.has(name) then all.read(name) else Unset
 
+  // The streams a command prints through: the invocation's, plain where its output is not a
+  // terminal or its environment has `NO_COLOR` (`Medium.stdio`). Every standard subcommand
+  // prints through these, and so does every command a tool runs with `ambient`; a command with
+  // an `execute` of its own takes them from here, so that the rule is asked in one place.
+  def stdio(using invocation: Invocation, resident: Resident): Stdio =
+    Medium.stdio(invocation.stdio, invocation.environment)
+
   // Reads (and so registers) a flag, and says whether it is present. NOT inline, and not
   // written at its use in `standard`: a `Flag`'s `apply()` is a transparent inline whose result
   // narrows to a `Prospective` only once it is expanded, and inside an inline method it is not
@@ -885,10 +892,13 @@ object Tool:
     // once, and the front-end runs until `serve stop` or `quit`. The task runs under the
     // daemon's monitor, which outlives the invocation, as a configured `serve` does.
     private def startServing(port: Optional[Int])
-      ( using invocation: Invocation, monitor: Monitor, configurator: Configurator )
+      ( using invocation:   Invocation,
+              resident:     Resident,
+              monitor:      Monitor,
+              configurator: Configurator )
     :   Tool.NoWeb.type | Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       def noWeb: Tool.NoWeb.type =
         Out.println(t"${tool.name}: ${Tool.NoWeb.description}")
@@ -916,10 +926,10 @@ object Tool:
         Exit.Ok
 
     // Stops the web front-end the daemon serves, leaving the daemon running.
-    private def stopServing()(using invocation: Invocation)
+    private def stopServing()(using invocation: Invocation, resident: Resident)
     :   Tool.NotServing.type | Exit | Tool.NoWeb.type =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       def notServing: Tool.NotServing.type =
         Out.println(t"${tool.name}: ${Tool.NotServing.description}")
@@ -943,10 +953,10 @@ object Tool:
     // Reports, once and on standard error, what the launcher did with a staged upgrade: this
     // invocation's launcher checked `.pending` before it connected, so its verdict is already on
     // disk. Nothing is printed for a tab-completion or the help tree's probe.
-    private def report()(using cli: Cli, environment: Environment): Unit =
+    private def report()(using cli: Cli, resident: Resident, environment: Environment): Unit =
       cli match
         case invocation: Invocation =>
-          given Stdio = invocation.stdio
+          given Stdio = Tool.stdio(using invocation)
 
           Upgrade.outcome.let: outcome =>
             outcome.result match
@@ -964,18 +974,21 @@ object Tool:
 
     // `upgrade` when nothing newer is known: the manifest has just been fetched afresh by
     // `standard`, so this is the newest release, or the check could not reach it.
-    private def noUpgrade()(using invocation: Invocation): Tool.NoUpgrade.type =
-      given Stdio = invocation.stdio
+    private def noUpgrade()(using invocation: Invocation, resident: Resident)
+    :   Tool.NoUpgrade.type =
+
+      given Stdio = Tool.stdio
       Out.println(t"No release newer than ${tool.name} ${tool.version} is known")
       Tool.NoUpgrade
 
     // `upgrade` when `release` is newer: downloads its executable for this platform, checks the
     // digest, and stages it for the launcher to verify and apply. An executable built without a
     // key cannot be upgraded in place, and is told how to reinstall instead.
-    private def stage(release: Release)(using invocation: Invocation, environment: Environment)
+    private def stage(release: Release)
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
     :   Tool.UpgradeFailed.type | Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       if Upgrade.pending then
         Out.println(t"An upgrade is already staged, and takes effect when ${tool.name} next runs")
@@ -1014,8 +1027,8 @@ object Tool:
                 Out.println(t"$name $version is staged, and takes effect when $name next runs")
                 Exit.Ok
 
-    private def showVersion()(using invocation: Invocation): Exit =
-      given Stdio = invocation.stdio
+    private def showVersion()(using invocation: Invocation, resident: Resident): Exit =
+      given Stdio = Tool.stdio
       Out.println(tool.version)
       Exit.Ok
 
@@ -1026,7 +1039,7 @@ object Tool:
               monitor:     Monitor )
     :   Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       val repo: Text = tool.repoFile(directory).let(_.encode).or(t"none")
 
@@ -1124,7 +1137,7 @@ object Tool:
       ( using erased permit: Effectful )
     :   Tool.InstallFailed.type | Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       // The `Resident` extends `Entrypoint`, and `Completions.ensure` accepts a TRACKED
       // `Entrypoint^`, so the service is passed on with its capture intact, without laundering.
@@ -1155,10 +1168,13 @@ object Tool:
     // The `swarm` subcommands, each a thin wrapper around `Swarming` with the invocation's
     // standard streams in scope.
     private def swarmInvite(port: Int, token: Optional[Text], expires: Optional[Text])
-      ( using invocation: Invocation, monitor: Monitor, environment: Environment )
+      ( using invocation:  Invocation,
+              resident:    Resident,
+              monitor:     Monitor,
+              environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       val lifetime: Optional[Duration] = expires.let(Swarming.lifetime(_))
 
       if expires.present && lifetime.absent then
@@ -1168,10 +1184,13 @@ object Tool:
         Swarming.invite(tool, port, token, lifetime.or(3600.0*Second))
 
     private def swarmJoin(words: List[Text])
-      ( using invocation: Invocation, monitor: Monitor, environment: Environment )
+      ( using invocation:  Invocation,
+              resident:    Resident,
+              monitor:     Monitor,
+              environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case word :: name :: _ => Swarming.join(tool, word, name)
@@ -1182,17 +1201,20 @@ object Tool:
           Tool.UsageError
 
     private def swarmListen(port: Int, token: Optional[Text])
-      ( using invocation: Invocation, monitor: Monitor, environment: Environment )
+      ( using invocation:  Invocation,
+              resident:    Resident,
+              monitor:     Monitor,
+              environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       Swarming.listen(tool, port, token)
 
     private def swarmConnect(words: List[Text], known: List[Machine])
-      ( using invocation: Invocation, monitor: Monitor )
+      ( using invocation: Invocation, resident: Resident, monitor: Monitor )
     :   Swarming.Connected =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case name :: _ =>
@@ -1207,20 +1229,21 @@ object Tool:
           Out.println(t"Usage: ${tool.name} swarm connect <machine>")
           Tool.UsageError
 
-    private def swarmDisconnect(words: List[Text])(using invocation: Invocation, monitor: Monitor)
+    private def swarmDisconnect(words: List[Text])
+      ( using invocation: Invocation, resident: Resident, monitor: Monitor )
     :   Swarming.Connected =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case name :: _ => Swarming.disconnect(tool, name)
         case _         => Swarming.deafen(tool)
 
     private def swarmPing(words: List[Text], known: List[Machine])
-      ( using invocation: Invocation, monitor: Monitor )
+      ( using invocation: Invocation, resident: Resident, monitor: Monitor )
     :   Exit | Tool.RemoteFailed.type | Tool.NoMachine.type | Tool.UsageError.type =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case name :: note =>
@@ -1235,23 +1258,25 @@ object Tool:
           Out.println(t"Usage: ${tool.name} swarm ping <machine> [note]")
           Tool.UsageError
 
-    private def swarmIdentity(port: Int)(using invocation: Invocation, environment: Environment)
+    private def swarmIdentity(port: Int)
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
     :   Swarming.Pinged =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       Swarming.identity(tool, port)
 
-    private def swarmPeers()(using invocation: Invocation, environment: Environment)
+    private def swarmPeers()
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       Swarming.peers(tool)
 
     private def swarmRevoke(words: List[Text])
-      ( using invocation: Invocation, environment: Environment )
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case name :: _ => Swarming.revoke(tool, name)
@@ -1264,18 +1289,20 @@ object Tool:
       ( using invocation: Invocation, resident: Resident, monitor: Monitor )
     :   Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       Swarming.log(follow, level)
 
-    private def swarmStatus()(using invocation: Invocation, monitor: Monitor): Swarming.Connected =
-      given Stdio = invocation.stdio
+    private def swarmStatus()(using invocation: Invocation, resident: Resident, monitor: Monitor)
+    :   Swarming.Connected =
+
+      given Stdio = Tool.stdio
       Swarming.status(tool)
 
     // Stops the front-end this daemon serves, if any, then the daemon itself. The shutdown is
     // deferred until this invocation's exit status has been delivered, so the client returns
     // cleanly.
     private def quit()(using invocation: Invocation, service: Resident, monitor: Monitor): Exit =
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       tool.allServices.each: (service: Service) =>
         val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")

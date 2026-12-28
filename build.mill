@@ -362,9 +362,9 @@ object pyrocosm extends Project:
   // The standard command line of a Pyrocosm tool — `about`, `install`, `quit`, `swarm`,
   // `--version`, the configuration files and the daemon-side web front-end — for every tool's
   // client. Depends on the hub, which every tool's daemon starts when its machine has none and
-  // joins as a leaf, and on no renderer, so that a tool without a web front-end depends on no
-  // web server. `dev.propensive:pyrocosm-cli`.
-  object cli extends Component(hub), Publishing:
+  // joins as a leaf, and on the terminal module, for `Medium`: whether a command's output is a
+  // terminal decides the streams every command prints through. `dev.propensive:pyrocosm-cli`.
+  object cli extends Component(hub, terminal), Publishing:
     def mvnDeps = Task(settings.cliDeps(deps.soundness()))
 
   // The contract a single-file script is compiled against: the `Runtime` a tool constructs for

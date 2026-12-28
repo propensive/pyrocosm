@@ -65,6 +65,24 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
 
     . assert(_ == List(Medium.Screen, Medium.Stream, Medium.Stream, Medium.Stream))
 
+    // A variable set to nothing is as good as unset, and set to anything else, even `0`, is set.
+    test(m"output is styled only on a terminal, and only where NO_COLOR is not set"):
+      List[Optional[Text]](Unset, t"", t"1", t"0").map: noColor =>
+        (Medium.styled(Terminus.Terminal, noColor), Medium.styled(Terminus.Pipe, noColor))
+
+    . assert(_ == List((true, false), (true, false), (false, false), (false, false)))
+
+    test(m"NO_COLOR is read from the environment a command was invoked in"):
+      val unset: Environment = name => Unset
+      val empty: Environment = name => if name == t"NO_COLOR" then t"" else Unset
+      val set: Environment = name => if name == t"NO_COLOR" then t"1" else Unset
+      val other: Environment = name => if name == t"COLOR" then t"1" else Unset
+
+      List(unset, empty, set, other).map: environment =>
+        (Medium.styled(Terminus.Terminal, environment), Medium.styled(Terminus.Pipe, environment))
+
+    . assert(_ == List((true, false), (true, false), (false, false), (true, false)))
+
     test(m"only the main panel of an interface is printed"):
       val interface =
         Interface

@@ -60,15 +60,19 @@ object interpretables:
 // capabilities are tracked, so each arm seals them once with `unsafeAssumePure` — they
 // outlive the command they drive — before calling the body. What every tool's dispatch does
 // around each of its arms.
+//
+// The `Stdio` is plain, writing styled text as its characters alone, unless the command's
+// output is a terminal and its environment has no `NO_COLOR` (`Tool.stdio`): what the
+// `Resident` is asked for. A body prints through it without asking again.
 inline def ambient[result <: Termination: scala.Precise]
   ( inline body: (Stdio, Console, Environment, WorkingDirectory) ?=> result )
-  ( using Cli )
+  ( using Cli, Resident )
   ( using result is Status.Admissible )
 :   Execution to result =
 
   execute:
     (erased effectful: Effectful) ?=> (invocation: Invocation) ?=>
-      given Stdio = scala.caps.unsafe.unsafeAssumePure(invocation.stdio)
+      given Stdio = scala.caps.unsafe.unsafeAssumePure(Tool.stdio)
       given Console = scala.caps.unsafe.unsafeAssumePure(summon[Console])
       given Environment = scala.caps.unsafe.unsafeAssumePure(invocation.environment)
       given WorkingDirectory = scala.caps.unsafe.unsafeAssumePure(invocation.workingDirectory)

@@ -851,9 +851,10 @@ services — `Filing` (a file replaced whole, a scratch directory, a canonical p
 kept until its file changes), `Shares` (data one tool publishes for the others, below) and
 `Timing` (durations) — and `pyrocosm-harness` the plain-`java`
 runner of a tool's own suite. The `cli` module holds the rest: `ambient` (the execute wrapper
-every dispatch arm uses), `Tool.usage` (generated from the subcommands), `Tool.columns`,
-`Tool.project` (root, resolution, entries, atoms), `Tool.cacheDirectory`/`stateDirectory`/
-`runtimeDirectory`/`projectCache`, `Resources`, `Attend.until` (the wait for Ctrl+C),
+every dispatch arm uses), `Tool.stdio` (the streams it prints through), `Tool.usage` (generated
+from the subcommands), `Tool.columns`, `Tool.project` (root, resolution, entries, atoms),
+`Tool.cacheDirectory`/`stateDirectory`/`runtimeDirectory`/`projectCache`, `Resources`,
+`Attend.until` (the wait for Ctrl+C),
 `Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves, with its ticker),
 and the `decodables`/`interpretables` givens. The model has `Markdowns` (the one Markdown
 conversion, with hooks), `Progress` and `Tels.headed`; the terminal `standardRendering`,
@@ -896,6 +897,12 @@ The conventions the tools share, decided 2026-11-02:
   `bolt.tel`, at the root of this repository, which the index in propensive/bolt names.
 - **Width.** `COLUMNS` in the invocation's environment, else the terminal's own report, else
   100; never more than 160.
+- **Plain output.** A command's output is plain, its characters alone with no escape sequences,
+  unless its output stream is a terminal and `NO_COLOR` is unset, or set to nothing, in the
+  invocation's environment (`Medium.styled`). No tool asks: `ambient` gives every command's body
+  streams which already are one or the other, the standard subcommands print through the same
+  (`Tool.stdio`), and a command with an `execute` of its own takes them from there. The error
+  stream follows the output stream, because a `Stdio` has one termcap for both.
 - **Durations.** One grammar, `<number>[ms|s|m|h|d]`, decimals allowed, a bare number being
   seconds; one rendering, the coarsest unit first down to seconds (`1h 0m 5s`), or `420ms`.
 - **Content addressing.** Blake3, as lower-case hex, everywhere: a tool's caches, `Blobs`'
