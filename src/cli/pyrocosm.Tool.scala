@@ -87,6 +87,23 @@ object Tool:
   object NoCredential extends Status(16, t"no credential of that name is configured")
   object Aborted extends Status(130, t"the command was interrupted")
 
+  // The conditions every tool has, each with one number whichever tool reports it: the work was
+  // done and found failures (tests which failed, violations, a build which did not succeed);
+  // what was to be worked on is missing (no project, no configuration, no such file); the
+  // configuration was read and is not valid; and a failure which nothing anticipated escaped the
+  // command, which is the backstop's to report.
+  object Failed extends Status(1, t"the work found failures")
+  object Missing extends Status(3, t"there was nothing to work on")
+  object Misconfigured extends Status(17, t"the configuration is not valid")
+  object Crashed extends Status(18, t"the command failed unexpectedly")
+
+  // Every status which is Pyrocosm's, and so the same in every tool.
+  val statuses: List[Status] =
+    List
+      ( Failed, UsageError, Missing, InstallFailed, NoUpgrade, UpgradeFailed, NoMachine,
+        RemoteFailed, NoWeb, NotServing, Unimplemented, NoCredential, Misconfigured, Crashed,
+        Aborted )
+
   // A project a command runs in: the nearest `.pyrocosm/<name>/config.tel` at or above the
   // working directory names it, and its root is three levels up from the file — the directory
   // holding `.pyrocosm/`. Without one, the working directory is the root and there is no
@@ -127,10 +144,11 @@ object Tool:
     document.lay(Nil: List[Text]): tel =>
       tel.fields(keyword).to[List].map(_.primaryAtom).filter(_ != t"")
 
-  // The exit statuses: `2` and `8` to `31` are Pyrocosm's, for the statuses above and those to
-  // come; a tool's own are `32` to `99`, so that no tool's collides with the standard ones;
-  // `130` is a command the user interrupted, as a shell reports one, and is `Aborted`, above,
-  // for every tool.
+  // The exit statuses: `1`, `2`, `3` and `8` to `31` are Pyrocosm's, for the statuses above and
+  // those to come; a tool's own are `32` to `99`, so that no tool's collides with the standard
+  // ones, and `Harness.statuses` is the check a tool's suite makes of that; `130` is a command
+  // the user interrupted, as a shell reports one, and is `Aborted`, above, for every tool. `4` to
+  // `7` are nobody's, and no tool ends with one.
   val firstToolStatus: Int = 32
   val lastToolStatus: Int = 99
 

@@ -36,6 +36,45 @@ import termcapDefinitions.basicTermcap
 // which a fume too old to read the jar's event schema falls back to by forking
 // `java -cp <classpath> <tool>.Tests <terms…>`, is `Harness.run(arguments, Tests)`.
 object Harness:
+  // The exit statuses a tool may call its own, from the first to the last: every other is
+  // Pyrocosm's, or a shell's. They are `Tool.firstToolStatus` and `Tool.lastToolStatus`, which
+  // this module, beneath every other, does not see; Pyrocosm's own suite holds the two equal.
+  val firstToolStatus: Int = 32
+  val lastToolStatus: Int = 99
+
+  // What is wrong with the exit statuses a tool declares, for its suite to see that nothing is:
+  // each whose number is not one a tool may call its own, and each number which two of them
+  // share, since a caller told that number could not say which had happened. Nothing for
+  // statuses which are in order, so that a tool's test is
+  //
+  //     test(m"every status of the tool's own is in 32–99, and no two are the same"):
+  //       Harness.statuses(List(NoClasspath, NoSuites))
+  //     . assert(_ == Nil)
+  //
+  // and one which fails shows, as what it found, the statuses to renumber. A status is named
+  // by its description, which is all that it carries beside its number.
+  def statuses(own: List[Status]): List[Text] =
+    def outside(status: Status): Boolean =
+      status.code < firstToolStatus || status.code > lastToolStatus
+
+    val misplaced: List[Text] = own.filter(outside(_)).map: status =>
+      t"${status.code} (${status.description}) is not within $firstToolStatus–$lastToolStatus"
+
+    def shared(statuses: List[Status], seen: List[Status]): List[Text] = statuses match
+      case status :: more =>
+        val earlier: Optional[Status] = seen.seek(_.code == status.code)
+
+        val fault: List[Text] = earlier.lay(Nil: List[Text]): earlier =>
+          val both: Text = t"(${earlier.description}) and (${status.description})"
+          List(t"${status.code} is both $both")
+
+        fault + shared(more, status :: seen)
+
+      case _ =>
+        Nil
+
+    misplaced + shared(own, Nil)
+
   def run(arguments: Text, suites: Suite[?]*)(using Stdio): Int =
     val passes: Atomic[Int] = Atomic(0)
     val failures: Atomic[Int] = Atomic(0)

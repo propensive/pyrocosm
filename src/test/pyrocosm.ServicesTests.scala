@@ -203,20 +203,16 @@ object ServicesTests extends Suite(m"Pyrocosm services tests"):
       . assert(_ == 1.0)
 
     suite(m"Statuses"):
-      val standard: List[Int] =
-        List
-          ( Tool.UsageError, Tool.InstallFailed, Tool.NoUpgrade, Tool.UpgradeFailed, Tool.NoMachine,
-            Tool.RemoteFailed, Tool.NoWeb, Tool.NotServing, Tool.Unimplemented, Tool.NoCredential )
-
-        . map(_.code)
+      // Every status but the one a shell gives a command which was interrupted.
+      val standard: List[Int] = Tool.statuses.map(_.code).filter(_ != Tool.Aborted.code)
 
       test(m"the standard statuses are distinct"):
         standard.stdlib.toSet.size == standard.stdlib.length
 
       . assert(_ == true)
 
-      test(m"the standard statuses are 2 or 8 to 31"):
-        standard.stdlib.forall: code => code == 2 || (code >= 8 && code <= 31)
+      test(m"the standard statuses are 1, 2, 3 or 8 to 31"):
+        standard.stdlib.forall: code => (code >= 1 && code <= 3) || (code >= 8 && code <= 31)
 
       . assert(_ == true)
 

@@ -405,6 +405,37 @@ and `{column}` in it: `file://{path}#{line}:{column}` unless the file says other
 `zed://file{path}:{line}:{column}` or `vscode://file{path}:{line}:{column}` for an editor with
 a scheme of its own.
 
+A command ends with an exit status which means the same in every tool. Pyrocosm owns `1`, `2`,
+`3` and `8`–`31`, each a `Status` object in `Tool`, so that the manpage's EXIT STATUS section
+lists whichever a command can end with; a tool's own are `32`–`99`, numbered from `32` in the
+order it declares them; and `130` is what a shell reports for a command which was interrupted.
+`4`–`7` are nobody's.
+
+| Status | Name | When |
+|---|---|---|
+| `0` | `Exit.Ok` | the command did what was asked |
+| `1` | `Tool.Failed` | the work found failures: tests failed, violations were found, a build did not succeed |
+| `2` | `Tool.UsageError` | the command line was not understood |
+| `3` | `Tool.Missing` | there was nothing to work on: no project, no configuration, no such file |
+| `8` | `Tool.InstallFailed` | the tab-completions or manpage could not be installed |
+| `9` | `Tool.NoUpgrade` | no newer release is available |
+| `10` | `Tool.UpgradeFailed` | the newer release could not be downloaded or staged |
+| `11` | `Tool.NoMachine` | no machine of that name is configured |
+| `12` | `Tool.RemoteFailed` | the connection to another machine could not be made |
+| `13` | `Tool.NoWeb` | the tool has no web front-end to serve |
+| `14` | `Tool.NotServing` | the web front-end was not being served |
+| `15` | `Tool.Unimplemented` | the feature is not implemented yet |
+| `16` | `Tool.NoCredential` | no credential of that name is configured |
+| `17` | `Tool.Misconfigured` | the configuration is not valid |
+| `18` | `Tool.Crashed` | the command failed unexpectedly |
+| `19`–`31` | | Pyrocosm's, for statuses to come |
+| `32`–`99` | | the tool's own |
+| `130` | `Tool.Aborted` | the command was interrupted |
+
+A tool does not declare a status for a condition which has one above, and its suite asserts
+that `Harness.statuses`, given every `Status` object the tool declares, finds nothing wrong:
+that each is within `32`–`99` and no two share a number.
+
 The version is not a constant in the code, where it drifts, but a `META-INF/pyrocosm/<name>/
 version` resource the tool's build writes: the version a release or snapshot is published as,
 when `<NAME>_RELEASE_VERSION` names it (the release and snapshot scripts both set it), else the
@@ -842,6 +873,10 @@ candidate can be tried in Fume or Flame before anything is tagged. Both overwrit
   `perihelion.Channel`, `clavichord.Keypress`, whose re-export widens its cases) is imported by
   name, with the reason stated where it is not obvious.
 - `Presentable` / `exhibit`; `portray` is the fallback verb.
+- A condition every tool has ends a command with one exit status, which is Pyrocosm's, in every
+  tool: the work found failures (`1`), the command line was not understood (`2`), there was
+  nothing to work on (`3`), the configuration is not valid (`17`), the command failed
+  unexpectedly (`18`). What only one tool can report is that tool's own, in `32`–`99`.
 
 ## Shared services
 
@@ -887,10 +922,11 @@ what is small and momentary; a peer connection for what is asked of a running to
 
 The conventions the tools share, decided 2026-11-02:
 
-- **Exit statuses.** `2` and `8`–`31` are Pyrocosm's (`Tool.UsageError`, `InstallFailed`,
-  `NoUpgrade`, `UpgradeFailed`, `NoMachine`, `RemoteFailed`, `NoWeb`, `NotServing`,
-  `Unimplemented`, `NoCredential`); a tool's own are `32`–`99`; `130` is a command the user
-  interrupted (`Tool.Aborted`).
+- **Exit statuses.** `1`, `2`, `3` and `8`–`31` are Pyrocosm's, the conditions every tool has
+  among them (`Tool.Failed`, `UsageError`, `Missing`, `Misconfigured`, `Crashed`); a tool's own
+  are `32`–`99`; `130` is a command the user interrupted (`Tool.Aborted`). The table is in "The
+  command line", above, and `Harness.statuses` is the check a tool's suite makes of its own.
+  (`1` and `3` became Pyrocosm's on 2026-12-28, when every tool's own moved into `32`–`99`.)
 - **Error codes.** Every error and diagnostic is named by a bolt code, the scheme of all of
   Propensive's projects: `↯/f.<subdivision>.<error>[.<variant>]` for Pyrocosm's and its tools',
   where each module of Pyrocosm (`Bolts.harness` 1 to `Bolts.cli` 14), then of each tool, is a
