@@ -285,10 +285,34 @@ object Tool:
   private def flagsOnly(arguments: List[Argument]): Boolean =
     arguments.all: (argument: Argument) => argument().starts(t"-")
 
-  // Reads (and so registers) a setting, for the same reason.
-  private def settingValue(setting: Setting of Text)(using Cli, Interpreter, Configurator)
+  // What a command line asks of the daemon's web front-end: to serve it, to stop serving it,
+  // or neither, which leaves the line to the application.
+  enum Serving:
+    case Start, Stop, Neither
+
+  // `serve` and `stop` are each matched once here, and so are each offered once as a command
+  // line is completed: matching a `Subcommand` suggests it, and an arm for `serve stop` before
+  // one for `serve` would offer `serve` twice.
+  private[pyrocosm] def serving(serve: Subcommand, arguments: List[Argument])(using Cli): Serving =
+    arguments match
+      case serve() :: rest =>
+        rest match
+          case Tool.ui.Stop() :: _  => Serving.Stop
+          case _ if flagsOnly(rest) => Serving.Start
+          case _                    => Serving.Neither
+
+      case _ =>
+        Serving.Neither
+
+  // Reads (and so registers) a setting, for the same reason. The values it may be given are
+  // offered for it, after it or after its `=`, as a command line is completed.
+  private def settingValue
+    ( setting:  Setting of Text,
+      values:   Text is Discoverable = Discoverable.noSuggestions[Text] )
+    ( using Cli, Interpreter, Configurator )
   :   Optional[Text] =
 
+    given Text is Discoverable = values
     setting()
 
   // The ports of the services launched in this daemon, by tool name and keyword, for the
@@ -361,7 +385,13 @@ object Tool:
   // Offers the configured machines' names at the argument after a swarm subcommand.
   private def suggestMachines(rest: List[Argument], known: List[Machine])(using Cli): Unit =
     rest.head.let: argument =>
-      val names: List[Suggestion] = known.map: machine => Suggestion(machine.name)
+      val names: List[Suggestion] = known.map: machine => Suggestion(machine.name, operand = true)
+      summon[Cli].suggest(argument, names, t"", t"")
+
+  // Offers the machines this one admitted by invitation, for the argument after `swarm revoke`.
+  private def suggestPeers(rest: List[Argument], admitted: List[Text])(using Cli): Unit =
+    rest.head.let: argument =>
+      val names: List[Suggestion] = admitted.map: name => Suggestion(name, operand = true)
       summon[Cli].suggest(argument, names, t"", t"")
 
   private def uptime(startTime: Long): Text = Timing.show(aviation.now().long - startTime)
@@ -534,101 +564,112 @@ object Tool:
 
             // The `swarm` subcommands: each arm reads what it needs through the non-inline
             // helpers and hands the work to `Swarming`, so that the inlined dispatch stays small.
-            case Tool.ui.Swarm() :: Tool.ui.Invite() :: _ =>
-              val port: Int =
-                Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                . or(Wire.port)
+            // `swarm` is matched once, and what follows it in a match of its own: matching a
+            // `Subcommand` suggests it, so an arm for each of `swarm`'s subcommands which began
+            // with `swarm` again would offer `swarm` once for every one of them.
+            case Tool.ui.Swarm() :: following =>
+              following match
+                case Tool.ui.Invite() :: _ =>
+                  val port: Int =
+                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
+                    . or(Wire.port)
 
-              val token: Optional[Text] = configurator.read(t"swarmToken")
-              val expires: Optional[Text] = Tool.settingValue(Tool.ui.Expires)
-              execute(tool.swarmInvite(port, token, expires))
+                  val token: Optional[Text] = configurator.read(t"swarmToken")
+                  val expires: Optional[Text] = Tool.settingValue(Tool.ui.Expires)
+                  execute(tool.swarmInvite(port, token, expires))
 
-            case Tool.ui.Swarm() :: Tool.ui.Join() :: rest =>
-              val words: List[Text] = rest.map: (argument: Argument) => argument()
-              execute(tool.swarmJoin(words))
+                case Tool.ui.Join() :: rest =>
+                  val words: List[Text] = rest.map: (argument: Argument) => argument()
+                  execute(tool.swarmJoin(words))
 
-            case Tool.ui.Swarm() :: Tool.ui.Listen() :: _ =>
-              val port: Int =
-                Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                . or(Wire.port)
+                case Tool.ui.Listen() :: _ =>
+                  val port: Int =
+                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
+                    . or(Wire.port)
 
-              val token: Optional[Text] = configurator.read(t"swarmToken")
-              execute(tool.swarmListen(port, token))
+                  val token: Optional[Text] = configurator.read(t"swarmToken")
+                  execute(tool.swarmListen(port, token))
 
-            case Tool.ui.Swarm() :: Tool.ui.Connect() :: rest =>
-              val known: List[Machine] = Swarming.machines(tool, directory)
-              Tool.suggestMachines(rest, known)
-              val words: List[Text] = rest.map: (argument: Argument) => argument()
-              execute(tool.swarmConnect(words, known))
+                case Tool.ui.Connect() :: rest =>
+                  val known: List[Machine] = Swarming.machines(tool, directory)
+                  Tool.suggestMachines(rest, known)
+                  val words: List[Text] = rest.map: (argument: Argument) => argument()
+                  execute(tool.swarmConnect(words, known))
 
-            case Tool.ui.Swarm() :: Tool.ui.Disconnect() :: rest =>
-              val known: List[Machine] = Swarming.machines(tool, directory)
-              Tool.suggestMachines(rest, known)
-              val words: List[Text] = rest.map: (argument: Argument) => argument()
-              execute(tool.swarmDisconnect(words))
+                case Tool.ui.Disconnect() :: rest =>
+                  val known: List[Machine] = Swarming.machines(tool, directory)
+                  Tool.suggestMachines(rest, known)
+                  val words: List[Text] = rest.map: (argument: Argument) => argument()
+                  execute(tool.swarmDisconnect(words))
 
-            case Tool.ui.Swarm() :: Tool.ui.Ping() :: rest =>
-              val known: List[Machine] = Swarming.machines(tool, directory)
-              Tool.suggestMachines(rest, known)
-              val words: List[Text] = rest.map: (argument: Argument) => argument()
-              execute(tool.swarmPing(words, known))
+                case Tool.ui.Ping() :: rest =>
+                  val known: List[Machine] = Swarming.machines(tool, directory)
+                  Tool.suggestMachines(rest, known)
+                  val words: List[Text] = rest.map: (argument: Argument) => argument()
+                  execute(tool.swarmPing(words, known))
 
-            case Tool.ui.Swarm() :: Tool.ui.Identity() :: _ =>
-              val port: Int =
-                Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                . or(Wire.port)
+                case Tool.ui.Identity() :: _ =>
+                  val port: Int =
+                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
+                    . or(Wire.port)
 
-              execute(tool.swarmIdentity(port))
+                  execute(tool.swarmIdentity(port))
 
-            case Tool.ui.Swarm() :: Tool.ui.Peers() :: _ =>
-              execute(tool.swarmPeers())
+                case Tool.ui.Peers() :: _ =>
+                  execute(tool.swarmPeers())
 
-            case Tool.ui.Swarm() :: Tool.ui.Revoke() :: rest =>
-              val words: List[Text] = rest.map: (argument: Argument) => argument()
-              execute(tool.swarmRevoke(words))
+                case Tool.ui.Revoke() :: rest =>
+                  Tool.suggestPeers(rest, Swarming.admitted(tool))
+                  val words: List[Text] = rest.map: (argument: Argument) => argument()
+                  execute(tool.swarmRevoke(words))
 
-            case Tool.ui.Swarm() :: Tool.ui.Log() :: _ =>
-              val follow: Boolean = Tool.flagPresent(Tool.ui.Follow)
-              val level: Log.Level = Swarming.level(Tool.settingValue(Tool.ui.Threshold))
-              execute(tool.swarmLog(follow, level))
+                case Tool.ui.Log() :: _ =>
+                  val follow: Boolean = Tool.flagPresent(Tool.ui.Follow)
 
-            case Tool.ui.Swarm() :: _ =>
-              execute(tool.swarmStatus())
+                  val level: Log.Level =
+                    Swarming.level(Tool.settingValue(Tool.ui.Threshold, Swarming.thresholds))
+
+                  execute(tool.swarmLog(follow, level))
+
+                case _ =>
+                  execute(tool.swarmStatus())
 
             case _ =>
               val upgrade: Subcommand = tool.upgradeCommand
               val serve: Subcommand = tool.serveCommand
 
-              arguments match
-                // `serve` alone, or with flags, is the daemon's; `serve` with a word after it
-                // which is not `stop` is the application's own, as `gallery serve repl` is.
-                case serve() :: Tool.ui.Stop() :: _ =>
-                  execute(tool.stopServing())
-
-                case serve() :: rest if Tool.flagsOnly(rest) =>
+              // `serve` alone, or with flags, is the daemon's, as `serve stop` is; `serve` with
+              // any other word after it is the application's own, as `gallery serve repl` is,
+              // and is left to its dispatch. Which it is, is asked once (`Tool.serving`).
+              Tool.serving(serve, arguments) match
+                case Tool.Serving.Start =>
                   val port: Optional[Int] =
                     Tool.settingValue(Tool.ui.Port).let: text => safely(text.as[Int])
 
                   execute(tool.startServing(port))
 
-                case upgrade() :: _ =>
-                  // The manifest is fetched afresh for a real invocation only — never for a
-                  // tab-completion — so that `upgrade` sees a release published since the daily
-                  // check. Two `execute` blocks, not one returning a three-way union of
-                  // statuses, which capture checking rejects (soundness#1811).
-                  cli match
-                    case _: Invocation => tool.refresh(force = true)
-                    case _             => ()
+                case Tool.Serving.Stop =>
+                  execute(tool.stopServing())
 
-                  // The release is tested for by type, and `Unset` falls through to the
-                  // default case: a value pattern for `Unset` is not seen, under
-                  // `-Ycheck-all-patmat`, to cover the opaque type `Unset`.
-                  tool.available match
-                    case release: Release => execute(tool.stage(release))
-                    case _                => execute(tool.noUpgrade())
+                case Tool.Serving.Neither => arguments match
+                  case upgrade() :: _ =>
+                    // The manifest is fetched afresh for a real invocation only — never for a
+                    // tab-completion — so that `upgrade` sees a release published since the daily
+                    // check. Two `execute` blocks, not one returning a three-way union of
+                    // statuses, which capture checking rejects (soundness#1811).
+                    cli match
+                      case _: Invocation => tool.refresh(force = true)
+                      case _             => ()
 
-                case _ =>
-                  dispatch
+                    // The release is tested for by type, and `Unset` falls through to the
+                    // default case: a value pattern for `Unset` is not seen, under
+                    // `-Ycheck-all-patmat`, to cover the opaque type `Unset`.
+                    tool.available match
+                      case release: Release => execute(tool.stage(release))
+                      case _                => execute(tool.noUpgrade())
+
+                  case _ =>
+                    dispatch
 
         case _ =>
           dispatch
