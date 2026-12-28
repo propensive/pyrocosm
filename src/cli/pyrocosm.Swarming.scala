@@ -48,6 +48,19 @@ object Swarming:
 
   def level(name: Optional[Text]): Log.Level = name.let(levels.at(_)).or(Log.Level.Info)
 
+  // The names `--log-level` takes, each with what is shown at it, as a command line being
+  // completed is offered them for its value.
+  val thresholds: Text is Discoverable = (operand, tab) =>
+    List
+      ( Suggestion(t"fine", t"every event", operand = true),
+        Suggestion(t"info", t"what the node does, and what is wrong; the default", operand = true),
+        Suggestion(t"warn", t"what may be wrong, and what is", operand = true),
+        Suggestion(t"fail", t"only what went wrong", operand = true) )
+
+  // The machines this daemon's node admitted by invitation, which `swarm revoke` may refuse.
+  def admitted(tool: Tool)(using Environment): List[Text] =
+    Swarm.of(tool.name).lay(List[Text]())(_.peers)
+
   // A length of time as `--expires` takes it: a number and a unit, `s`, `m`, `h` or `d`.
   def lifetime(text: Text): Optional[Duration] = Timing.parse(text)
 
