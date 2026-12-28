@@ -446,6 +446,10 @@ extends Frontend:
       try
         mode match
           case Tui.Occupancy.Fullscreen =>
+            // The alternate screen's sequences are written to the terminal's `Stdio`, which is
+            // what the feature takes: the terminal itself is left to the form.
+            given stdio: Stdio = terminal.stdio
+
             caps.unsafe.unsafeAssumeSeparate:
               profanity.terminalFeatures.alternateScreenFeature:
                 val root = Tui.Screen(terminal)

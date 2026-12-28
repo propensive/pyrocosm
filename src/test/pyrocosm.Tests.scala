@@ -88,7 +88,9 @@ object Tests extends Suite(m"Pyrocosm tests"):
   // pyrocosm.Tests`), through the harness every tool's is.
   def main(args: scala.Array[String]): Unit = Harness.main(args, Tests, SwarmTests, ServicesTests, CompilerTests, GraftTests, ActionsTests, ItemTests, ScrollTests, BandTests, DiagnosticTests)
 
-  def run(): Unit =
+  // The first tests, which share nothing with the rest, are a method of their own: with them,
+  // `run` would be larger than the 64 kB the JVM allows a method.
+  private def model(): Unit =
     test(m"a live cell's assignment publishes the value"):
       val live = Live(1)
       live() = 2
@@ -374,6 +376,9 @@ object Tests extends Suite(m"Pyrocosm tests"):
       (interface.cells.size, !interface.cells.filter(_.eq(interface.activities)).nil)
 
     . assert(_ == (4, true))
+
+  def run(): Unit =
+    model()
 
     val tree: Twig =
       Twig.Branch(List(Twig.Leaf(t"a"), Twig.Branch(List(Twig.Leaf(t"b"), Twig.Leaf(t"c")))))
@@ -2960,6 +2965,12 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
     . assert(_ == true)
 
+    editing(renderer)
+    services()
+
+  // The tests of the code field and of versioned text, with `run`'s renderer: a method of their
+  // own for `run`'s size, as `model` is.
+  private def editing(renderer: TerminalRenderer): Unit =
     // ── The code field ────────────────────────────────────────────────────────────────────
 
     def codeField(value: Text, prompt: List[Inline]): CodeField =
@@ -3188,6 +3199,9 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
     . assert(_ == List(t"a@1", t"@2", t"submit:a"))
 
+  // The suites of what a tool is given: its notes, its command line, its releases, its
+  // credentials and the machines it reaches.
+  private def services(): Unit =
     // ── Git notes ─────────────────────────────────────────────────────────────────────────
 
     suite(m"Notes"):
