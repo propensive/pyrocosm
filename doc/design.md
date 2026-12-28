@@ -391,11 +391,12 @@ daemon invocations, so an edit is honoured by the next command: the repository's
 (`~/.config/<name>/config.tel`). Both feed the `Configurator` cascade a `Setting` reads — flag,
 then `<name>.*` property, `<NAME>_*` variable, repository file, user file — under the rules fume
 established: a setting's camelCase name is a kebab-case keyword, a bare keyword reads as
-`true`, and a repeated keyword's atoms join with `:`. Two keywords `Tool` reads itself, for a
-tool with a web front-end: `port`, and a bare `serve`, which launches the front-end when the
-daemon starts (that is, on the first real invocation, under the daemon's own monitor, so it
-outlives the client that happened to start it) and keeps it until `quit`. Two settings are the
-user's rather than a tool's, and are read last of all from
+`true`, a repeated keyword's atoms join with `:`, and a keyword with children is a block (a
+`machine`, a `credential`) and no setting's value, even a setting of the same name. Two
+keywords `Tool` reads itself, for a tool with a web front-end: `port`, and a bare `serve`, which
+launches the front-end when the daemon starts (that is, on the first real invocation, under the
+daemon's own monitor, so it outlives the client that happened to start it) and keeps it until
+`quit`. Two settings are the user's rather than a tool's, and are read last of all from
 `$XDG_CONFIG_HOME/pyrocosm/config.tel`, which every tool shares: `language`, the language the
 user reads in; and `editor-link`, the URL a place in a file is linked by (`Editor`), which a
 diagnostic's line number in a terminal is a link to. It is a template with `{path}`, `{line}`

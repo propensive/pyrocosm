@@ -3515,6 +3515,40 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
         . check(_ == t"3000")
 
+        // A `machine` block declares a machine; it is not the value of a setting called `machine`.
+        test(m"a block is not read as the setting of its keyword"):
+          put(project, t".pyrocosm/demo/config.tel", t"tel 1.0\nmachine farm\n  port 1\n")
+          demo.configurator(nested).read(t"machine")
+
+        . check(_ == Unset)
+
+        test(m"a keyword with an atom and no children is still a setting"):
+          put(project, t".pyrocosm/demo/config.tel", t"tel 1.0\nmachine farm\n")
+          demo.configurator(nested).read(t"machine")
+
+        . check(_ == t"farm")
+
+        test(m"a block beside a setting of its keyword leaves the setting its value"):
+          val content: Text = t"tel 1.0\nmachine farm\n  port 1\n\nmachine barn\n"
+          put(project, t".pyrocosm/demo/config.tel", content)
+          demo.configurator(nested).read(t"machine")
+
+        . check(_ == t"barn")
+
+        test(m"a bare keyword beside a block still reads as true"):
+          val content: Text = t"tel 1.0\nmachine farm\n  port 1\n\nlisten\n"
+          put(project, t".pyrocosm/demo/config.tel", content)
+          demo.configurator(nested).read(t"listen")
+
+        . check(_ == t"true")
+
+        test(m"two fields without children still join their atoms"):
+          val content: Text = t"tel 1.0\nmachine farm\n  port 1\n\nmachine barn\nmachine byre\n"
+          put(project, t".pyrocosm/demo/config.tel", content)
+          demo.configurator(nested).read(t"machine")
+
+        . check(_ == t"barn:byre")
+
         test(m"a build that wrote no version resource has an unknown version"):
           demo.version
 

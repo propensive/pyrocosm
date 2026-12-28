@@ -241,12 +241,15 @@ object Tool:
   private val checkInterval: Duration = 24.0*60.0*60.0*Second
 
   // A configuration source for the `Setting` cascade over one document: keyed by the setting's
-  // canonical camelCase name, translated to its kebab-case TEL keyword, and applying the three
-  // value rules above. The document is already resolved, so the configurator captures nothing.
+  // canonical camelCase name, translated to its kebab-case TEL keyword, and applying the four
+  // value rules below. A field with children is a block, and no setting's value: a `machine` or
+  // a `credential` declared in a tool's file would otherwise also be that tool's setting of the
+  // same name. The document is already resolved, so the configurator captures nothing.
   private def configurator(document: Optional[Tel]): Configurator =
     name =>
       document.let: tel =>
-        val matches: List[Tel] = tel.fields(name.uncamel.kebab).to[List]
+        val matches: List[Tel] =
+          tel.fields(name.uncamel.kebab).to[List].filter(_.childCompounds.length == 0)
 
         if matches.nil then Unset else
           val atoms = matches.map(_.primaryAtom).filter(_ != t"")
@@ -1300,12 +1303,15 @@ object Tool:
 // variable and a `<name>.`-prefixed system property.
 //
 // The SCHEMA of a `config.tel` is the settings themselves: each `Setting`'s camelCase name
-// maps to a kebab-case TEL keyword (the same derivation as its `--flag`). Three value rules:
+// maps to a kebab-case TEL keyword (the same derivation as its `--flag`). Four value rules:
 //
 //   classpath out/tests.jar     # a keyword with an atom: the setting's value is that atom
 //   fail-fast                   # a bare keyword (a TEL flag): reads as `true`
 //   classpath out/util.jar      # a REPEATED keyword: the atoms join with ':', so a multi-entry
 //                               # classpath is written one entry per line
+//   machine farm                # a keyword with CHILDREN is a block, which Pyrocosm or the tool
+//     port 8421                 # reads for itself (`Machine`, `Credential`), and never the
+//                               # value of a setting, even one of the same name
 //
 // Two keywords are read by `Tool` itself, for a tool with a `web` front-end: `port` is the
 // port it serves on, and a bare `serve` asks for the front-end to be launched when the daemon
