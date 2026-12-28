@@ -84,6 +84,48 @@ project f pyrocosm
   subdivision 12 web
   subdivision 13 hub
   subdivision 14 cli
+    error 1 usage
+      summary  The command line is not understood: an unknown subcommand or option, or an operand which is missing or is one too many
+      source src/cli/pyrocosm.Tool.scala
+    error 2 unimplemented
+      summary  A subcommand or a feature is not implemented yet
+      source src/cli/pyrocosm.Tool.scala
+    error 3 no-web
+      summary  The tool has no web front-end to serve
+      source src/cli/pyrocosm.Tool.scala
+    error 4 not-serving
+      summary  The web front-end which was to be stopped is not being served
+      source src/cli/pyrocosm.Tool.scala
+    error 5 no-machine
+      summary  No machine of the name given is configured
+      source src/cli/pyrocosm.Tool.scala
+    error 6 no-credential
+      summary  No credential of the name given is configured, or none of its sources gives a value
+      source src/cli/pyrocosm.Tool.scala
+    error 7 install-failed
+      summary  The tab-completions or the manpage cannot be installed; a failure on account of a coded error carries that error's code
+      source src/cli/pyrocosm.Tool.scala
+      variant 1 unwritable
+        summary  no writable location is found for the manpage
+    error 8 upgrade-failed
+      summary  A newer release cannot be put in place of the running executable
+      source src/cli/pyrocosm.Tool.scala
+      variant 1 unkeyed
+        summary  the executable has no key to verify a release with, and can only be reinstalled
+      variant 2 no-executable
+        summary  the release has no executable for this platform
+      variant 3 corrupt
+        summary  the download fails, or does not have the digest the release promises
+      variant 4 unstaged
+        summary  the downloaded executable cannot be staged for the launcher
+      variant 5 unapplied
+        summary  the launcher does not apply the staged executable
+    error 9 no-upgrade
+      summary  No release newer than the running one is known
+      source src/cli/pyrocosm.Tool.scala
+    error 10 no-node
+      summary  The daemon has no node on the swarm
+      source src/cli/pyrocosm.Swarming.scala
 
   # fever
   subdivision 15 fever-core

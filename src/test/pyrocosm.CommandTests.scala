@@ -22,13 +22,61 @@
                                                                                                   */
 package pyrocosm
 
+import java.io as ji
+
 import soundness.*
 
 import proscenium.List
 
 // What every tool's command line shares, where it can be asked without a daemon: the exit
-// statuses which are Pyrocosm's and the check a tool's suite makes of its own.
+// statuses which are Pyrocosm's and the check a tool's suite makes of its own; which lines ask
+// for help, and of what; and how a tool says that a command line was not understood.
 object CommandTests extends Suite(m"Pyrocosm command-line tests"):
+  // What a tool prints, to standard output and to standard error, each as its lines.
+  private def printed(run: Stdio ?=> Unit): (List[Text], List[Text]) =
+    val plain: Termcap = new Termcap:
+      def ansi: Boolean = false
+      def color: ColorDepth = ColorDepth.NoColor
+
+    val output = ji.ByteArrayOutputStream()
+    val error = ji.ByteArrayOutputStream()
+    val out = ji.PrintStream(output, true, "UTF-8")
+    val err = ji.PrintStream(error, true, "UTF-8")
+    run(using Stdio(out, err, null, plain))
+    out.flush()
+    err.flush()
+
+    def lines(bytes: ji.ByteArrayOutputStream): List[Text] =
+      String(bytes.toByteArray, "UTF-8").nn.tt.cut(t"\n").to[List].filter(_ != t"")
+
+    (lines(output), lines(error))
+
+  private val demo: Tool = Tool(t"demo", prose = t"A tool.")
+
+  // A help tree as a tool's is: two subcommands of its own, one with a subcommand, and the
+  // standard `swarm` with its `ping`; `upgrade` is hidden, and so not in it.
+  private val tree: Help =
+    Help
+      ( t"demo",
+        Unset,
+        Nil,
+        List
+          ( Help(t"run", t"run a script", Nil, Nil),
+            Help(t"cache", Unset, Nil, List(Help(t"clear", Unset, Nil, Nil))),
+            Help(t"swarm", Unset, Nil, List(Help(t"ping", Unset, Nil, Nil))) ) )
+
+  private def viewed(words: Text*): Optional[Text] =
+    Tool.helpView(tree, List(words*)).let(_.command)
+
+  // A command's flags and settings: two which take a value, one of them a setting with a short
+  // form, and two which take none.
+  private val Port: Setting of Text = Setting[Text](t"port", t"the port", List('p'))
+  private val Tag: Flag of Text = Flag[Text]("tag", true, List('t'), "a tag")
+  private val Force: Flag of Unit = Flag[Unit]("force", false, List('f'), "do it anyway")
+  private val DryRun: Flag of Unit = Flag[Unit]("dry-run", false, List('n'), "do nothing")
+
+  private def arguments(words: Text*): List[Argument] = Cli.arguments(List(words*))
+
   // Statuses as a tool would declare them: two in order, one below the range, one above it, and
   // one with the number of another.
   object Unbuilt extends Status(32, t"the project was not built")
@@ -38,6 +86,138 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
   object Twin extends Status(33, t"the project was not packaged")
 
   def run(): Unit =
+    suite(m"Help"):
+      test(m"`--help` and `-h`, first on the line, ask about the tool"):
+        (Tool.helpFlagged(List(t"--help")), Tool.helpFlagged(List(t"-h", t"run")))
+
+      . assert(_ == (Nil, Nil))
+
+      test(m"either, straight after some words, asks about those words"):
+        ( Tool.helpFlagged(List(t"run", t"--help")),
+          Tool.helpFlagged(List(t"cache", t"clear", t"-h", t"--force")) )
+
+      . assert(_ == (List(t"run"), List(t"cache", t"clear")))
+
+      test(m"a line with no flag, or whose first flag is another, does not ask"):
+        ( Tool.helpFlagged(Nil), Tool.helpFlagged(List(t"run", t"script.scala")),
+          Tool.helpFlagged(List(t"--force", t"--help")),
+          Tool.helpFlagged(List(t"run", t"-f", t"-h")) )
+
+      . assert(_ == (Unset, Unset, Unset, Unset))
+
+      test(m"`help` is not a flag: the subcommand is matched as any other is"):
+        Tool.helpFlagged(List(t"help", t"run"))
+
+      . assert(_ == Unset)
+
+      test(m"the view from no words is the tool's, and from a subcommand's words is its own"):
+        (viewed(), viewed(t"run"), viewed(t"cache", t"clear"))
+
+      . assert(_ == (t"demo", t"demo run", t"demo cache clear"))
+
+      test(m"words which are not a subcommand have no view, so a flag after them is theirs"):
+        (viewed(t"script.scala"), viewed(t"run", t"script.scala"), viewed(t"cache", t"all"))
+
+      . assert(_ == (Unset, Unset, Unset))
+
+      test(m"a standard subcommand is viewed from as far as the tree goes, hidden or not"):
+        (viewed(t"upgrade"), viewed(t"swarm", t"ping", t"farm"), viewed(t"serve", t"stop"))
+
+      . assert(_ == (t"demo", t"demo swarm ping", t"demo"))
+
+    suite(m"Usage"):
+      test(m"the reserved first words are the standard subcommands, `help` among them"):
+        List(t"about", t"help", t"install", t"quit", t"serve", t"swarm", t"upgrade", t"stop")
+        . map(Tool.reserved.has(_))
+
+      . assert(_ == List(true, true, true, true, true, true, true, false))
+
+      test(m"a misuse is said on standard error, after the tool's name and the code"):
+        printed(demo.misuse(t"demo run <file>"))
+
+      . assert(_ == (Nil, List(t"demo: ↯/f.14.1 usage: demo run <file>")))
+
+      test(m"a misuse names the options the command does not take"):
+        ( printed(demo.misuse(t"demo run <file>", List(t"--fast")))(1),
+          printed(demo.misuse(t"demo run <file>", List(t"--fast", t"-x")))(1) )
+
+      . assert: lines =>
+          val one: Text = t"demo: ↯/f.14.1 unknown option --fast; usage: demo run <file>"
+          val two: Text = t"demo: ↯/f.14.1 unknown options --fast, -x; usage: demo run <file>"
+          lines == (List(one), List(two))
+
+      test(m"a misuse is a usage error, and what is not implemented is `Unimplemented`"):
+        var statuses: List[Int] = Nil
+
+        printed:
+          val misused: Int = demo.misuse(t"demo").code
+          statuses = List(misused, demo.unimplemented(t"`demo lsp`").code)
+
+        statuses
+
+      . assert(_ == List(2, 15))
+
+      test(m"what is not implemented is said so, with its own code"):
+        printed(demo.unimplemented(t"`demo lsp`"))
+
+      . assert(_ == (Nil, List(t"demo: ↯/f.14.2 `demo lsp` is not implemented yet")))
+
+      test(m"usage lists a tool's subcommands, then the standard ones, on standard error"):
+        val (output, error) = printed(demo.usage(List(Subcommand("run", "run a script"))))
+
+        error match
+          case first :: listed => (output, first, listed.map(_.trim.cut(t" ").head))
+          case _               => (output, t"", Nil)
+
+      . assert: usage =>
+          val names: List[Text] =
+            List(t"run", t"help", t"about", t"install", t"quit", t"upgrade", t"swarm")
+
+          usage == (Nil, t"demo: ↯/f.14.1 usage: demo <subcommand>", names)
+
+      test(m"a tool with no machine or credential of a name says which, with its code"):
+        printed:
+          demo.unconfigured(t"farm")
+          demo.uncredentialed(t"anthropic")
+
+      . assert: lines =>
+          val machine: Text = t"demo: ↯/f.14.5 no machine named farm is configured"
+          val credential: Text = t"demo: ↯/f.14.6 no credential named anthropic is configured"
+          lines == (Nil, List(machine, credential))
+
+    suite(m"Options a command does not take"):
+      test(m"a line of the options a command takes, and operands, has no strays"):
+        arguments(t"a.txt", t"--port", t"80", t"-f", t"--tag=x", t"-n", t"b.txt")
+        . strays(List(Port, Tag, Force, DryRun))
+
+      . assert(_ == Nil)
+
+      test(m"an option the command does not take is a stray, long or short, as it is written"):
+        arguments(t"--fast", t"a.txt", t"-x", t"--force").strays(List(Force))
+
+      . assert(_ == List(t"--fast", t"-x"))
+
+      test(m"an option given a value in the same word is known by its flag"):
+        ( arguments(t"--port=80", t"-p80", t"--tag=a=b").strays(List(Port, Tag)),
+          arguments(t"--depth=3", t"-d3").strays(List(Port, Tag)) )
+
+      . assert(_ == (Nil, List(t"--depth", t"-d")))
+
+      test(m"a stray is named once, however often it is written"):
+        arguments(t"-x", t"--fast", t"-x", t"--fast=1").strays(Nil)
+
+      . assert(_ == List(t"-x", t"--fast"))
+
+      test(m"nothing after `--` is an option, and neither is `-` alone"):
+        arguments(t"-", t"--force", t"--", t"--fast", t"-x").strays(List(Force))
+
+      . assert(_ == Nil)
+
+      test(m"a setting is taken by its kebab-case flag"):
+        arguments(t"--dry-run", t"--dryRun").strays(List(DryRun))
+
+      . assert(_ == List(t"--dryRun"))
+
     suite(m"Exit statuses"):
       test(m"the statuses of the conditions every tool has are Pyrocosm's"):
         List(Tool.Failed, Tool.UsageError, Tool.Missing, Tool.Misconfigured, Tool.Crashed)

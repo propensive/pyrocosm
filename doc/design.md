@@ -368,6 +368,11 @@ serve, if any. The tool's own subcommands, flags and tab-completions are defined
 before; `Tool.standard` wraps the dispatch and handles the standard subcommands first, falling
 through to the tool's `arguments match` otherwise:
 
+- `<name> help` prints how the tool is used: its subcommands and their options, and the exit
+  statuses it can end with. `<name> help <subcommand…>` prints the same of one subcommand, and
+  so does `--help` or `-h` straight after its words (`<name> swarm ping --help`), or first on
+  the line for the tool itself. It is the tree the manpage is written from, as a terminal shows
+  it (exoskeleton's `Help.teletype`), so the two cannot disagree.
 - `<name> about` prints the name and version, the executable, the daemon's pid and uptime, and
   the configuration files consulted, the user's own and the three every tool shares, each
   marked absent when it is; `<name> --version` (or `-v`) prints the version alone.
@@ -383,7 +388,28 @@ through to the tool's `arguments match` otherwise:
 
 Matching a `Subcommand` also suggests it, so the standard subcommands are tab-completed
 alongside the tool's own. `--version` is read only when the first argument is a flag, so it is
-offered for `<name> -<TAB>` without being attached to every subcommand.
+offered for `<name> -<TAB>` without being attached to every subcommand. The first words which
+are every tool's are `Tool.reserved`, made from the same list (`Tool.ui.standard`) `Tool#usage`
+prints, for a tool which lets its users name things a command line may begin with.
+
+What a command line means, and where a command prints, is the same in every tool:
+
+- **Help is not an error.** `help`, `--help` and `-h` print on standard output and end with
+  status `0`. A `--help` is the tool's only first on the line or straight after the words of a
+  subcommand: after an operand it is the operand's, so `fever script.scala --help` gives the
+  flag to the script.
+- **A mistake is a usage error.** An unknown subcommand, an option the command does not take,
+  and an operand which is missing or one too many each end with `Tool.UsageError` (`2`), said
+  on standard error in one form, `<name>: ↯/f.14.1 usage: <synopsis>`, by `Tool#misuse`; an
+  option which is not taken is named before the synopsis. Nothing is silently dropped: a
+  command gives the options it takes to `arguments.strays`, and misuses what that finds.
+- **Standard output is for results.** What a command was asked for goes to standard output;
+  diagnostics, progress, usage errors and failures go to standard error, each failure after
+  the tool's name and its code (`Tool#complain`), so that a pipeline reads only results.
+- **A tool keeps its bare action.** What a tool does with no arguments is its own: Flame opens
+  a REPL, Flare checks, Fume runs the tests, and the others print their usage. A flag first on
+  the line belongs to that action, so `fume -c x.jar` is `fume run -c x.jar`; only `--version`,
+  `--help` and their short forms are every tool's there.
 
 Configuration comes from two TEL files, and `Tool` locates, parses and stat-caches both across
 daemon invocations, so an edit is honoured by the next command: the repository's
@@ -873,6 +899,11 @@ candidate can be tried in Fume or Flame before anything is tagged. Both overwrit
   `perihelion.Channel`, `clavichord.Keypress`, whose re-export widens its cases) is imported by
   name, with the reason stated where it is not obvious.
 - `Presentable` / `exhibit`; `portray` is the fallback verb.
+- Help is asked for with `help`, `--help` or `-h`, is printed on standard output, and ends with
+  status `0`; an unknown subcommand or option is a usage error, on standard error, with status
+  `2`. Results go to standard output, and diagnostics, progress, usage errors and failures to
+  standard error. A tool keeps what it does with no arguments, and a flag first on the line
+  belongs to that.
 - A condition every tool has ends a command with one exit status, which is Pyrocosm's, in every
   tool: the work found failures (`1`), the command line was not understood (`2`), there was
   nothing to work on (`3`), the configuration is not valid (`17`), the command failed
@@ -893,7 +924,9 @@ kept until its file changes, and `Memo.document`, every configuration file read 
 `Timing` (durations) — and `pyrocosm-harness` the plain-`java`
 runner of a tool's own suite. The `cli` module holds the rest: `ambient` (the execute wrapper
 every dispatch arm uses), `Tool.stdio` (the streams it prints through), `Tool.usage` (generated
-from the subcommands), `Tool.columns`, `Tool.project` (root, resolution, entries, atoms),
+from the subcommands), `Tool#misuse`, `unimplemented` and `complain` (a mistake or a failure, in
+one form, on standard error), `arguments.strays` (the options a command does not take),
+`Tool.reserved`, `Tool.columns`, `Tool.project` (root, resolution, entries, atoms),
 `Tool.cacheDirectory`/`stateDirectory`/`runtimeDirectory`/`projectCache`, `Resources`,
 `Attend.until` (the wait for Ctrl+C),
 `Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves, with its ticker),

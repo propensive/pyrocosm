@@ -180,6 +180,11 @@ object Tool:
     val Version = Flag[Unit]("version", false, List('v'), "show the version")
     val Force = Flag[Unit]("force", false, List('f'), "overwrite an installed manpage")
 
+    // `help`, and `help` with the words of a subcommand, show what the manpage says of it;
+    // `--help` or `-h`, first on the line or straight after those words, shows the same.
+    val Help = Subcommand("help", "show how this tool, or one of its subcommands, is used")
+    val HelpFlag = Flag[Unit]("help", false, List('h'), "show how this tool is used")
+
     // The swarm every tool's daemon is a node of (`Swarm`), and the subcommands of `swarm`.
     val Swarm =
       Subcommand("swarm", "see the other Pyrocosm tools running, here and on other machines")
@@ -220,6 +225,48 @@ object Tool:
 
       new Setting(t"swarmPort", Flag[Text](t"port", false, List('p'), description), Unset):
         type Topic = Text
+
+    // Every standard subcommand a command line may begin with, in the order `usage` lists
+    // them: the one list `usage` and `reserved` are made from. `Serve` is listed only for a
+    // tool with a web front-end, and is reserved for every tool. Last here, after every
+    // subcommand it names has been made.
+    val standard: List[Subcommand] = List(Help, About, Install, Quit, Upgrade, Swarm, Serve)
+
+  // The first words which are every tool's, by name: `about`, `help`, `install`, `quit`,
+  // `serve`, `swarm` and `upgrade`. A tool which lets its users name things of their own that
+  // a command line may begin with (a profile, a command of a build) refuses these names.
+  val reserved: Set[Text] = ui.standard.map(_.name).to[Set]
+
+  // Where a command line asks for help with a flag: the words before its first flag, if that
+  // flag is `--help` or `-h`. `fever --help` asks about `fever` and `fever run -h` about
+  // `fever run`; `fever --force -h` does not ask, and neither does a line with no flag.
+  // Whether the words are a subcommand, and the flag so the tool's rather than an operand's
+  // (`fever script.scala --help` is the script's), is for whoever has the help to say.
+  private[pyrocosm] def helpFlagged(words: List[Text]): Optional[List[Text]] =
+    def recur(words: List[Text], before: List[Text]): Optional[List[Text]] = words match
+      case word :: more =>
+        if word == t"--help" || word == t"-h" then before.reverse
+        else if word.starts(t"-") then Unset
+        else recur(more, word :: before)
+
+      case _ =>
+        Unset
+
+    recur(words, Nil)
+
+  // The view of a help tree from the subcommand at `path`. Where there is no such subcommand
+  // and the path begins with a standard one, it is the view from as far along the path as
+  // there is one, so that `upgrade --help` and `swarm ping farm -h` are answered with help, and
+  // never by upgrading or pinging: a standard subcommand may be hidden, and so not in the tree
+  // (`upgrade` while no release is newer), or be followed by an operand.
+  private[pyrocosm] def helpView(tree: Help, path: List[Text]): Optional[Help] =
+    def recur(path: List[Text]): Optional[Help] =
+      tree.local(path).or:
+        path match
+          case head :: _ if reserved.has(head) => recur(path.reverse.skip(1).reverse)
+          case _                               => Unset
+
+    recur(path)
 
   // A configuration file's document, kept until the file changes (`Memo.document`), so that an
   // edit is honoured by the very next command with no daemon restart.
@@ -536,6 +583,12 @@ object Tool:
     // being attached to every subcommand. An application with a flag-first arm of its own still
     // sees
     // its invocation, since only a present `--version` is consumed here.
+    //
+    // HELP is answered before anything else: `<name> help [subcommand...]`, and `--help` or `-h`
+    // first on the line or straight after the words of a subcommand, print what the manpage
+    // says of it, from the same tree, on standard output, and end with status 0. A `--help`
+    // after anything which is not a subcommand is not taken: it is an operand's, or the
+    // application's to refuse.
     // `inline`, so that `dispatch` is expanded in place: as a closure it would capture the
     // `Cli` and `Resident` that are also passed here, which separation checking (on in
     // the tools' builds) rejects. The flags are read through `present`, below, and never here.
@@ -562,17 +615,32 @@ object Tool:
       // the cursor takes precedence over the flag list, so trying them at `<name> --ver<TAB>`
       // would hide the flags. An empty head (the word being completed, or the help tree's probe
       // of the root) registers the flag too, for the manpage, but is never a present flag.
+      // `--help` is registered in the same places, and read by where it stands, before any of
+      // this (`flaggedHelp`): a flag is present wherever on the line it is, and a `--help`
+      // after an operand is not the tool's.
+      val help: Optional[Help] = tool.flaggedHelp
+
       arguments match
+        case _ if help.present =>
+          execute(tool.explain(help))
+
         case Argument(head) :: _ if head.starts(t"-") =>
+          Tool.flagPresent(Tool.ui.HelpFlag)
           val version: Boolean = Tool.flagPresent(Tool.ui.Version)
           if version then execute(tool.showVersion()) else dispatch
 
         case Argument(head) :: rest =>
-          if head == t"" then Tool.ui.Version()
+          if head == t"" then
+            Tool.ui.Version()
+            Tool.ui.HelpFlag()
 
           arguments match
             case Tool.ui.About() :: _ =>
               execute(tool.about(directory))
+
+            case Tool.ui.Help() :: rest =>
+              val words: List[Text] = rest.map: (argument: Argument) => argument()
+              execute(tool.describe(words))
 
             case Tool.ui.Install() :: _ =>
               val force: Boolean = Tool.flagPresent(Tool.ui.Force)
@@ -855,12 +923,47 @@ object Tool:
 
       Project(root, file, file.let(Tool.document(_)))
 
-    // The usage a tool prints when its command line is not understood: its own subcommands,
-    // then the standard ones, each with its description, as `--help` would list them.
+    // How every tool says that something is wrong: on standard error, the tool's name, the
+    // code of what is wrong, and a sentence. Usage errors, failures and diagnostics alike are
+    // said so, and never on standard output, which is for what a command was asked for.
+    def complain(code: fulminate.Bolt, message: Text)(using Stdio): Unit =
+      Err.println(t"${tool.name}: ${code.label} $message")
+
+    // A command line which was not understood, `↯/f.14.1`: an unknown subcommand, an operand
+    // which is missing or one too many, or options the command does not take (`strays`, as
+    // `arguments.strays` finds them), which are named before the `synopsis` of how the command
+    // is written, `fever run <file> [arguments...]`.
+    def misuse(synopsis: Text, strays: List[Text] = Nil)(using Stdio): Tool.UsageError.type =
+      val unknown: Text = strays match
+        case _ :: _ :: _ => t"unknown options ${strays.join(t", ")}; "
+        case stray :: _  => t"unknown option $stray; "
+        case _           => t""
+
+      tool.complain(CliBolts(CliBolts.usage), t"${unknown}usage: $synopsis")
+      Tool.UsageError
+
+    // A subcommand or a feature which is not implemented yet, `↯/f.14.2`: `what` is the subject
+    // of the sentence, as `fever compile` is.
+    def unimplemented(what: Text)(using Stdio): Tool.Unimplemented.type =
+      tool.complain(CliBolts(CliBolts.unimplemented), t"$what is not implemented yet")
+      Tool.Unimplemented
+
+    // A machine a command names which no configuration declares, `↯/f.14.5`.
+    def unconfigured(name: Text)(using Stdio): Tool.NoMachine.type =
+      tool.complain(CliBolts(CliBolts.noMachine), t"no machine named $name is configured")
+      Tool.NoMachine
+
+    // A credential a command needs and `credential` did not yield, `↯/f.14.6`.
+    def uncredentialed(name: Text)(using Stdio): Tool.NoCredential.type =
+      tool.complain(CliBolts(CliBolts.noCredential), t"no credential named $name is configured")
+      Tool.NoCredential
+
+    // The usage a tool prints when its command line is not understood, as a misuse of it: its
+    // own subcommands, then the standard ones (`Tool.ui.standard`), each with its description.
+    // `<name> help` lists the same, with their options, and is not an error.
     def usage(own: List[Subcommand])(using Stdio): Tool.UsageError.type =
-      val standard: List[Subcommand] =
-        List(Tool.ui.About, Tool.ui.Install, Tool.ui.Quit, Tool.ui.Upgrade, Tool.ui.Swarm) +
-          (if tool.web.present then List(Tool.ui.Serve) else Nil)
+      val standard: List[Subcommand] = Tool.ui.standard.filter: subcommand =>
+        subcommand != Tool.ui.Serve || tool.web.present
 
       val all: List[Subcommand] = own + standard
       val width: Int = all.map(_.name.length).fold(0)(_.max(_))
@@ -872,14 +975,64 @@ object Tool:
 
       import textMetrics.uniformMetric
 
-      Out.println(t"Usage: ${tool.name} <subcommand>")
-      Out.println(t"")
+      tool.misuse(t"${tool.name} <subcommand>")
+      Err.println(t"")
 
       all.each: subcommand =>
         val line: Text = t"  ${subcommand.name.pad(width + 4)}${description(subcommand)}"
-        Out.println(line)
+        Err.println(line)
 
       Tool.UsageError
+
+    // The help a command line asks for with `--help` or `-h`: the tool's own, or that of the
+    // subcommand whose words the flag follows. `Unset` where the line does not ask, or where
+    // what is before the flag is not a subcommand, when the flag is left to the application.
+    // Only an invocation is answered: the help tree is made by running the dispatch again as a
+    // completion, for each subcommand, and those runs must not ask for it in turn.
+    private def flaggedHelp(using cli: Cli, resident: Resident): Optional[Help] =
+      cli match
+        case _: Invocation =>
+          val words: List[Text] = cli.arguments.map: (argument: Argument) => argument()
+          Tool.helpFlagged(words).let(tool.help(_))
+
+        case _ =>
+          Unset
+
+    // The help tree, which is the manpage's, as seen from the subcommand at `path`
+    // (`Tool.helpView`); the tool's own opens with its prose, as its manpage does. A
+    // subcommand's view has the options of what is above it, and `--version` is left out of
+    // it: it is read first on the line and nowhere else.
+    private def help(path: List[Text])(using resident: Resident): Optional[Help] =
+      val tree: Help = resident.help().copy(description = tool.prose)
+      val version: Text = Flag.serialize(Tool.ui.Version.name)
+
+      Tool.helpView(tree, path).let: view =>
+        if view.command == tree.command then view
+        else view.copy(parameters = view.parameters.filter(_.name != version))
+
+    // Prints help, on standard output, at the width everything else is printed at. The help is
+    // always there, since `standard` asks for this only when it is, in a guard which cannot
+    // bind it.
+    private def explain(help: Optional[Help])
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
+    :   Exit =
+
+      given Stdio = Tool.stdio
+      val width: Int = Medium.columns(invocation.termcap)
+      help.let: help => Out.println(help.teletype(width))
+      Exit.Ok
+
+    // `<name> help [subcommand...]`: the help of the tool, or of the subcommand the words
+    // name. Words which name none are a misuse.
+    private def describe(words: List[Text])
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
+    :   Exit | Tool.UsageError.type =
+
+      given Stdio = Tool.stdio
+
+      tool.help(words.filter(!_.starts(t"-"))) match
+        case help: Help => tool.explain(help)
+        case _          => tool.misuse(t"${tool.name} help [subcommand...]")
 
     // The width to render at: the terminal's, from `COLUMNS` in the invocation's environment
     // when it is set, else 100 where nothing says; and never more than 160 (`Medium.columns`,
@@ -906,7 +1059,7 @@ object Tool:
       given Stdio = Tool.stdio
 
       def noWeb: Tool.NoWeb.type =
-        Out.println(t"${tool.name}: ${Tool.NoWeb.description}")
+        tool.complain(CliBolts(CliBolts.noWeb), Tool.NoWeb.description)
         Tool.NoWeb
 
       tool.web.lay[Tool.NoWeb.type | Exit](noWeb): (web: Web) =>
@@ -937,7 +1090,7 @@ object Tool:
       given Stdio = Tool.stdio
 
       def notServing: Tool.NotServing.type =
-        Out.println(t"${tool.name}: ${Tool.NotServing.description}")
+        tool.complain(CliBolts(CliBolts.notServing), Tool.NotServing.description)
         Tool.NotServing
 
       tool.web match
@@ -952,7 +1105,7 @@ object Tool:
               Exit.Ok
 
         case _ =>
-          Out.println(t"${tool.name}: ${Tool.NoWeb.description}")
+          tool.complain(CliBolts(CliBolts.noWeb), Tool.NoWeb.description)
           Tool.NoWeb
 
     // Reports, once and on standard error, what the launcher did with a staged upgrade: this
@@ -970,7 +1123,8 @@ object Tool:
 
               case result =>
                 val reason: Message = result.communicate
-                Err.println(t"${tool.name}: the staged upgrade was not applied: $reason")
+                val code: fulminate.Bolt = CliBolts(CliBolts.upgradeFailed, 5)
+                tool.complain(code, t"the staged upgrade was not applied: $reason")
 
             Upgrade.acknowledge()
 
@@ -983,7 +1137,8 @@ object Tool:
     :   Tool.NoUpgrade.type =
 
       given Stdio = Tool.stdio
-      Out.println(t"No release newer than ${tool.name} ${tool.version} is known")
+      val newest: Text = t"no release newer than ${tool.name} ${tool.version} is known"
+      tool.complain(CliBolts(CliBolts.noUpgrade), newest)
       Tool.NoUpgrade
 
     // `upgrade` when `release` is newer: downloads its executable for this platform, checks the
@@ -1000,30 +1155,32 @@ object Tool:
         Exit.Ok
       else if !Upgrade.enabled then
         val name: Text = tool.name
-        Out.println(t"$name ${release.version} is available, but this executable has no key.")
-        Out.println(t"Reinstall it with: curl -fsSL https://propensive.dev/${tool.name} | sh")
+        val unkeyed: Text = t"$name ${release.version} is available, but this executable has no key"
+        tool.complain(CliBolts(CliBolts.upgradeFailed, 1), unkeyed)
+        Err.println(t"Reinstall it with: curl -fsSL https://propensive.dev/${tool.name} | sh")
         Tool.UpgradeFailed
       else
         val platform: Optional[Text] = Release.platform
         val executable: Optional[Release.Executable] = platform.let(release.executable(_))
 
-        def failed(message: Text): Tool.UpgradeFailed.type =
-          Out.println(message)
+        def failed(variant: Int, message: Text): Tool.UpgradeFailed.type =
+          tool.complain(CliBolts(CliBolts.upgradeFailed, variant), message)
           Tool.UpgradeFailed
 
         val missing: Text = t"${tool.name} ${release.version} has no executable for this platform"
 
-        executable.lay[Tool.UpgradeFailed.type | Exit](failed(missing)): executable =>
-          Out.println(t"Downloading ${tool.name} ${release.version} for ${platform.or(t"?")}...")
+        executable.lay[Tool.UpgradeFailed.type | Exit](failed(2, missing)): executable =>
+          Err.println(t"Downloading ${tool.name} ${release.version} for ${platform.or(t"?")}...")
 
           val corrupt: Text =
-            t"The download failed, or did not have the digest the release promised"
+            t"the download failed, or did not have the digest the release promised"
 
-          Release.download(executable).lay[Tool.UpgradeFailed.type | Exit](failed(corrupt)): data =>
+          val download: Optional[Data] = Release.download(executable)
+
+          download.lay[Tool.UpgradeFailed.type | Exit](failed(3, corrupt)): data =>
             recover:
               case error: Upgrade.Error =>
-                Out.println(t"The upgrade could not be staged: ${error.message}")
-                Tool.UpgradeFailed
+                failed(4, t"the upgrade could not be staged: ${error.message}")
 
             . protect:
                 Upgrade.stage(data)
@@ -1166,7 +1323,8 @@ object Tool:
       recover:
         // `exoskeleton.Install`, qualified: the bare name `Install` is the subcommand in `Tool.ui`.
         case error: exoskeleton.Install.Error =>
-          Out.println(t"Could not install the tab-completions or manpage")
+          val code: fulminate.Bolt = CliBolts(CliBolts.installFailed).carrying(error.bolt)
+          tool.complain(code, Tool.InstallFailed.description)
           Tool.InstallFailed
 
       . protect:
@@ -1180,7 +1338,8 @@ object Tool:
               Out.println(t"A manpage is already installed at $path; use --force to overwrite it")
 
             case Manpages.InstallResult.NoWritableLocation =>
-              Out.println(t"No writable location was found for the manpage")
+              val unwritable: Text = t"no writable location was found for the manpage"
+              tool.complain(CliBolts(CliBolts.installFailed, 1), unwritable)
 
           Exit.Ok
 
@@ -1197,7 +1356,8 @@ object Tool:
       val lifetime: Optional[Duration] = expires.let(Swarming.lifetime(_))
 
       if expires.present && lifetime.absent then
-        Out.println(t"an expiry is a whole number and a unit: 30m, 2h, 1d")
+        val form: Text = t"an expiry is a whole number and a unit: 30m, 2h, 1d"
+        tool.complain(CliBolts(CliBolts.usage), form)
         Tool.UsageError
       else
         Swarming.invite(tool, port, token, lifetime.or(3600.0*Second))
@@ -1216,8 +1376,7 @@ object Tool:
         case word :: _         => Swarming.join(tool, word, Unset)
 
         case _ =>
-          Out.println(t"Usage: ${tool.name} swarm join <invitation> [name]")
-          Tool.UsageError
+          tool.misuse(t"${tool.name} swarm join <invitation> [name]")
 
     private def swarmListen(port: Int, token: Optional[Text])
       ( using invocation:  Invocation,
@@ -1241,12 +1400,10 @@ object Tool:
             case machine: Machine => Swarming.connect(tool, machine)
 
             case _ =>
-              Out.println(t"no machine named $name is configured")
-              Tool.NoMachine
+              tool.unconfigured(name)
 
         case _ =>
-          Out.println(t"Usage: ${tool.name} swarm connect <machine>")
-          Tool.UsageError
+          tool.misuse(t"${tool.name} swarm connect <machine>")
 
     private def swarmDisconnect(words: List[Text])
       ( using invocation: Invocation, resident: Resident, monitor: Monitor )
@@ -1270,12 +1427,10 @@ object Tool:
             case machine: Machine => Swarming.ping(tool, machine, note.join(t" "))
 
             case _ =>
-              Out.println(t"no machine named $name is configured")
-              Tool.NoMachine
+              tool.unconfigured(name)
 
         case _ =>
-          Out.println(t"Usage: ${tool.name} swarm ping <machine> [note]")
-          Tool.UsageError
+          tool.misuse(t"${tool.name} swarm ping <machine> [note]")
 
     private def swarmIdentity(port: Int)
       ( using invocation: Invocation, resident: Resident, environment: Environment )
@@ -1301,8 +1456,7 @@ object Tool:
         case name :: _ => Swarming.revoke(tool, name)
 
         case _ =>
-          Out.println(t"Usage: ${tool.name} swarm revoke <name>")
-          Tool.UsageError
+          tool.misuse(t"${tool.name} swarm revoke <name>")
 
     private def swarmLog(follow: Boolean, level: Log.Level)
       ( using invocation: Invocation, resident: Resident, monitor: Monitor )

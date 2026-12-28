@@ -24,12 +24,76 @@ package pyrocosm
 
 import soundness.*
 
+// One reading of a command's arguments, word by word, which is all that is known of them
+// before a flag is read: exoskeleton's interpreter is asked for one flag at a time, and cannot
+// say which words no flag accounted for. A word which begins with `-` is an option, by the
+// flag it is written with: `--port`, of `--port` and `--port=8080`, and `-p`, of `-p` and
+// `-p8080`. A word after an option which takes a value, and has not been given one in the same
+// word, is its value. Every other word is an operand, and so is every word after a `--`, and
+// a `-` alone.
+private[pyrocosm] object Scan:
+  enum Word:
+    case Operand, Value, Terminator
+    case Option(flag: Text)
+
+  // How a flag or a setting is written on a command line, by its name and each of its aliases.
+  def spellings(parameter: Flag | Setting): List[Text] = parameter match
+    case flag: Flag       => (flag.name :: flag.aliases).map(Flag.serialize(_))
+    case setting: Setting => spellings(setting.flag)
+
+  private def flag(word: Text): Optional[Text] =
+    if !word.starts(t"-") || word == t"-" then Unset
+    else if !word.starts(t"--") then word.keep(2)
+    else word.cut(t"=") match
+      case name :: _ => name
+      case _         => word
+
+  // Each argument with what it is, where `valued` are the options which take a value.
+  def apply(arguments: List[Argument], valued: List[Text]): List[(Argument, Word)] =
+    def recur(todo: List[Argument], awaited: Boolean, done: List[(Argument, Word)])
+    :   List[(Argument, Word)] =
+
+      todo match
+        case argument :: more =>
+          val word: Text = argument()
+
+          if word == t"--" then
+            val rest: List[(Argument, Word)] = more.map: argument => (argument, Word.Operand)
+            ((argument, Word.Terminator) :: done).reverse + rest
+          else
+            flag(word) match
+              case flag: Text =>
+                val awaits: Boolean = word == flag && valued.has(flag)
+                recur(more, awaits, (argument, Word.Option(flag)) :: done)
+
+              case _ =>
+                val kind: Word = if awaited then Word.Value else Word.Operand
+                recur(more, false, (argument, kind) :: done)
+
+        case _ =>
+          done.reverse
+
+    recur(arguments, false, Nil)
+
 // The words of a command line, as every tool reads them: `words` is every argument as text,
 // `operands` the ones which are not flags, and `flagged` whether a flag is present — read,
-// which is what registers it for tab-completion and the manpage.
+// which is what registers it for tab-completion and the manpage. `strays` are the options a
+// command does not take, given every flag and setting it does: each as it is written, `--fast`
+// or `-x`, once, in the order they are met, for the command to refuse (`Tool#misuse`), since
+// an option nothing reads is otherwise silently dropped.
 extension (arguments: List[Argument])
   def words: List[Text] = arguments.map: (argument: Argument) => argument()
   def operands: List[Text] = words.filter(!_.starts(t"-"))
+
+  def strays(accepted: List[Flag | Setting]): List[Text] =
+    val taken: List[Text] = accepted.bind(Scan.spellings(_))
+
+    val options: List[Text] = Scan(arguments, Nil).bind: (argument, word) =>
+      word match
+        case Scan.Word.Option(flag) if !taken.has(flag) => List(flag)
+        case _                                          => Nil
+
+    options.distinct
 
 extension (flag: Flag of Unit)
   def flagged(using Cli, Interpreter): Boolean = flag().present
