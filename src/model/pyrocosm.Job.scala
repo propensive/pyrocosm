@@ -77,6 +77,7 @@ class Jobs(kept: Int = 50):
   @caps.unsafe.untrackedCaptures
   private var hooks: List[(Text, () -> Unit)] = Nil
 
+  @caps.unsafe.untrackedCaptures
   private var serial: Long = 0L
 
   def apply(id: Text): Optional[Job] = all().seek(_.id == id)
