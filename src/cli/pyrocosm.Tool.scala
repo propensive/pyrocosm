@@ -272,6 +272,11 @@ object Tool:
       Subcommand("upgrade", "replace this executable with the newest release", hidden = true)
 
     val Version = Flag[Unit]("version", false, List('v'), "show the version")
+
+    // `--terse`, or `-t`, asks for a report of one plain line for each finding, as a log, a
+    // pipe and an agent are given without asking (`Manner`). A command which prints a report
+    // reads it (`Tool.terse`) and prints with `Tool#report`.
+    val Terse = Flag[Unit]("terse", false, List('t'), "one plain line per finding, for logs and CI")
     val Force = Flag[Unit]("force", false, List('f'), "overwrite an installed manpage")
 
     // `help`, and `help` with the words of a subcommand, show what the manpage says of it;
@@ -462,7 +467,11 @@ object Tool:
   // The streams a command prints through: the invocation's, plain where its output is not a
   // terminal or its environment has `NO_COLOR` (`Medium.stdio`). Every standard subcommand
   // prints through these, and so does every command a tool runs with `ambient`; a command with
-  // an `execute` of its own takes them from here, so that the rule is asked in one place.
+  // an `execute` of its own takes them from here, so that the rule is asked in one place. Such
+  // a command binds them to a `val`, vouched pure, before it gives them: a `given` written as
+  // this call is made when it is first asked for, by a closure which holds the invocation, and
+  // a task may not capture that. `ambient` has done so already, and gives its body everything
+  // `execute` would, so a command seldom needs an `execute` of its own.
   def stdio(using invocation: Invocation, resident: Resident): Stdio =
     Medium.stdio(invocation.stdio, invocation.environment)
 
@@ -475,10 +484,16 @@ object Tool:
   // Public, for a tool's own inline dispatch, which has the same need.
   def flagPresent(flag: Flag of Unit)(using Cli, Interpreter): Boolean = flag().present
 
-  // Whether every argument is a flag: `serve --port 8080` is the daemon's `serve`, while
-  // `serve repl` is the application's own.
-  private def flagsOnly(arguments: List[Argument]): Boolean =
-    arguments.all: (argument: Argument) => argument().starts(t"-")
+  // Whether the command line asks for a terse report: reads, and so registers, `--terse`.
+  def terse(using Cli, Interpreter): Boolean = flagPresent(ui.Terse)
+
+  // Whether every argument is a flag, or the value of one of the `valued`, which are the
+  // settings that take a value: `serve --port 8080` is the daemon's `serve`, its `8080` the
+  // value of `--port` and no word of the application's, while `serve repl` is the
+  // application's own. A `-` alone is no word of the application's either, as it is the
+  // start of an option still being typed.
+  private def flagsOnly(arguments: List[Argument], valued: List[Flag | Setting]): Boolean =
+    arguments.operands(valued).all: (argument: Argument) => argument().starts(t"-")
 
   // What a command line asks of the daemon's web front-end: to serve it, to stop serving it,
   // or neither, which leaves the line to the application.
@@ -487,14 +502,20 @@ object Tool:
 
   // `serve` and `stop` are each matched once here, and so are each offered once as a command
   // line is completed: matching a `Subcommand` suggests it, and an arm for `serve stop` before
-  // one for `serve` would offer `serve` twice.
-  private[pyrocosm] def serving(serve: Subcommand, arguments: List[Argument])(using Cli): Serving =
+  // one for `serve` would offer `serve` twice. `valued` are the settings whose value may be
+  // the word after them: the front-end's port, and with a tool's dispatch the settings its
+  // services declare (`Tool#serviceSettings`), which `serve` takes as every command does.
+  private[pyrocosm] def serving
+    ( serve: Subcommand, arguments: List[Argument], valued: List[Flag | Setting] = List(ui.Port) )
+    ( using Cli )
+  :   Serving =
+
     arguments match
       case serve() :: rest =>
         rest match
-          case Tool.ui.Stop() :: _  => Serving.Stop
-          case _ if flagsOnly(rest) => Serving.Start
-          case _                    => Serving.Neither
+          case Tool.ui.Stop() :: _          => Serving.Stop
+          case _ if flagsOnly(rest, valued) => Serving.Start
+          case _                            => Serving.Neither
 
       case _ =>
         Serving.Neither
@@ -863,7 +884,9 @@ object Tool:
               // `serve` alone, or with flags, is the daemon's, as `serve stop` is; `serve` with
               // any other word after it is the application's own, as `gallery serve repl` is,
               // and is left to its dispatch. Which it is, is asked once (`Tool.serving`).
-              Tool.serving(serve, arguments) match
+              val valued: List[Flag | Setting] = Tool.ui.Port :: tool.serviceSettings
+
+              Tool.serving(serve, arguments, valued) match
                 case Tool.Serving.Start =>
                   // The front-end's own port, or the one configured under a keyword of its
                   // own, is `startServing`'s to find where nothing is written for `port`.
@@ -1069,13 +1092,21 @@ object Tool:
     // first in the cascade to say anything: a flag replaces the list a file configures, and
     // the project's file the user's, and nothing is merged. The invocation writes the entries
     // separated by `:`, as `--classpath a.jar:b.jar`, and a file writes a field for each, so
-    // an entry of a file may have a `:` in it. `Unset` where no source says anything.
-    def list(setting: Setting of Text)
+    // an entry of a file may have a `:` in it. `Unset` where no source says anything. The
+    // `values` are what is offered for the setting as a command line is completed, as they are
+    // for `sourced`: the one reading registers the setting with them, so that a list of paths
+    // which completes as a pathname is not read once for that and again for its entries.
+    def list
+      ( setting: Setting of Text,
+        values:  Text is Discoverable = Discoverable.noSuggestions[Text] )
       ( using cli: Cli, interpreter: Interpreter, environment: Environment )
     :   Optional[Tool.Sourced[List[Text]]] =
 
       val directory: Text = cli.workingDirectory.directory()
-      val direct: Optional[Text] = Tool.settingValue(setting)(using cli, interpreter, invoked)
+
+      val direct: Optional[Text] =
+        Tool.settingValue(setting, values)(using cli, interpreter, invoked)
+
       val name: Text = setting.name
 
       def shared: Optional[List[Text]] =
@@ -1088,18 +1119,25 @@ object Tool:
           Tool.listed(tool.userConfig, name).or(shared) )
 
     // The path a setting names, and the paths a list-valued one does, each resolved by where
-    // it was written (`Project.resolve`).
-    def path(setting: Setting of Text, project: Project)
+    // it was written (`Project.resolve`). Each takes the `values` offered for the setting as a
+    // command line is completed, as `sourced` and `list` do.
+    def path
+      ( setting: Setting of Text,
+        project: Project,
+        values:  Text is Discoverable = Discoverable.noSuggestions[Text] )
       ( using Cli, Interpreter, Environment )
     :   Optional[Path on Linux] =
 
-      tool.sourced(setting).let(project.resolve(_))
+      tool.sourced(setting, values).let(project.resolve(_))
 
-    def paths(setting: Setting of Text, project: Project)
+    def paths
+      ( setting: Setting of Text,
+        project: Project,
+        values:  Text is Discoverable = Discoverable.noSuggestions[Text] )
       ( using Cli, Interpreter, Environment )
     :   List[Path on Linux] =
 
-      project.paths(tool.list(setting))
+      project.paths(tool.list(setting, values))
 
     // A port setting as it is written, to be read outside `execute` as any setting is; inside,
     // its `number` is the port, or is `Unset` and `misported` says why.
@@ -1217,6 +1255,26 @@ object Tool:
     // said so, and never on standard output, which is for what a command was asked for.
     def complain(code: fulminate.Bolt, message: Text)(using Stdio): Unit =
       Err.println(t"${tool.name}: ${code.label} $message")
+
+    // A command's report, printed: rich at a terminal, a plain line for each diagnostic where
+    // `terse` was asked for, an agent ran the command or its output is not a terminal, and
+    // with annotations in a GitHub Actions workflow (`Manner.detect`); a diagnostic on
+    // standard error and every other block on standard output (`Reports.print`); at the width
+    // every tool prints at. `terse` is `Tool.terse`, read outside `execute`.
+    def report(blocks: List[Block], terse: Boolean = false)
+      ( using Stdio, Environment, Resident, Text is Measurable, Hyphenation, Table.Style, Gauging,
+              Gaugeable.Glyphs )
+    :   Unit =
+
+      tool.report(blocks, Manner.detect(terse), TerminalRenderer())
+
+    // The same, in a manner the command has already asked for, since its board and its
+    // reporter are made by it too, and through a renderer of its own where it has one.
+    def report(blocks: List[Block], manner: Manner, renderer: TerminalRenderer)
+      ( using Stdio, Environment )
+    :   Unit =
+
+      Reports.print(blocks, tool.columns, manner, renderer)
 
     // What ends an invocation which a failure escaped: an `Error`, such as the daemon running
     // out of memory, or an exception no command anticipated, which a silent backstop would end

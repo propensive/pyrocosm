@@ -602,12 +602,26 @@ extends CodeRenderer:
       if item.note.nil then Nil else List(P(`class` = cls(t"pyro-item-note"))(phrase(item.note)))
 
     def content: List[Html of Flow] = blocks(item.content) :: note
+    val chosen: Name[CssClass] = cls(t"pyro-chosen")
 
     def linked: Html of "li" =
       item.destination.lay(Li(content*)): destination =>
         Li(`class` = cls(t"pyro-lead"))((leading(destination, item.content) + note)*)
 
-    item.action.lay(linked): action =>
+    // The selected item is marked by a class of its own, whatever else it is, and said to be
+    // the current one for a reader who cannot see the mark.
+    def selected: Html of "li" =
+      def led: Html of "li" =
+        item.destination.lay(Li(`class` = chosen, `aria-current` = t"true")(content*)):
+          destination =>
+            val leading0: List[Html of Flow] = leading(destination, item.content) + note
+            Li(`class` = List(cls(t"pyro-lead"), chosen), `aria-current` = t"true")(leading0*)
+
+      item.action.lay(led): action =>
+        val classes: List[Name[CssClass]] = List(cls(t"pyro-action"), chosen)
+        Li(id = action.id, `class` = classes, `aria-current` = t"true")(content*)
+
+    if item.selected then selected else item.action.lay(linked): action =>
       Li(id = action.id, `class` = cls(t"pyro-action"))(content*)
 
   private def leading(destination: Inline.Destination, content: List[Block]): List[Html of Flow] =
@@ -627,9 +641,14 @@ extends CodeRenderer:
     val toned: Html of Phrasing =
       node.tone.lay(phrase(node.label)): tone => Span(`class` = toneClass(tone))(phrase(node.label))
 
-    val label: Html of Phrasing =
+    val led: Html of Phrasing =
       if node.action.present then toned
       else node.destination.lay(toned): destination => lead(destination, toned)
+
+    // The selected node's label is marked as a selected item is; its children are not.
+    val label: Html of Phrasing =
+      if !node.selected then led
+      else Span(`class` = cls(t"pyro-chosen"), `aria-current` = t"true")(led)
 
     val children: Html of Flow =
       if node.children.nil then Html.Fragment[Flow]()

@@ -155,6 +155,17 @@ object Timing:
       case t"ko" => t"$n${unit(t"분", t"초")} 전"
       case _     => t"$n ${plural(unit(t"minute", t"second"), unit(t"minutes", t"seconds"))} ago"
 
+  // How long ago `instant` was, in a reader's language: the one their locale reads in, which
+  // an interface opened for an `Audience` has (`audience.locale()`).
+  def ago[languages](instant: Instant over Unix, locale: Locale[languages]): Text =
+    ago(instant, aviation.now(), locale.language.code)
+
+  def ago[languages]
+    ( instant: Instant over Unix, now: Instant over Unix, locale: Locale[languages] )
+  :   Text =
+
+    ago(instant, now, locale.language.code)
+
   // How long ago `instant` was, relative to `now`: within the hour in words; today by its
   // clock time; this year by day and month; and otherwise the date. In the language of the
   // code `language` (as `Tongue.code` gives a reader's; a region reads as its language), where

@@ -171,7 +171,13 @@ cookie's, then the `language` of the user's configuration, then the browser's
 Spanish, Italian, Portuguese (Brazil's), Polish, Russian, Chinese (simplified) and Japanese; the
 five of them cosmopolite lacks are `Tongue`'s own — and are said in the nearest of those to the
 language shown: a regional variant reads as its language, and a language it has no words for
-as English. What an application shows is the application's to translate.
+as English. What an application shows is the application's to translate. A tool whose own
+words are in the same languages types each as a `Tongue.Phrase` (a `Polyglot[Text,
+Tongue.Chrome]`, written `en(t"Runs") | fr(t"Exécutions") | …`) and reads it under the locale
+its session was opened for (`given Locale[Tongue.Chrome] = audience.locale()`, then
+`Phrases.runs()`), or `Tongue.english` where there is no reader to ask; it declares no
+languages, and chooses no locale, of its own. `Timing.ago(instant, locale)` says how long ago
+something was in the same reader's language.
 
 `Hints` is an open, typed bag. Three vocabularies live in the model so an application can attach
 any of them without touching a renderer: `pyrocosm.hints.*` (medium-neutral: `Proportion`,
@@ -183,7 +189,9 @@ for adding a hint: a renderer *may* honour it; an application must never depend 
 
 `Live[T]` is a reactive cell modelled on ultimatum's `Reading`: assignment from any thread wakes
 every frontend showing it. It carries the same localised `unsafeAssumePure` seam that `Reading`
-and `Panes` use, for the same reasons.
+and `Panes` use, for the same reasons. Something rebuilt on a timer is given to its cell with
+`settle`, which assigns only what is not there already, and says whether it did: a dashboard
+which is quiet wakes nobody, and keeps no copy of what it last showed to compare with.
 
 A cell whose content is many things holds a `Sequence` of them — a panel's `content`, a field's
 `history`, an interface's `activities` — and not a `List`: a transcript grows by a block for each
@@ -245,7 +253,21 @@ screen and are not printed, nor is a block which still animates. A run's board
 (`Boards.show`) is not shown on a stream at all: it is gone from a screen once the run is
 over, and the report the tool prints after it is the whole of the output. `Medium.stdio` gives
 the streams to print that report through, with no escape sequences where the output is not a
-terminal.
+terminal. A terminal which cannot be made into a screen costs the board and not the work:
+`show` recovers from the failure itself, so no tool wraps it in a fallback of its own.
+
+**A report.** What a command prints when its work is done is a list of blocks, and
+`Reports.print` is the one way to print it, in a `Manner`. `Rich` is every block as the
+renderer draws it. `Terse` is one plain line for each diagnostic, as a compiler writes one
+(`src/Foo.scala:12:5: error: ↯/f.21.1 what is wrong`), without its excerpt or its detail, and
+every other block as its characters alone. `Annotated` is terse, with a GitHub Actions
+annotation (`::error file=…,line=…,col=…,title=…::…`) before each diagnostic's line.
+`Manner.detect` chooses: annotated where the invocation's environment has
+`GITHUB_ACTIONS=true`; else terse where `--terse` was given, an agent ran the command
+(`Invoker`) or the output is not a terminal; else rich. Each diagnostic is printed on standard
+error and every other block on standard output, an annotation among them. `Boards.board` and
+`Boards.reporter` take the manner too, so that a terse run has no board and prints each problem
+as a line when it is found.
 
 ### Web (`src/web`, on Honeycomb, Cataclysm, Graffiti, Perihelion)
 
@@ -762,8 +784,8 @@ which the first is the one asked.
   as the primary panel, its progress as status) on `WebFrontend`; a run started while it
   serves registers its `Board`, so the page tails the very cells the terminal shows, which
   is principle 5 made real. Not yet: the static report still goes through fume's `Render`
-  (terse mode and GitHub annotations depend on it); palette and figures moving here; detail
-  and log panels; per-tab selection on the dashboard.
+  (the terse mode and the GitHub annotations it waited for are here now, as `Reports`);
+  palette and figures moving here; detail and log panels; per-tab selection on the dashboard.
 - **M6 Flame** (done): Flame's user interface is one `ReplInterface` in flame.core, an
   `Interface` (a transcript, a code prompt, and on the web a navigation panel of sessions) and
   an event handler, driven by an `Engine`: the socket to the server process in the terminal
@@ -960,6 +982,20 @@ candidate can be tried in Fume or Flame before anything is tagged. Both overwrit
   `2`. Results go to standard output, and diagnostics, progress, usage errors and failures to
   standard error. A tool keeps what it does with no arguments, and a flag first on the line
   belongs to that.
+- The streams, in full: standard output is for what a command was asked for — a table of
+  results, a summary, a listing, a sentence which is the answer — so that it can be piped to
+  another program whole; standard error is for everything said about the run — each diagnostic,
+  progress, a usage error, a failure. A report's blocks are sent to one or the other by what
+  they are (`Reports.print`), a `Block.Diagnostic` to standard error and any other block to
+  standard output, so a tool which prints its report through `Tool#report` follows the rule
+  without deciding anything. A problem printed as it is found (`Boards.reporter`) is on the
+  stream it would be on in the report afterwards.
+- How a report is printed is never a tool's choice, and has one flag: `--terse` (`-t`), which
+  every tool spells so (`Tool.ui.Terse`). Without it a report is rich at a terminal, terse for
+  an agent or where the output is not a terminal, and annotated in a GitHub Actions workflow.
+- A command the user interrupts ends with status `130` (`Tool.Aborted`), whatever its work had
+  found by then: `Attend.watch` traps the interrupt, and `Attend.aborting` runs the work under
+  it and gives the status.
 - A condition every tool has ends a command with one exit status, which is Pyrocosm's, in every
   tool: the work found failures (`1`), the command line was not understood (`2`), there was
   nothing to work on (`3`), the configuration is not valid (`17`), the command failed
@@ -985,15 +1021,35 @@ one form, on standard error), `arguments.strays` (the options a command does not
 `Tool.reserved`, `Tool.columns`, `Tool.project` (root, resolution, entries, atoms),
 `Tool.cacheDirectory`/`stateDirectory`/`runtimeDirectory`/`projectCache`/`projectState`,
 `Tool#sourced`, `list` and `port` (a setting with where it was written), `Resources`,
-`Attend.until` (the wait for Ctrl+C),
-`Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves, with its ticker),
-and the `decodables`/`interpretables` givens. The model has `Markdowns` (the one Markdown
+`Attend.until` (the wait for Ctrl+C), `Attend.watch` and `Attend.aborting` (work which Ctrl+C
+ends with `Tool.Aborted`), `Tool#report` (a command's report, printed in the manner its
+invocation calls for) and `Tool.terse` (whether `--terse` asked for a terse one), `WebService` (a web front-end the daemon serves: a session for every
+tab, or with `shared` one interface for them all, each session ticked by a task of its own so
+that a slow tick delays no other; `started` and `stopped` hooks, the second called once for each
+serving, by `stop` or by the serving's own end; and `prepared`, for what a serving makes once
+and its sessions share), `WebFrontend.transient` (the front-end of a page a command serves for
+itself, a presentation say: it has a `Presence` of its own, so the hub's route to the tool's
+front-end is left alone, and `bound()` says which port it took),
+and the `decodables`/`interpretables` givens. The model has what every dashboard is made with:
+`Live#settle`; `Actions.Keyed`, which keeps one action for each thing an application lists, by
+whatever it knows the thing by, and names the thing again when its action is pressed; and the
+`selected` flag of a `Block.Item` and a `Block.TreeNode`, for the one the rest of the interface
+is showing, which each renderer marks in its one way (the accent, and strong; `pyro-chosen`
+and `aria-current` on the web) so that no application styles it. `pyrocosm-charts`, a module of
+its own so that only a tool which draws charts depends on tasseomancy, has `Charting`: the
+theme's chart colours as a `ChartPalette`, each written into the drawing as the custom property
+the theme sets it by (`--pyro-chart-fg`, `--pyro-chart-series-1`, …), so that a chart follows
+the page into its dark mode; the page's label face for its lettering; and `Charting.Plot`, a
+chart as a `Figure` which is sent only the parts of each new drawing which changed. The model
+also has `Markdowns` (the one Markdown
 conversion, with hooks), `Progress`, `Tels.headed` and the check of a TEL document against a
 schema the tool ships (`Tels.schema` reads the schema from the tool's resources, `Tels.faults`
 finds every fault rather than the first, and `Tels.diagnostics` says each at its line of the
 file, a fault with no place of its own at its parent's); the terminal `standardRendering`,
-`TerminalRenderer.print`, `Boards.reporter`, and `Medium`, `Frontends.console` and
-`Boards.board` (a screen or a stream, and what is shown on each); the compiler `Classpaths` and
+`TerminalRenderer.print`, `Boards.reporter`, `Manner` and `Reports` (a report rich, terse or
+annotated, each block on its stream), `Invoker`/`GithubActions`, and `Medium`,
+`Frontends.console`, `Boards.board` and `Boards.showing` (a screen or a stream, and what is
+shown on each); the compiler `Classpaths` and
 `Notices.diagnostics`; the notes a byte-bodied `Recordable` and the operations a census needs.
 
 **Shares.** What one tool knows and another wants — Fuel's line about each entity of an API,

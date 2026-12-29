@@ -48,8 +48,12 @@ enum Invoker:
 object GithubActions:
   def enabled(using Environment): Boolean = safely(Environment.githubActions[Text]) == t"true"
 
-  private def workspaceRelative(path: Text)(using Environment): Text =
-    safely(Environment.githubWorkspace[Text]).let: workspace =>
+  // The directory the workflow checked the repository out into, which an annotation's file is
+  // named from.
+  def workspace(using Environment): Optional[Text] = safely(Environment.githubWorkspace[Text])
+
+  private def relative(path: Text, workspace: Optional[Text]): Text =
+    workspace.let: workspace =>
       if path.starts(workspace) && path.length > workspace.length && path(workspace.length.z) == '/'
       then path.skip(workspace.length + 1)
       else path
@@ -65,6 +69,30 @@ object GithubActions:
   def group(title: Text)(using Stdio): Unit = Out.println(t"::group::${escape(title)}")
   def endGroup()(using Stdio): Unit = Out.println(t"::endgroup::")
 
+  // An annotation as the workflow reads it, `::<level> file=…,line=…,col=…,title=…::<message>`:
+  // the level is `error`, `warning` or `notice`. A file beneath the `workspace` is named from
+  // it, as the workflow names the files of the repository.
+  def annotation
+    ( level:     Text,
+      message:   Text,
+      file:      Optional[Text] = Unset,
+      line:      Optional[Int]  = Unset,
+      column:    Optional[Int]  = Unset,
+      title:     Optional[Text] = Unset,
+      workspace: Optional[Text] = Unset )
+  :   Text =
+
+    def one(value: Optional[Text]): List[Text] = value.lay(Nil: List[Text]): text => List(text)
+
+    val props: List[Text] =
+      one(file.let(relative(_, workspace)).let { path => t"file=${escapeProperty(path)}" }) +
+        one(line.let { value => t"line=${value.show}" }) +
+        one(column.let { value => t"col=${value.show}" }) +
+        one(title.let { value => t"title=${escapeProperty(value)}" })
+
+    val header = if props.nil then t"" else t" ${props.join(t",")}"
+    t"::$level$header::${escape(message)}"
+
   def error
     ( message: Text,
       file:    Optional[Text] = Unset,
@@ -73,12 +101,4 @@ object GithubActions:
     ( using Stdio, Environment )
   :   Unit =
 
-    def one(value: Optional[Text]): List[Text] = value.lay(Nil: List[Text]): text => List(text)
-
-    val props: List[Text] =
-      one(file.let(workspaceRelative(_)).let { path => t"file=${escapeProperty(path)}" }) +
-        one(line.let { value => t"line=${value.show}" }) +
-        one(title.let { value => t"title=${escapeProperty(value)}" })
-
-    val header = if props.nil then t"" else t" ${props.join(t",")}"
-    Out.println(t"::error$header::${escape(message)}")
+    Out.println(annotation(t"error", message, file, line, Unset, title, workspace))

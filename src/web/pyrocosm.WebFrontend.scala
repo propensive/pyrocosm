@@ -124,6 +124,26 @@ object WebFrontend:
   private val backlog: Int = 256
   private val silence: Duration = 60.0*Second
 
+  // A front-end for a page a command shows once and takes away — a presentation, or a page
+  // served for a browser which records it — beside whatever the daemon serves. It has a
+  // presence of its own, so that binding it and stopping it leave the process's own
+  // (`Presence.shared`) alone, whose `web` is where the hub sends `/<tool>/`; it is at the
+  // root of its own origin, under no prefix, and shows no other tool's activities. A `port`
+  // of 0 is a free one, which `bound()` names once it is served. It is vouched pure, as a
+  // front-end the daemon serves is, so that the command can keep it to stop it.
+  def transient
+    ( port:     Int                                      = 0,
+      theme:    WebTheme                                 = WebTheme.default,
+      fallback: Http.Request -> Optional[Http.Response]  = _ => Unset,
+      language: Optional[Text]                           = Unset,
+      styles:   Optional[Text]                           = Unset,
+      scripts:  Optional[Text]                           = Unset )
+    ( using monitor: Monitor, probate: Probate, errorPage: Httpd.ErrorPage )
+  :   WebFrontend =
+
+    caps.unsafe.unsafeAssumePure:
+      WebFrontend(port, theme, fallback, Presence(), t"", language, styles, scripts)
+
 // The web as a `Frontend`, in two modes. `run` shows one interface to every tab, which is how
 // a Fume run is watched. `serve` opens an interface per page: each tab gets a session of its
 // own, named in the page and by its socket, which is how a REPL is used; a session ends, with
@@ -163,7 +183,16 @@ extends pyrocosm.Frontend:
   // The port actually served on: `port`, or the free one taken for a port of 0.
   @caps.unsafe.untrackedCaptures
   @volatile
-  private var bound: Int = port
+  private var listening: Int = port
+
+  // Fulfilled once the front-end is served, with its port, or with nothing if it could not be.
+  private val binding: Promise[Optional[Int]] = Promise()
+
+  // The port the front-end is served on, which for a `port` of 0 is the free one it took:
+  // waits until `run`, `serve` or `attend` (on another thread) has bound it, and is `Unset`
+  // if the port could not be bound. So a caller which serves a page for itself asks here
+  // where it is, and need not find a free port first.
+  def bound(): Optional[Int] = binding.await()
 
   // The prefix in force: the one given, or the presence's.
   private def served: Text = prefix match
@@ -219,7 +248,7 @@ extends pyrocosm.Frontend:
           Block.paragraph(Phrases.unconfigurable()),
           Block.Record
             ( List
-                ( entry(Phrases.port(), bound.toString.tt),
+                ( entry(Phrases.port(), listening.toString.tt),
                   entry(Phrases.theme(), themeName),
                   entry(Phrases.languageSetting(), language.or(t"—")) ),
               Inline.text(Phrases.thisFrontend()) ) )
@@ -664,8 +693,8 @@ extends pyrocosm.Frontend:
       header.key.lower == t"accept" && header.value.contains(t"text/html")
 
   private def serving(): Unit =
-    bound = if port == 0 then Port[Tcp]().number else port
-    presence.web() = bound
+    listening = if port == 0 then Port[Tcp]().number else port
+    presence.web() = listening
 
     def answer(using connection: Http.Connection): Http.Response^{connection} =
       val target: Text = strip(request.target)
@@ -798,12 +827,17 @@ extends pyrocosm.Frontend:
     // block which ended while it was stopping would wait for it to stop accepting connections,
     // having cancelled the task which was to close its socket.
     val unsupervised: Monitor = soundness.unsupervised.orphanMonitor
-    val service = SocketServer(bound).handle(answer)(using unsupervised, probate)
+    // Whoever waits to hear where it is bound is told, or told that it is not: a promise
+    // once fulfilled keeps what it was first offered.
+    try
+      val service = SocketServer(listening).handle(answer)(using unsupervised, probate)
+      binding.offer(listening)
 
-    try stopped.await()
-    finally
-      service.cancel()
-      presence.web() = Unset
-      sessions.values.nn.forEach: session => session.nn.close()
-      shared = Unset
-      opener = null
+      try stopped.await()
+      finally
+        service.cancel()
+        presence.web() = Unset
+        sessions.values.nn.forEach: session => session.nn.close()
+        shared = Unset
+        opener = null
+    finally binding.offer(Unset)

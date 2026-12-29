@@ -154,3 +154,91 @@ object DiagnosticTests extends Suite(m"Pyrocosm diagnostic tests"):
       (line.contains(t"\e]8;;\e\\"), linked.starts(t"2"), linked.contains(t" "))
 
     . assert(_ == (true, true, false))
+
+    // A report is printed in a manner (`Manner`), by `Reports`, which decides what each block
+    // becomes and which stream it is printed on.
+    suite(m"A report in each manner"):
+      val coded: Block.Diagnostic =
+        Block.Diagnostic
+          ( Tone.Failure, Block.Location(t"src/Foo.scala", 2, 5, t"/work"),
+            List(Block.paragraph(t"Not found: x")), code = Bolts(Bolts.remote, 1, 3) )
+
+      val caution: Block.Diagnostic =
+        Block.Diagnostic
+          ( Tone.Warning, Block.Location(t"src/Foo.scala", 7), List(Block.paragraph(t"50% done")) )
+
+      val summary: Block = Block.paragraph(t"2 problems in 1 file")
+      val terse: Text = t"src/Foo.scala:2:5: error: ↯/f.8.1.3 Not found: x"
+
+      def shown(manner: Manner, blocks: List[Block]): List[(Boolean, Text)] =
+        Reports.lines(blocks, 80, manner, unadorned, t"/work").map: (line: Reports.Line) =>
+          (line.error, line.text.plain)
+
+      test(m"a report is annotated in a workflow, else terse off a terminal or for an agent"):
+        import ethereal.Terminus
+
+        List
+          ( Manner(Terminus.Terminal, Invoker.Human, false, false),
+            Manner(Terminus.Terminal, Invoker.Human, false, true),
+            Manner(Terminus.Pipe, Invoker.Human, false, false),
+            Manner(Terminus.Terminal, Invoker.Claude, false, false),
+            Manner(Terminus.Terminal, Invoker.Human, true, false),
+            Manner(Terminus.Pipe, Invoker.Codex, true, true) )
+
+      . assert:
+          _ == List(Manner.Rich, Manner.Terse, Manner.Terse, Manner.Terse, Manner.Annotated,
+              Manner.Annotated)
+
+      test(m"a terse diagnostic is one line: its place, its severity, its code and its message"):
+        Reports.line(coded)
+
+      . assert(_ == terse)
+
+      test(m"a terse diagnostic with no place or code begins with its severity"):
+        val placeless: Block.Diagnostic =
+          Block.Diagnostic(Tone.Info, Unset, List(Block.paragraph(t"one"), Block.paragraph(t"two")))
+
+        (Reports.line(placeless), Reports.line(caution))
+
+      . assert(_ == (t"note: one two", t"src/Foo.scala:7: warning: 50% done"))
+
+      test(m"a terse report is a line for each diagnostic, with no excerpt, on the error stream"):
+        val excerpted: Block.Diagnostic =
+          coded.copy(excerpt = List(Block.paragraph(t"an excerpt")), detail = List(summary))
+
+        shown(Manner.Terse, List(excerpted, caution))
+
+      . assert(_ == List((true, terse), (true, t"src/Foo.scala:7: warning: 50% done")))
+
+      test(m"what is not a diagnostic is printed plainly, on the output stream"):
+        shown(Manner.Terse, List(coded, summary))
+
+      . assert(_ == List((true, terse), (false, t"2 problems in 1 file")))
+
+      test(m"an annotated report has a workflow's annotation before each diagnostic's line"):
+        shown(Manner.Annotated, List(coded, caution))
+
+      . assert: lines =>
+          val annotated: Text =
+            t"::error file=src/Foo.scala,line=2,col=5,title=↯/f.8.1.3::Not found: x"
+
+          val cautioned: Text = t"::warning file=src/Foo.scala,line=7::50%25 done"
+          val warned: Text = t"src/Foo.scala:7: warning: 50% done"
+
+          lines == List((false, annotated), (true, terse), (false, cautioned), (true, warned))
+
+      test(m"an annotation's file is named from the workspace only where it is beneath it"):
+        ( Reports.annotation(coded, t"/elsewhere").contains(t"file=/work/src/Foo.scala,"),
+          Reports.annotation(coded).contains(t"file=/work/src/Foo.scala,"),
+          GithubActions.annotation(t"notice", t"one\ntwo", title = t"a, b: c") )
+
+      . assert(_ == (true, true, t"::notice title=a%2C b%3A c::one%0Atwo"))
+
+      test(m"a rich report is the renderer's, its diagnostics on the error stream"):
+        val rich: List[(Boolean, Text)] = shown(Manner.Rich, List(coded, caution, summary))
+        val drawn: List[Text] = unadorned.blocks(List(coded, caution), 80).map(_.plain)
+
+        ( rich.filter(_(0)).map(_(1)) == drawn, rich.filter(!_(0)).map(_(1)),
+          drawn.head.or(t"") )
+
+      . assert(_ == (true, List(t"", t"2 problems in 1 file"), t"src/Foo.scala"))

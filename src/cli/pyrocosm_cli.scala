@@ -140,8 +140,17 @@ object interpretables:
 // The `Stdio` is plain, writing styled text as its characters alone, unless the command's
 // output is a terminal and its environment has no `NO_COLOR` (`Tool.stdio`): what the
 // `Resident` is asked for. A body prints through it without asking again.
+//
+// The body is given everything `execute` gives its own: the erased `Effectful`, so a flag read
+// outside as a `Prospective` is resolved inside; and the `Invocation`, which is the `Cli` a
+// body finds, and the `Resident`. They are given, and not left for the body to take from where
+// `ambient` is called, because `ambient` is passed those two as well: a body which trapped an
+// interrupt through the one it was called with (`Attend`) would hold what another argument of
+// the same call holds, which separation checking refuses.
 inline def ambient[result <: Termination: scala.Precise]
-  ( inline body: (Stdio, Console, Environment, WorkingDirectory) ?=> result )
+  ( inline body: (erased effectful: Effectful) ?=>
+                     (Invocation, Resident, Stdio, Console, Environment, WorkingDirectory) ?=>
+                       result )
   ( using Cli, Resident )
   ( using result is Status.Admissible )
 :   Execution to result =

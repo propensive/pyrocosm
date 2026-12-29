@@ -331,6 +331,17 @@ trait WebTheme:
 
     WebTheme.ChartColours(surface, foreground, border, ramp)
 
+  // The chart colours by the custom property each sets, which a drawing made with them names
+  // (`Charting`), so that it follows the page from one mode to another.
+  def chartVariables: List[(Text, Chroma)] =
+    val chart: WebTheme.ChartColours = chartColours
+
+    val series: List[(Text, Chroma)] =
+      chart.series.indexed.map: (chroma, index) => t"chart-series-${index.n1}" -> chroma
+
+    List(t"chart-bg" -> chart.background, t"chart-fg" -> chart.foreground,
+      t"chart-grid" -> chart.grid) + series
+
   def background: Chroma
   def surface: Chroma       // cards and panels
   def foreground: Chroma
@@ -419,7 +430,8 @@ trait WebTheme:
 
     val trace: List[(Text, Chroma)] = traceNames + traceAccented
 
-    roles + tones + accents + codeColours + List(t"inline-bg" -> inlineCodeBackground)
+    roles + tones + accents + codeColours + List(t"inline-bg" -> inlineCodeBackground) +
+      chartVariables
 
   // A code block's colours alone: its ground, its text and its token accents.
   def codeColours: List[(Text, Chroma)] =

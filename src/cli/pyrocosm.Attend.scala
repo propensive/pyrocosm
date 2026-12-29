@@ -23,34 +23,75 @@
 package pyrocosm
 
 import soundness.*
+import _root_.pyrocosm.Board
 
 // Waiting on a terminal until the user says stop: `until` runs `action` every quarter of a
 // second until Ctrl+C — the signal, or, on a terminal, the byte the launcher forwards for it,
 // or Ctrl+D — or until `finished` says so. What `<tool> serve`, `<tool> listen`, a log
 // follower and a presentation all do, the same way.
+//
+// And working until the user says stop: `watch` traps the interrupt, for work to ask about as
+// it goes, and a command which was interrupted ends with `Tool.Aborted`, status 130, as a
+// shell reports one, whatever its work had made of itself by then. `aborting` is the two
+// together, round the work.
 object Attend:
+  // Whether the user has interrupted the command, since `watch` began to watch.
+  final class Watch private[pyrocosm] ():
+    private val flag: Atomic[Boolean] = Atomic(false)
+
+    def interrupted: Boolean = flag()
+
+    // An interrupt from elsewhere than the signal: a key read from the terminal, a deadline
+    // which has passed, another command which cancels this one.
+    def interrupt(): Unit = flag() = true
+
+    // What the command ends with: `Tool.Aborted` if it was interrupted, or if its `board` was
+    // left before its work was done, and otherwise the `result` of its work. The type is
+    // whatever the work may end with, and `Tool.Aborted` besides.
+    def outcome[ended >: Tool.Aborted.type](result: ended, board: Optional[Board] = Unset)
+    :   ended =
+
+      if interrupted || board.lay(false)(_.aborted) then Tool.Aborted else result
+
+  // Traps the interrupt for the rest of the invocation. `interrupted` is run when it comes, on
+  // the thread which delivers the signal, for work which must be told and does not ask: it
+  // should do no more than say so.
+  def watch(interrupted: () -> Unit = () => ())(using cli: Cli): Watch =
+    val watch: Watch = new Watch()
+
+    trap:
+      case profanity.Signal(Interrupt.Int, _, _, _) =>
+        watch.interrupt()
+        interrupted()
+        Signal.Response.Accept
+
+    watch
+
+  // The work, watched: it is given the watch to ask as it goes, and the command ends with
+  // `Tool.Aborted` if it was interrupted, or its `board` left, however the work ended.
+  def aborting[ended >: Tool.Aborted.type](board: Optional[Board] = Unset)(work: Watch => ended)
+    ( using Cli )
+  :   ended =
+
+    val watch: Watch = Attend.watch()
+    watch.outcome(work(watch), board)
+
   def until(finished: => Boolean)(action: => Unit)
     ( using cli: Cli, resident: Resident, stdio: Stdio, monitor: Monitor )
   :   Unit =
 
     val tty: Boolean = resident.cliInput == ethereal.Terminus.Terminal
-    val aborted: Atomic[Boolean] = Atomic(false)
-
-    trap:
-      case profanity.Signal(Interrupt.Int, _, _, _) =>
-        aborted() = true
-        Signal.Response.Accept
-
+    val watch: Watch = Attend.watch()
     var running: Boolean = true
 
     while running do
       if tty then while stdio.in.available() > 0 do
         val byte: Int = stdio.in.read()
-        if byte == 3 || byte == 4 then aborted() = true
+        if byte == 3 || byte == 4 then watch.interrupt()
 
       action
 
-      if !aborted() && !finished then snooze(0.25*Second) else running = false
+      if !watch.interrupted && !finished then snooze(0.25*Second) else running = false
 
   // Waits until Ctrl+C alone.
   def interrupt()(using Cli, Resident, Stdio, Monitor): Unit = until(false)(())

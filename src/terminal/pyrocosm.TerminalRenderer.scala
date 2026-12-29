@@ -130,6 +130,9 @@ class TerminalRenderer
   private def bold(text: Teletype): Teletype = e"$Bold($text)"
   private def faint(text: Teletype): Teletype = tint(theme.muted)(text)
 
+  // How the selected item of a listing, or node of a tree, is set: in the accent, and strong.
+  private def marked(text: Teletype): Teletype = bold(toned(Tone.Accent)(text))
+
   private def joined(parts: List[Teletype]): Teletype =
     parts.fold(e""): (joined: Teletype, part: Teletype) => joined.append(part)
 
@@ -341,7 +344,13 @@ class TerminalRenderer
             if item.note.nil then Nil
             else Flow.wrap(phrase(item.note), (width - indent).max(10)).to[List].map(faint(_))
 
-          val body = blocks(item.content, width - indent, tick, selected) + note
+          // The selected item is in the accent, and strong, as the web sets it; its note
+          // is not.
+          val content: List[Teletype] = blocks(item.content, width - indent, tick, selected)
+
+          val body: List[Teletype] =
+            (if item.selected then content.map(marked(_)) else content) + note
+
           val prefix0 = Teletype(mark.pad(indent))
           val prefix = if chosen then e"$Reverse($prefix0)" else prefix0
           indented(body, prefix, Teletype(t" "*indent))
@@ -585,7 +594,8 @@ class TerminalRenderer
           hardWrap(styled(line), inner).map: (row: Teletype) => gutter.append(row)
 
   private def treeLabel(selected: Optional[Action])(node: Block.TreeNode): Teletype =
-    val label = node.tone.lay(phrase(node.label))(toned(_)(phrase(node.label)))
+    val toned0 = node.tone.lay(phrase(node.label))(toned(_)(phrase(node.label)))
+    val label = if node.selected then marked(phrase(node.label)) else toned0
     if node.action.present && node.action == selected then e"$Reverse($label)" else label
 
   private def vertexLabel(selected: Optional[Action])(vertex: Block.Vertex): Teletype =
@@ -1124,12 +1134,13 @@ class TerminalRenderer
 
   // This renderer for a stream which takes no escape sequences, where a ribbon would be left
   // as its arrows alone.
-  private def suited(using stdio: Stdio): TerminalRenderer =
+  private[pyrocosm] def suited(using stdio: Stdio): TerminalRenderer =
     if !ribbons || stdio.termcap.ansi then this
     else TerminalRenderer(theme, justify, purview, editor, false)
 
-  // The blocks, printed: diagnostics and reports to the error stream, as every tool prints
-  // them, and output to the output stream.
+  // The blocks, printed on one stream: `print` on the error stream, for what is wrong, and
+  // `printOut` on the output stream, for what was asked for. A command's report, which may
+  // have both, is printed by `Reports.print`, which sends each block to its own.
   def print(blocks0: List[Block], width: Int)(using Stdio): Unit =
     suited.blocks(blocks0, width).each(Err.println(_))
 

@@ -979,6 +979,7 @@ object WebStyles:
           .pyro-drawing-holder { overflow-x: auto; max-width: 100% }
           @media (hover: hover) { .pyro-drawing-holder { scrollbar-width: none } }
           .pyro-drawing svg { display: block; width: auto; height: auto; max-width: none }
+          .pyro-plot text { font-family: var(--pyro-font-label) !important }
           .pyro-drawing figcaption {
             color: var(--pyro-muted); font-size: var(--pyro-text-small);
             margin-top: var(--pyro-space-2)
@@ -1214,6 +1215,12 @@ object WebStyles:
             color: var(--pyro-muted); font-size: var(--pyro-text-small); line-height: 1.4;
             margin: 0
           }
+        """ +
+        // The selected item of a listing, and the selected node of a tree: in the accent, and
+        // strong; an item's note keeps its own weight and colour.
+        css"""
+          .pyro-chosen { color: var(--pyro-tone-accent); font-weight: 700 }
+          .pyro-chosen > .pyro-item-note { font-weight: 400 }
         """ +
         css"a.pyro-action { text-decoration: none }" +
         css".pyro-selected { outline: 2px solid var(--pyro-tone-accent); outline-offset: 2px }" +

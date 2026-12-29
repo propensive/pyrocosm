@@ -39,12 +39,35 @@ import pyrocosm.Board
 // `aborted`, for the work to notice.
 //
 // Where the output is not a terminal (see `Medium`) there is no board to show: `show` only
-// runs the work, and what the caller prints next is the whole of the output.
+// runs the work, and what the caller prints next is the whole of the output. And a terminal
+// which cannot be made into a screen costs the board, never the work: the painter gives up,
+// and the work, which was never its to run, goes on as it would on a stream. So no caller
+// need recover from a `Terminal.Error`, and `show` asks for no tactic for one.
 object Boards:
   // A board for a run, where there is a screen to show it on; and none otherwise, so that a
   // `reporter` prints each problem as it is found.
   def board(title: Text)(using Resident): Optional[Board] =
     if Medium.detect == Medium.Screen then Board(title) else Unset
+
+  // The same, for a run whose report is printed in a `manner`: a board is a rich report's, and
+  // a terse one has none even on a screen, where each problem is a line as it is found.
+  def board(title: Text, manner: Manner)(using Resident): Optional[Board] =
+    if manner == Manner.Rich then board(title) else Unset
+
+  // The work behind a board, where there is one, and by itself where there is none: what a
+  // command does with the `Optional[Board]` which `board` gave it.
+  def showing[result]
+    ( board:     Optional[Board],
+      grace:     Long                = 1000L,
+      occupancy: Optional[Tui.Occupancy] = Unset,
+      theme:     TerminalTheme       = TerminalTheme.default )
+    ( work: => result )
+    ( using Resident, Console, Monitor, Probate, Environment, Every[Terminal.Feature],
+            Text is Measurable, Hyphenation, Table.Style, Gauging, Gaugeable.Glyphs,
+            Tui.Block.Anchoring, Tui.Block.Growth, Tui.Block.Shrink )
+  :   result =
+
+    board.lay(work): (board: Board) => board.show(grace, occupancy, theme)(work)
 
   extension (board: Board)
     def show[result]
@@ -53,14 +76,13 @@ object Boards:
         theme:     TerminalTheme       = TerminalTheme.default )
       ( work: => result )
       ( using Resident, Console, Monitor, Probate, Environment, Every[Terminal.Feature],
-              Tactic[Terminal.Error], Text is Measurable, Hyphenation, Table.Style, Gauging,
-              Gaugeable.Glyphs, Tui.Block.Anchoring, Tui.Block.Growth, Tui.Block.Shrink )
+              Text is Measurable, Hyphenation, Table.Style, Gauging, Gaugeable.Glyphs,
+              Tui.Block.Anchoring, Tui.Block.Growth, Tui.Block.Shrink )
     :   result =
 
       if Medium.detect == Medium.Stream then work else
-        val frontend: TerminalFrontend =
-          caps.unsafe.unsafeAssumePure(TerminalFrontend(occupancy, theme))
-
+        // The frontend, once the painter has made it, for the calling thread to stop.
+        val painted: Atomic[Optional[TerminalFrontend]] = Atomic(Unset)
         val finished: Atomic[Boolean] = Atomic(false)
         val done: Promise[Unit] = Promise()
         val closed: Promise[Unit] = Promise()
@@ -68,15 +90,24 @@ object Boards:
         // The painter is a task of the monitor in scope: it waits out the grace, and opens the
         // frontend only if the work is still running after it. It waits for the work and not
         // for the clock, so work which is done within the grace is not kept waiting for the
-        // rest of it.
+        // rest of it. The frontend is made here, under a tactic of the painter's own, so that
+        // a terminal which fails ends the painting and nothing else. Work which ends between
+        // the frontend's being made and its being run finds it already stopped, or is seen
+        // here to have finished.
         async:
           try
             safely(done.await((grace/1000.0)*Second))
 
-            if !finished() then
-              frontend.run(board.interface):
-                case Event.Closed => if !finished() then board.leave()
-                case _            => ()
+            if !finished() then safely:
+              val frontend: TerminalFrontend =
+                caps.unsafe.unsafeAssumePure(TerminalFrontend(occupancy, theme))
+
+              painted() = frontend
+
+              if !finished() then
+                frontend.run(board.interface):
+                  case Event.Closed => if !finished() then board.leave()
+                  case _            => ()
           catch case Survivable(_) => ()
           finally closed.offer(())
 
@@ -84,7 +115,7 @@ object Boards:
         finally
           finished() = true
           done.offer(())
-          frontend.stop()
+          painted().let(_.stop())
           safely(closed.await(5*Second))
 
   // Where a run's problems go: to the board as each is found, where there is one, or straight
@@ -96,19 +127,41 @@ object Boards:
 
     Reporter(board, width, TerminalRenderer(theme))
 
-  final class Reporter(board: Optional[Board], width: Int, renderer: TerminalRenderer)(using Stdio):
+  // The same, for a run whose report is printed in a `manner`: a problem printed as it comes
+  // is printed so, a line for each in a terse report, with its annotation in a workflow.
+  def reporter(board: Optional[Board], width: Int, manner: Manner)
+    ( using Stdio, Environment, Text is Measurable, Hyphenation, Table.Style, Gauging,
+            Gaugeable.Glyphs )
+  :   Reporter =
+
+    Reporter(board, width, TerminalRenderer(), manner, GithubActions.workspace)
+
+  // A problem printed as it comes is on the error stream, as the report prints it afterwards
+  // (`Reports.print`), which is where a diagnostic belongs.
+  final class Reporter
+    ( board:     Optional[Board],
+      width:     Int,
+      renderer:  TerminalRenderer,
+      manner:    Manner         = Manner.Rich,
+      workspace: Optional[Text] = Unset )
+    ( using Stdio ):
+
     private val found: juc.ConcurrentLinkedQueue[Block] = juc.ConcurrentLinkedQueue()
+
+    private def print(blocks: List[Block]): Unit =
+      if manner == Manner.Rich then renderer.print(blocks, width)
+      else Reports.lines(blocks, width, manner, renderer, workspace).each: (line: Reports.Line) =>
+        if line.error then Err.println(line.text) else Out.println(line.text)
 
     def report(block: Block): Unit =
       found.add(block)
-      def print(): Unit = renderer.print(List(block), width)
-      board.lay(print()): (board: Board) => board.append(block)
+      board.lay(print(List(block))): (board: Board) => board.append(block)
 
     // Several at once are printed as one run, so that diagnostics about one file stand under
     // its name together.
     def reports(blocks: List[Block]): Unit =
       blocks.each(found.add(_))
-      board.lay(renderer.print(blocks, width)) { board => blocks.each(board.append(_)) }
+      board.lay(print(blocks)): (board: Board) => blocks.each(board.append(_))
 
     // Every problem found, in order; and whether they were already printed as they came.
     def problems: List[Block] = found.to[List]

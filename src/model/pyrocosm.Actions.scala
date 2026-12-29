@@ -31,6 +31,36 @@ import soundness.*
 // Each is asked of a cell's content, which is a `Sequence`, and of the content nested in a
 // block, which is a `List`.
 object Actions:
+  // An action for each of the things an application lists — a run, a build, a profile — by
+  // whatever it knows each by: made when the thing is first shown and the same for as long as
+  // it is, so that what is drawn again every tick offers the action a reader may already have
+  // under their pointer; and found again by the action when it is pressed. `label` names the
+  // action of a key, as a frontend may say it. The keys are kept until they are forgotten: an
+  // application whose things come and go says which it still has (`retain`).
+  final class Keyed[key: Discernible](label: key => Text = (_: key) => t""):
+    private val actions: Registry.Shared[key, Action] = Registry.Shared()
+    private val keys: Registry.Shared[Text, key] = Registry.Shared()
+
+    // The action of this key: a new one the first time it is asked for.
+    def apply(key: key): Action = synchronized:
+      actions(_.probe(key, Unset)).or:
+        val action: Action = Action(label(key))
+        actions(_(key) = action)
+        keys(_(action.id) = key)
+        action
+
+    // The key an action is of, if it is one of these: what a press of it chooses.
+    def key(action: Action): Optional[key] = synchronized(keys(_.probe(action.id, Unset)))
+
+    // Forgets every key but those to keep, whose actions stay as they are.
+    def retain(keep: key => Boolean): Unit = synchronized:
+      val known: List[(key, Action)] = actions(_.snapshot()).to[List]
+
+      known.each: (key: key, action: Action) =>
+        if !keep(key) then
+          actions(_.remove(key))
+          keys(_.remove(action.id))
+
   def of[blocks: Traversable by Block](blocks: blocks): List[Action] =
     List.build[Action]: actions =>
       blocks.each: (block: Block) => ofBlock(block).each(actions.add(_))

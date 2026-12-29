@@ -45,6 +45,15 @@ object Tongue:
 
   val chrome: List[Text] = tongues.map(_.code)
 
+  // A phrase of a tool's own, in every one of those languages: what a tool types each of its
+  // words as, written `en(t"Runs") | fr(t"Exécutions") | …` and read under the reader's locale
+  // (`audience.locale()`, a `Locale[Chrome]`) as `Phrases.runs()`. A tool whose words are in
+  // these languages needs no types, list of languages or choosing of a locale of its own.
+  type Phrase = Polyglot[Text, Chrome]
+
+  // The locale of English, for what is said with no reader to ask: a terminal, or a test.
+  val english: Locale[Chrome] = Locale(en)
+
   // The name of the cookie which keeps a reader's choice, for every tool of an origin.
   val cookieName: Text = t"pyro-language"
 
