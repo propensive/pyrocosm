@@ -671,7 +671,8 @@ with the node). For each request for a tool's path the hub asks the daemon, in a
 passage's own (`Passage`: a method, a target, headers, then the body as raw bytes), and writes
 the daemon's answer (a status, headers, the body) to the browser; a browser's socket is opened
 at the mount, admitted or refused, and its messages passed each way as text until either end
-shuts it. None of it is HTTP: only the hub reads and writes that. Nothing is rendered at the
+shuts it. Only a mount which says it has sockets is asked (`Mount.Socketed`: a front-end, for
+its pages' tabs); one asked of any other, as of an MCP server, is refused. None of it is HTTP: only the hub reads and writes that. Nothing is rendered at the
 hub either: the tool's front-end knows its prefix (`Presence.prefix`, which the tool's command
 line sets to `/<tool>`; `WebFrontend(prefix = …)` otherwise) and names every path under it —
 `HtmlRenderer.href`, the script, the stylesheet, the wordmark, `/open` — while accepting a

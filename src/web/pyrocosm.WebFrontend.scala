@@ -813,7 +813,7 @@ extends pyrocosm.Frontend:
   // heard until the browser goes. It lives as long as the front-end serves, and is vouched
   // pure, as the front-end is.
   private val mount: Mount = caps.unsafe.unsafeAssumePure:
-    new Mount:
+    new Mount.Socketed:
       def answer(request: Mount.Request): Mount.Response =
         Mounts.response(respond(Mounts.request(request)))
 

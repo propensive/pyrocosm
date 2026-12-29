@@ -193,8 +193,10 @@ object Passages:
             def send(text: Text): Unit = outbox.post(Passage.Said(id, text))
             def close(): Unit = outbox.post(Passage.Shut(id))
 
-          val opened: Optional[Mount.Listener] =
-            presence.mounted(name).let { mount => safely(mount.open(request, socket)) }.or(Unset)
+          // Only a mount which has sockets is asked; any other refuses by having none.
+          val opened: Optional[Mount.Listener] = presence.mounted(name) match
+            case mount: Mount.Socketed => safely(mount.open(request, socket)).or(Unset)
+            case _                     => Unset
 
           opened match
             case listener: Mount.Listener =>

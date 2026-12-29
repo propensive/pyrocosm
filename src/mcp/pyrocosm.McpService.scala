@@ -101,15 +101,13 @@ abstract class McpService() extends Tool.Service:
     unsafely(supervise(respond(request)))
 
   // The server as the machine's hub reaches it, with no port of its own: a request for its
-  // path is answered as one read from a socket would be, and it opens no sockets. Vouched
-  // pure, as the service is for as long as it is served.
+  // path is answered as one read from a socket would be. Vouched pure, as the service is for
+  // as long as it is served.
   private val mount: Mount = scala.caps.unsafe.unsafeAssumePure:
     new Mount:
       def answer(request: Mount.Request): Mount.Response =
         McpService.this.answer(Mounts.request(request))
         . lay(Mount.Response(404, Nil, Data()))(Mounts.response(_))
-
-      def open(request: Mount.Request, socket: Mount.Socket): Optional[Mount.Listener] = Unset
 
   // On the port `0` the server is a mount of the process, which the hub answers for over the
   // daemon's passage to it; it takes a free port as well only where the hub is one which finds

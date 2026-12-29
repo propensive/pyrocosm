@@ -31,7 +31,9 @@ import soundness.*
 // the `Mount.Listener` it answers the opening with. Nothing here is HTTP's own: a request is
 // its method, its target, its headers and its body, and an answer its status, its headers and
 // its body, each whole. A web front-end is a mount (`serve`), and so is a tool's MCP server
-// (`mcp`); the process's presence holds them by name (`Presence#mount`).
+// (`mcp`); the process's presence holds them by name (`Presence#mount`). Only a mount which
+// has sockets to open says so (`Mount.Socketed`), which a front-end is, for its pages' tabs,
+// and an MCP server is not: a browser's socket asked of any other mount is refused.
 object Mount:
   // The names a tool's mounts are known by: its web front-end, and its MCP server.
   val served: Text = t"serve"
@@ -56,11 +58,13 @@ object Mount:
     def receive(text: Text): Unit
     def closed(): Unit
 
+  // A mount which a browser may open a socket at.
+  trait Socketed extends Mount:
+    // A browser asks to open a socket, with the request which asked: the listener which hears
+    // it, or nothing where the socket is refused.
+    def open(request: Mount.Request, socket: Mount.Socket): Optional[Mount.Listener]
+
 trait Mount:
   // The answer to a request, whose target is as the browser gave it: under the tool's prefix,
   // where it was asked of the hub.
   def answer(request: Mount.Request): Mount.Response
-
-  // A browser asks to open a socket, with the request which asked: the listener which hears
-  // it, or nothing where the socket is refused.
-  def open(request: Mount.Request, socket: Mount.Socket): Optional[Mount.Listener]
