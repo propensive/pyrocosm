@@ -89,22 +89,26 @@ object Attend:
     val watch: Watch = Attend.watch(board = board)
     watch.outcome(work(watch), board)
 
-  def until(finished: => Boolean)(action: => Unit)
+  // Runs `action` four times a second until the work has `finished` or the user interrupts.
+  // A command which already has a `watch` gives it, so that the interrupt which ends the wait
+  // is one its own watch has heard: a watch made here would take the signal first, as the
+  // newer trap, and the command's own would never know.
+  def until(finished: => Boolean, watch: Optional[Watch] = Unset)(action: => Unit)
     ( using cli: Cli, resident: Resident, stdio: Stdio, monitor: Monitor )
   :   Unit =
 
     val tty: Boolean = resident.cliInput == ethereal.Terminus.Terminal
-    val watch: Watch = Attend.watch()
+    val watch0: Watch = watch.or(Attend.watch())
     var running: Boolean = true
 
     while running do
       if tty then while stdio.in.available() > 0 do
         val byte: Int = stdio.in.read()
-        if byte == 3 || byte == 4 then watch.interrupt()
+        if byte == 3 || byte == 4 then watch0.interrupt()
 
       action
 
-      if !watch.interrupted && !finished then snooze(0.25*Second) else running = false
+      if !watch0.interrupted && !finished then snooze(0.25*Second) else running = false
 
   // Waits until Ctrl+C alone.
   def interrupt()(using Cli, Resident, Stdio, Monitor): Unit = until(false)(())
