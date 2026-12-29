@@ -996,6 +996,10 @@ candidate can be tried in Fume or Flame before anything is tagged. Both overwrit
   routes of their own, so a report printed on both would be read out of order, or torn in the
   middle of a line, and the output stream is the one a board is drawn on, which the report
   must follow. Where either is redirected or piped, each block is on its own stream.
+- No stream which is not a terminal is sent an escape sequence, whatever the other is: a
+  command whose output is piped prints plainly on both, and one whose errors alone are
+  redirected (`2> file`) has them written without the styling its output keeps
+  (`Medium.bare`).
 - How a report is printed is never a tool's choice, and has one flag: `--terse` (`-t`), which
   every tool spells so (`Tool.ui.Terse`). Without it a report is rich at a terminal, terse for
   an agent or where the output is not a terminal, and annotated in a GitHub Actions workflow.
