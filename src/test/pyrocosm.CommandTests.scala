@@ -58,7 +58,7 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
   private val demo: Tool = Tool(t"demo", prose = t"A tool.")
 
   // A help tree as a tool's is: two subcommands of its own, one with a subcommand, and the
-  // standard `swarm` with its `ping`; `upgrade` is hidden, and so not in it.
+  // standard `hub` with its `ping`; `upgrade` is hidden, and so not in it.
   private val tree: Help =
     Help
       ( t"demo",
@@ -67,7 +67,7 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
         List
           ( Help(t"run", t"run a script", Nil, Nil),
             Help(t"cache", Unset, Nil, List(Help(t"clear", Unset, Nil, Nil))),
-            Help(t"swarm", Unset, Nil, List(Help(t"ping", Unset, Nil, Nil))) ) )
+            Help(t"hub", Unset, Nil, List(Help(t"ping", Unset, Nil, Nil))) ) )
 
   private def viewed(words: Text*): Optional[Text] =
     Tool.helpView(tree, List(words*)).let(_.command)
@@ -122,12 +122,12 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
       test(m"a manpage has every subcommand of a tool which names none as its own"):
         Tool.manual(tree, Unset).subcommands.map(_.command)
 
-      . assert(_ == List(t"run", t"cache", t"swarm"))
+      . assert(_ == List(t"run", t"cache", t"hub"))
 
       test(m"a manpage has a tool's own subcommands and the standard ones, and no other"):
         Tool.manual(tree, Set(t"cache")).subcommands.map(_.command)
 
-      . assert(_ == List(t"cache", t"swarm"))
+      . assert(_ == List(t"cache", t"hub"))
 
       test(m"a subcommand kept in a manpage keeps its own subcommands"):
         Tool.manual(tree, Set(t"cache")).subcommands.bind(_.subcommands).map(_.command)
@@ -140,16 +140,21 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
       . assert(_ == (Unset, Unset, Unset))
 
       test(m"a standard subcommand is viewed from as far as the tree goes, hidden or not"):
-        (viewed(t"upgrade"), viewed(t"swarm", t"ping", t"farm"), viewed(t"serve", t"stop"))
+        (viewed(t"upgrade"), viewed(t"hub", t"ping", t"farm"), viewed(t"serve", t"stop"))
 
-      . assert(_ == (t"demo", t"demo swarm ping", t"demo"))
+      . assert(_ == (t"demo", t"demo hub ping", t"demo"))
 
     suite(m"Usage"):
       test(m"the reserved first words are the standard subcommands, `help` among them"):
-        List(t"about", t"help", t"install", t"quit", t"serve", t"swarm", t"upgrade", t"stop")
+        List(t"about", t"help", t"install", t"quit", t"serve", t"hub", t"log", t"upgrade")
         . map(Tool.reserved.has(_))
 
-      . assert(_ == List(true, true, true, true, true, true, true, false))
+      . assert(_ == List(true, true, true, true, true, true, true, true))
+
+      test(m"`swarm`, which `hub` was, and the words under `hub` and `serve` are not reserved"):
+        List(t"swarm", t"stop", t"restart", t"ping").map(Tool.reserved.has(_))
+
+      . assert(_ == List(false, false, false, false))
 
       test(m"a misuse is said on standard error, after the tool's name and the code"):
         printed(demo.misuse(t"demo run <file>"))
@@ -190,7 +195,7 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
 
       . assert: usage =>
           val names: List[Text] =
-            List(t"run", t"help", t"about", t"install", t"quit", t"upgrade", t"swarm")
+            List(t"run", t"help", t"about", t"install", t"quit", t"upgrade", t"hub", t"log")
 
           usage == (Nil, t"demo: ↯/f.14.1 usage: demo <subcommand>", names)
 

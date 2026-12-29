@@ -35,8 +35,8 @@ object CliBolts:
   // it was not serving; a machine or a credential which is not configured; completions, a
   // manpage or a newer release which could not be put in place; no newer release to put there;
   // a daemon with no node on the swarm; a failure nothing anticipated, which escaped a
-  // command to the backstop (`Tool#backstop`); and a port which is written as something which
-  // is not one (`Tool#misported`).
+  // command to the backstop (`Tool#backstop`); a port which is written as something which
+  // is not one (`Tool#misported`); and a hub which did not start when it was restarted.
   final val usage         = 1
   final val unimplemented = 2
   final val noWeb         = 3
@@ -49,3 +49,4 @@ object CliBolts:
   final val noNode        = 10
   final val crashed       = 11
   final val notPort       = 12
+  final val noHub         = 13

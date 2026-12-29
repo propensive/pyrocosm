@@ -392,7 +392,7 @@ through to the tool's `arguments match` otherwise:
 
 - `<name> help` prints how the tool is used: its subcommands and their options, and the exit
   statuses it can end with. `<name> help <subcommand…>` prints the same of one subcommand, and
-  so does `--help` or `-h` straight after its words (`<name> swarm ping --help`), or first on
+  so does `--help` or `-h` straight after its words (`<name> hub ping --help`), or first on
   the line for the tool itself. It is the tree the manpage is written from, as a terminal shows
   it (exoskeleton's `Help.teletype`), so the two cannot disagree.
 - `<name> about` prints the name and version, the executable, the daemon's pid and uptime,
@@ -405,9 +405,14 @@ through to the tool's `arguments match` otherwise:
 - `<name> serve [--port N]` starts the web front-end in the daemon, in the background, and
   returns at once with its address; `<name> serve stop` stops it, leaving the daemon running.
 - `<name> quit` stops any web front-end the daemon serves, then the daemon itself.
-- `<name> swarm` shows the other Pyrocosm tools running, here and on other machines, and its
-  subcommands — `invite`, `join`, `listen`, `connect`, `disconnect`, `ping`, `identity`,
-  `peers`, `revoke`, `log` — join machines together (below).
+- `<name> hub` shows the machine's hub and the Pyrocosm tools running, here and on other
+  machines. What is under it is the machine's, and the same whichever tool is asked:
+  `invite`, `join`, `listen`, `connect`, `disconnect`, `ping`, `identity`, `peers` and `revoke`
+  join machines together (below); `stop` stops the hub, `restart` replaces it with one from
+  this tool's build, and `log` shows what it has logged (`--follow` goes on showing it).
+- `<name> log [--follow] [--log-level]` shows what this tool's daemon's node has been doing.
+  It is the tool's own, so it is not under `hub`, as `serve`, `quit`, `about`, `install` and
+  `upgrade` are not: each of those is about this tool's daemon or executable.
 
 Matching a `Subcommand` also suggests it, so the standard subcommands are tab-completed
 alongside the tool's own. `--version` is read only when the first argument is a flag, so it is
@@ -576,17 +581,25 @@ which Pyrocosm's build writes into the hub's jar as a tool's build writes the to
 (`META-INF/pyrocosm/pyrocosm/version`); which tool that was, and its version, is in the hub's
 record, and `<tool> about` shows both. Neither decides anything: the acceptances each end sends
 when a link is made are what let two builds talk. What it does is logged to `hub.log` beside the
-registry, since no invocation reaches its journal.
+registry, since no invocation reaches its journal; `<tool> hub log` shows it.
+
+`<tool> hub stop` asks the hub to end, as an interrupt does, and leaves a mark beside the
+record (`hub.rest`): while it is there, a leaf which finds no hub starts none, so the hub stays
+stopped though daemons are running. The next invocation of any tool removes the mark and starts
+a hub, as a first invocation does. `<tool> hub restart` stops the hub and starts one from that
+tool's build, which is how a hub of an older Pyrocosm is replaced without quitting every tool.
+While there is no hub, no front-end is reached at the machine's origin; a daemon which cannot
+reach a hub serves its own on a port of its own (below).
 
 **Between machines**, the hub is the machine's GATEWAY: on the machine's swarm port — 8093 by
-default; `swarm`, `swarm-port` and `swarm-token` in any tool's config, or `<tool> swarm listen`
+default; `swarm`, `swarm-port` and `swarm-token` in any tool's config, or `<tool> hub listen`
 — it accepts other machines, and relays what it hears on one side to the other. A leaf cannot
 listen, advertise or keep a link to another machine itself, so it asks the hub, in a `request`
 (`listen`, `unlisten`, `invite`, `connect`, `disconnect`, `status`) the hub answers with a
 `reply`; what a tool does with the files the machine shares — issuing an invitation, joining by
 one, revoking a machine — it does itself. A link to another machine is the machine's, not the
-tool's: a tool quitting does not drop it, and `<tool> swarm disconnect` does. Another machine
-joins by an invitation (`<tool> swarm invite`, one word, good for one machine until it expires,
+tool's: a tool quitting does not drop it, and `<tool> hub disconnect` does. Another machine
+joins by an invitation (`<tool> hub invite`, one word, good for one machine until it expires,
 during which the hub advertises the machine on the local network so the joiner finds it by name)
 or by a `machine` declaration and `connect`. An invitation is issued for the tool `pyrocosm`,
 and the token it grants admits its bearer to every tool's listener — fume's worker among them —
@@ -606,7 +619,7 @@ quarter-second; `Ended` at once) and may publish events of its own (`Tool`, a Bi
 at most 16 KiB, at most fifty a second). Every event carries its origin and the origin's
 sequence, by which a node acts on it once however many links bring it, and a hop count which
 bounds how far a gateway relays it. The API is `Swarm.start`/`of`, `nodes`, `activities`,
-`expose`, `publish` and `subscribe(Filter)`; `<tool> swarm log` shows the journal.
+`expose`, `publish` and `subscribe(Filter)`; `<tool> log` shows the journal.
 
 Two limits of stratiform's resolver shaped the wire: a record holding a sum does not resolve,
 so each kind of event is a `Wire` message of its own rather than an envelope holding an event;

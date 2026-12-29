@@ -57,7 +57,7 @@ object Swarming:
         Suggestion(t"warn", t"what may be wrong, and what is", operand = true),
         Suggestion(t"fail", t"only what went wrong", operand = true) )
 
-  // The machines this daemon's node admitted by invitation, which `swarm revoke` may refuse.
+  // The machines this daemon's node admitted by invitation, which `hub revoke` may refuse.
   def admitted(tool: Tool)(using Environment): List[Text] =
     Swarm.of(tool.name).lay(List[Text]())(_.peers)
 
@@ -80,7 +80,7 @@ object Swarming:
     tool.complain(error.bolt, error.message.text)
     Tool.RemoteFailed
 
-  // `<tool> swarm listen [--port]`: asks the node to be the machine's gateway, waits long enough
+  // `<tool> hub listen [--port]`: asks the node to be the machine's gateway, waits long enough
   // to see whether it could take the port, and says which. A gateway which cannot bind its port
   // gives up at once, saying why in the log, so one still listening after a moment has started.
   def listen(tool: Tool, port: Int, token: Optional[Text], quiet: Boolean = false)
@@ -99,7 +99,7 @@ object Swarming:
           Out.println(t"accepting other machines on port ${port.show}, in the background")
           Out.println(t"this machine's identity is ${swarm.node.identity}")
           val name: Text = tool.name
-          Out.println(t"`$name swarm disconnect` stops it; `$name swarm log` shows what it does")
+          Out.println(t"`$name hub disconnect` stops it; `$name log` shows what it does")
 
         Exit.Ok
 
@@ -114,7 +114,7 @@ object Swarming:
 
       . apply(already(_))
 
-  // `<tool> swarm invite [--invite-expiry] [--port]`: starts the gateway, if this machine has
+  // `<tool> hub invite [--invite-expiry] [--port]`: starts the gateway, if this machine has
   // none, and prints the one word another machine joins with, and how to use it.
   def invite(tool: Tool, port: Int, token: Optional[Text], lifetime: Duration)
     ( using Stdio, Monitor, Environment )
@@ -132,7 +132,7 @@ object Swarming:
             Err.println(t"")
             Err.println(t"On the other machine, run:")
             Err.println(t"")
-            Err.println(t"  ${tool.name} swarm join $word")
+            Err.println(t"  ${tool.name} hub join $word")
             Err.println(t"")
             val expiry: Text = Journal.time(invitation.expires)
             Err.println(t"It admits one machine, for every Pyrocosm tool, until $expiry.")
@@ -144,7 +144,7 @@ object Swarming:
         case Tool.RemoteFailed => Tool.RemoteFailed
         case _                 => swarm.listening.lay[Swarmed](Tool.RemoteFailed)(issued(_))
 
-  // `<tool> swarm join <invitation> [name]`: looks for the machine the invitation is to on the
+  // `<tool> hub join <invitation> [name]`: looks for the machine the invitation is to on the
   // local network, records it under `name` or the name it gives, and keeps a link to it.
   def join(tool: Tool, word: Text, name: Optional[Text])(using Stdio, Monitor, Environment)
   :   Swarmed =
@@ -171,7 +171,7 @@ object Swarming:
 
           joined(machine)
 
-  // `<tool> swarm peers`: the machines this one has admitted by invitation.
+  // `<tool> hub peers`: the machines this one has admitted by invitation.
   def peers(tool: Tool)(using Stdio, Environment): Swarmed =
     Swarm.of(tool.name).lay[Swarmed](noNode(tool)): swarm =>
       val admitted: List[Text] = swarm.peers
@@ -181,7 +181,7 @@ object Swarming:
 
       Exit.Ok
 
-  // `<tool> swarm revoke <name>`.
+  // `<tool> hub revoke <name>`.
   def revoke(tool: Tool, name: Text)(using Stdio, Environment): Swarmed =
     Swarm.of(tool.name).lay[Swarmed](noNode(tool)): swarm =>
       val count: Int = swarm.revoke(name)
@@ -191,7 +191,7 @@ object Swarming:
 
       Exit.Ok
 
-  // `<tool> swarm disconnect`, with no machine: stops being the gateway, and hangs up on every
+  // `<tool> hub disconnect`, with no machine: stops being the gateway, and hangs up on every
   // caller from another machine.
   def deafen(tool: Tool)(using Stdio, Monitor): Connected =
     Swarm.of(tool.name).lay[Connected](Exit.Ok): swarm =>
@@ -204,7 +204,7 @@ object Swarming:
 
       Exit.Ok
 
-  // `<tool> swarm disconnect <machine>`.
+  // `<tool> hub disconnect <machine>`.
   def disconnect(tool: Tool, name: Text)(using Stdio, Monitor): Connected =
     Swarm.of(tool.name).lay[Connected](Exit.Ok): swarm =>
       if swarm.disconnect(name)
@@ -234,12 +234,20 @@ object Swarming:
   private def located(url: Text): Text = t"  $url"
   private def host(address: Text): Text = t"    host      $address"
 
-  // `<tool> swarm`: every node on the swarm, the links this node keeps to other machines, the
-  // callers from other machines keeping one to it, and how each stands.
-  def status(tool: Tool)(using Stdio, Monitor): Connected =
+  private def begun(record: _root_.pyrocosm.Registry.Record): Text =
+    val starter: Text = record.starter.lay(t"")(tool => t", started by $tool")
+    t"this machine's hub: pyrocosm ${record.version}, pid ${record.pid.show}$starter"
+
+  // `<tool> hub`: the machine's hub, every node on the swarm (each front-end at its address,
+  // which is its path at the hub's origin while the hub answers for it), the links this node
+  // keeps to other machines, the callers from other machines keeping one to it, and how each
+  // stands.
+  def status(tool: Tool)(using Stdio, Monitor, Environment): Connected =
     Swarm.of(tool.name).lay[Connected](Exit.Ok): swarm =>
       val all: Sequence[Advert] = swarm.nodes()
 
+      Out.println(pyrocosm.record.lay(t"this machine's hub is not running yet")(begun(_)))
+      Out.println(t"")
       Out.println(t"nodes on the swarm:")
 
       def line(advert: Advert): Text =
@@ -277,7 +285,7 @@ object Swarming:
 
       Exit.Ok
 
-  // `<tool> swarm connect <machine>`: asks the node to keep the link, waits a moment to see
+  // `<tool> hub connect <machine>`: asks the node to keep the link, waits a moment to see
   // whether it could be made, and says which. Either way the node goes on trying.
   def connect(tool: Tool, machine: Machine)(using Stdio, Monitor): Connected =
     Swarm.of(tool.name).lay[Connected](Exit.Ok): swarm =>
@@ -294,17 +302,17 @@ object Swarming:
         wait(20)
 
         if swarm.connected(name)
-        then Out.println(t"linked to $name; `${tool.name} swarm disconnect $name` closes the link")
+        then Out.println(t"linked to $name; `${tool.name} hub disconnect $name` closes the link")
         else
           Journal.daemon.since(mark, Log.Level.Warn).each: entry => Out.println(entry.message.text)
           Out.println(t"not linked to $name yet; this daemon will keep trying")
 
       Exit.Ok
 
-  // How `<tool> swarm ping` can end, once the machine is known.
+  // How `<tool> hub ping` can end, once the machine is known.
   type Pinged = Exit | Tool.RemoteFailed.type
 
-  // `<tool> swarm ping`, once the machine is known: says what answered, or why nothing did.
+  // `<tool> hub ping`, once the machine is known: says what answered, or why nothing did.
   def ping(tool: Tool, machine: Machine, note: Text)(using Stdio, Monitor): Pinged =
     Swarm.of(tool.name).lay[Pinged](noNode(tool)): swarm =>
       def answered(reply: Swarm.Reply): Pinged =
@@ -320,7 +328,7 @@ object Swarming:
           val reply: Swarm.Reply = swarm.ping(machine, note)
           answered(reply)
 
-  // `<tool> swarm identity`: this machine's certificate fingerprint and addresses, for the
+  // `<tool> hub identity`: this machine's certificate fingerprint and addresses, for the
   // `machine` block another machine declares it with by hand.
   def identity(tool: Tool, port: Int)(using Stdio, Environment): Pinged =
     safely(Peer.identity) match
@@ -330,7 +338,7 @@ object Swarming:
         Out.println(t"identity  ${Peer.render(identity.fingerprint)}")
         Peer.tokenFile.let: file => Out.println(t"token     ${file.encode}")
         Out.println(t"")
-        Out.println(t"`${tool.name} swarm invite` is simpler. By hand, declare this machine in")
+        Out.println(t"`${tool.name} hub invite` is simpler. By hand, declare this machine in")
         Out.println(t"another's ~/.config/pyrocosm/machines.tel as:")
         Out.println(t"")
         Out.println(t"  machine $hostname")
@@ -345,7 +353,7 @@ object Swarming:
         tool.complain(Bolts(Bolts.remote, 1, 7), message)
         Tool.RemoteFailed
 
-  // `<tool> swarm log [--follow] [--log-level]`: what this node has been doing, oldest first:
+  // `<tool> log [--follow] [--log-level]`: what this node has been doing, oldest first:
   // everything logged at `info` or above, or at the given level or above. The beats of a link
   // and the events the bus carries are `fine`.
   def log(follow: Boolean, level: Log.Level)
@@ -358,6 +366,46 @@ object Swarming:
       Journal.daemon.since(seen(), level).each: entry =>
         Out.println(Journal.render(entry))
         seen() = entry.sequence
+
+    if follow then until(false)(show()) else show()
+    Exit.Ok
+
+  // `<tool> hub stop`: stops the machine's hub, which every tool's daemon is linked to. It is
+  // started again by the next invocation of any tool, and not before.
+  def stop(tool: Tool)(using Stdio, Environment): Exit =
+    pyrocosm.stop() match
+      case record: _root_.pyrocosm.Registry.Record =>
+        Out.println(t"stopped this machine's hub (pid ${record.pid.show})")
+        Out.println(t"it starts again when a tool is next used, as by `${tool.name} hub`")
+
+      case _ =>
+        Out.println(t"this machine's hub was not running")
+
+    Exit.Ok
+
+  // `<tool> hub restart`: stops the hub, and starts one from this tool's build.
+  def restart(tool: Tool)(using Stdio, Environment): Pinged =
+    if pyrocosm.restart(tool.name, tool.version) then
+      pyrocosm.record.let: record => Out.println(begun(record))
+      Exit.Ok
+    else
+      val message: Text = t"the hub did not start; `${tool.name} hub log` may say why"
+      tool.complain(CliBolts(CliBolts.noHub), message)
+      Tool.RemoteFailed
+
+  // `<tool> hub log [--follow]`: what the hub has written to its log, oldest first: what
+  // started it, where its origin is, and its journal at `info` and above.
+  def hubLog(follow: Boolean)(using Cli, Resident, Stdio, Monitor, Environment): Exit =
+    // How much of the log has been shown, in characters: a log which has become shorter is
+    // another hub's, and is shown from its start.
+    val seen: Atomic[Int] = Atomic(0)
+
+    def show(): Unit =
+      val whole: Text = pyrocosm.log.let(Filing.text(_)).or(t"")
+      if whole.length < seen() then seen() = 0
+      val fresh: Text = whole.skip(seen())
+      seen() = whole.length
+      fresh.cut(t"\n").filter(_ != t"").each(Out.println(_))
 
     if follow then until(false)(show()) else show()
     Exit.Ok

@@ -272,7 +272,7 @@ object Wire:
 
 // What one node says to another over a link. A `beat` each second is how each end of a link
 // knows the other is still there, and says how loaded it is; a `ping` is answered by a `pong`,
-// for `<tool> swarm ping`; a `snapshot` is what each end sends first, once the acceptances are
+// for `<tool> hub ping`; a `snapshot` is what each end sends first, once the acceptances are
 // exchanged: what it is, and what it knows of every other node; and the rest each bear one
 // event of the bus, with its envelope's fields, which a gateway passes on to the links the
 // event has not yet travelled. A `request` is what a tool's node asks of its machine's hub —

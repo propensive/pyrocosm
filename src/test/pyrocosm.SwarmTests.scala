@@ -567,6 +567,28 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
 
         . check(_ == (false, false))
 
+        test(m"a hub which was stopped on purpose is marked so, until it is wanted again"):
+          registry.rest()
+          val rested: Boolean = registry.resting
+          registry.rouse()
+          (rested, registry.resting)
+
+        . check(_ == (true, false))
+
+        test(m"a daemon which finds a hub stopped on purpose starts none"):
+          registry.rest()
+          val found: Boolean = pyrocosm.ensure(t"demo", t"1.0.0")
+          val still: Boolean = registry.resting
+          registry.rouse()
+          (found, still, registry.hub().present)
+
+        . check(_ == (false, true, false))
+
+        test(m"stopping a hub which is not running stops nothing, and marks nothing"):
+          (pyrocosm.stop().present, registry.resting)
+
+        . check(_ == (false, false))
+
         test(m"the hub's lock is held by one process at a time"):
           val first: Optional[java.nio.channels.FileLock] = registry.lockHub()
           val second: Optional[java.nio.channels.FileLock] = registry.lockHub()

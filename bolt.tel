@@ -132,6 +132,9 @@ project f pyrocosm
     error 12 not-port
       summary  A port is written as something which is not one: it is a whole number from 0 to 65535
       source src/cli/pyrocosm.Tool.scala
+    error 13 no-hub
+      summary  The machine's hub does not start when a tool restarts it
+      source src/cli/pyrocosm.Swarming.scala
 
   # fever
   subdivision 15 fever-core
