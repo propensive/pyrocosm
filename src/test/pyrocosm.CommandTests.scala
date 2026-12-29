@@ -30,7 +30,8 @@ import proscenium.List
 
 // What every tool's command line shares, where it can be asked without a daemon: the exit
 // statuses which are Pyrocosm's and the check a tool's suite makes of its own; which lines ask
-// for help, and of what; and how a tool says that a command line was not understood.
+// for help, and of what; how a tool says that a command line was not understood; and what
+// its backstop makes of a failure which escaped a command.
 object CommandTests extends Suite(m"Pyrocosm command-line tests"):
   // What a tool prints, to standard output and to standard error, each as its lines.
   private def printed(run: Stdio ?=> Unit): (List[Text], List[Text]) =
@@ -217,6 +218,52 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
         arguments(t"--dry-run", t"--dryRun").strays(List(DryRun))
 
       . assert(_ == List(t"--dryRun"))
+
+    suite(m"The backstop"):
+      // What the backstop makes of a failure: the status it ends with, and what it says.
+      def stopped(error: Throwable): (Int, List[Text], List[Text]) =
+        var status: Int = 0
+        val (output, said) = printed { status = demo.backstop.handle(error)() }
+        (status, output, said)
+
+      test(m"a failure which escapes a command ends it with `Crashed`, and nothing on output"):
+        val (status, output, _) = stopped(IllegalStateException("mislaid"))
+        (status, output)
+
+      . assert(_ == (18, Nil))
+
+      test(m"it is said on standard error, after its code, as the JVM describes it"):
+        stopped(IllegalStateException("mislaid"))(2).head.or(t"")
+
+      . assert: line =>
+          val failure: Text = t"java.lang.IllegalStateException: mislaid"
+          line == t"demo: ↯/f.14.11 the command failed unexpectedly: $failure"
+
+      test(m"where it was thrown follows, in at most eight frames, innermost first"):
+        val frames: List[Text] = stopped(IllegalStateException("mislaid"))(2).filter: line =>
+          line.starts(t"    at ")
+
+        val innermost: Boolean = frames.head.or(t"").contains(t"pyrocosm.CommandTests")
+        (frames.count(_ => true) > 0, frames.count(_ => true) <= 8, innermost)
+
+      . assert(_ == (true, true, true))
+
+      test(m"a coded error's code is carried by the backstop's"):
+        import errorDiagnostics.emptyDiagnostics
+        val error: Peer.Error = Peer.Error(Peer.Error.Reason.Disconnected)
+        stopped(error)(2).head.or(t"").starts(t"demo: ↯/f.14.11/f.8.1.6 the command failed")
+
+      . assert(_ == true)
+
+      test(m"a failure caused by an exhausted heap is one, however deep, and no other is"):
+        val exhausted: Throwable = OutOfMemoryError("Java heap space")
+        val wrapped: Throwable = RuntimeException("outer", RuntimeException("inner", exhausted))
+
+        ( Tool.exhausted(exhausted), Tool.exhausted(wrapped),
+          Tool.exhausted(RuntimeException("outer", IllegalStateException("inner"))),
+          Tool.exhausted(null) )
+
+      . assert(_ == (true, true, false, false))
 
     suite(m"Exit statuses"):
       test(m"the statuses of the conditions every tool has are Pyrocosm's"):

@@ -403,6 +403,13 @@ What a command line means, and where a command prints, is the same in every tool
   on standard error in one form, `<name>: ↯/f.14.1 usage: <synopsis>`, by `Tool#misuse`; an
   option which is not taken is named before the synopsis. Nothing is silently dropped: a
   command gives the options it takes to `arguments.strays`, and misuses what that finds.
+- **Nothing fails silently.** A failure which escapes a command, a bug in the tool or a daemon
+  out of memory, reaches the tool's backstop, `Tool#backstop`, which every tool gives its `cli`
+  block: it is said on standard error as `<name>: ↯/f.14.11 the command failed unexpectedly:
+  <what>`, the code carrying that of the error which escaped where it has one, with the first
+  frames of where it was thrown, and the command ends with `Tool.Crashed` (`18`). A daemon
+  whose heap is exhausted says how a larger one is set (`<NAME>_JAVA_OPTIONS`) and stops, so
+  that the next command starts another.
 - **Standard output is for results.** What a command was asked for goes to standard output;
   diagnostics, progress, usage errors and failures go to standard error, each failure after
   the tool's name and its code (`Tool#complain`), so that a pipeline reads only results.

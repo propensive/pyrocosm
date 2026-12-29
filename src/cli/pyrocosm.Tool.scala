@@ -268,6 +268,34 @@ object Tool:
 
     recur(path)
 
+  // Whether a failure is the heap's exhaustion, or was caused by it.
+  private[pyrocosm] def exhausted(error: Throwable | Null): Boolean = error match
+    case null                    => false
+    case error: OutOfMemoryError => true
+    case error: Throwable        => error.getCause != error && exhausted(error.getCause)
+
+  // What a backstop says of a failure: the JVM's own description of it, its class and its
+  // message, since a `Throwable` has no other; and where it was thrown, the first `count`
+  // frames of its stack, innermost first, each as its class, its method, and its file and line.
+  private[pyrocosm] def crash(error: Throwable, count: Int): (Text, List[Text]) =
+    val frames: List[Text] = StackTrace(error).frames.keep(count).map: frame =>
+      val line: Text = frame.line.let(_.show).or(t"?")
+      t"${frame.method.className}.${frame.method.method}(${frame.file}:$line)"
+
+    (error.toString.tt, frames)
+
+  // Stops the daemon a moment from now, once the command which failed has said so and ended.
+  // A thread of the JVM's own, since a backstop has no monitor to run a task under, and a
+  // halt, since a daemon out of memory cannot be relied on to shut down in order.
+  private def retire(): Unit =
+    val halt: Runnable = () =>
+      try Thread.sleep(500L) catch case _: InterruptedException => ()
+      java.lang.Runtime.getRuntime.nn.halt(Crashed.code)
+
+    val thread: Thread = Thread(null, halt, "pyrocosm-retire", 0L)
+    thread.setDaemon(true)
+    thread.start()
+
   // A configuration file's document, kept until the file changes (`Memo.document`), so that an
   // edit is honoured by the very next command with no daemon restart.
   private def document(file: Path on Linux): Optional[Tel] = Memo.document(file)
@@ -928,6 +956,43 @@ object Tool:
     // said so, and never on standard output, which is for what a command was asked for.
     def complain(code: fulminate.Bolt, message: Text)(using Stdio): Unit =
       Err.println(t"${tool.name}: ${code.label} $message")
+
+    // What ends an invocation which a failure escaped: an `Error`, such as the daemon running
+    // out of memory, or an exception no command anticipated, which a silent backstop would end
+    // with status 1 or 2 and no word, as though tests had failed or the command line were
+    // wrong. It is reported on standard error after its code, `↯/f.14.11`, which carries the
+    // code of what escaped where that has one, with where it was thrown; and the invocation
+    // ends with `Tool.Crashed`. A tool makes it the backstop of its `cli` block:
+    // `given Backstop = Fume.backstop`, in place of `import backstops.silentBackstop`.
+    //
+    // A daemon which has run out of memory is not one to keep: what it holds is whatever was
+    // half-made when it failed, and the next command would fail as this one did, or wait for
+    // ever on a thread which died. It says how its heap is set, and then stops, so that the
+    // next command starts another.
+    def backstop: Backstop = new Backstop:
+      def handle(error: Throwable)(using Stdio): Exit =
+        safely:
+          val cause: fulminate.Bolt = error match
+            case error: fulminate.Error => error.bolt
+            case _                      => fulminate.Bolt.Uncoded
+
+          val (description, frames) = Tool.crash(error, 8)
+          val code: fulminate.Bolt = CliBolts(CliBolts.crashed).carrying(cause)
+          tool.complain(code, t"${Tool.Crashed.description}: $description")
+          frames.each: frame => Err.println(t"    at $frame")
+
+          if Tool.exhausted(error) then
+            val megabytes: Long = java.lang.Runtime.getRuntime.nn.maxMemory/(1024L*1024L)
+            val variable: Text = t"${tool.name.upper}_JAVA_OPTIONS"
+
+            val heap: Text = t"the daemon's heap of ${megabytes.show} MB is exhausted"
+            val remedy: Text = t"A larger one is set with $variable, as $variable=-Xmx12g"
+            val stopped: Text = t"$heap, and it has stopped"
+            Err.println(t"${tool.name}: $stopped. $remedy, and is the next daemon's")
+
+            Tool.retire()
+
+        Tool.Crashed.exit
 
     // A command line which was not understood, `↯/f.14.1`: an unknown subcommand, an operand
     // which is missing or one too many, or options the command does not take (`strays`, as
