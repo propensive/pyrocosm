@@ -1003,6 +1003,9 @@ object Tool:
           Presence.shared.prefix() = t"/${tool.name}"
           pyrocosm.ensure(tool.name, tool.version, wanted = true)
 
+          // The names this daemon's sessions, runs or builds are called are the machine's.
+          Names.establish()
+
           // The node advertises the words of `capability`, as a listener of the tool's says
           // them in its handshake: from its flag, where a service of the tool declares the
           // setting, and from the configuration. They are the node's from when it starts.
