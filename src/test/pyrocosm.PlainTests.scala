@@ -100,6 +100,33 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
 
     . assert(_.all(_ == (t"result\n", t"wrong\nabandoned\n")))
 
+    test(m"the error stream is bare where it alone is not a terminal"):
+      List
+        ( Medium.bare(Terminus.Terminal, Terminus.Terminal),
+          Medium.bare(Terminus.Terminal, Terminus.Pipe),
+          Medium.bare(Terminus.Pipe, Terminus.Terminal),
+          Medium.bare(Terminus.Pipe, Terminus.Pipe) )
+
+    . assert(_ == List(false, true, false, false))
+
+    // Styled text, a link, a cursor saved and a character of several bytes, printed on each
+    // stream of a client whose output is a terminal and whose errors go to a file.
+    test(m"a redirected error stream is sent no escape sequence, and the terminal still is"):
+      val outBytes = ji.ByteArrayOutputStream()
+      val errBytes = ji.ByteArrayOutputStream()
+      val out = ji.PrintStream(outBytes, true, "UTF-8")
+      val err = ji.PrintStream(errBytes, true, "UTF-8")
+      val streams: Stdio = Stdio(out, err, null, colourful)
+      given Stdio = Medium.routed(streams, Terminus.Terminal, Terminus.Pipe)
+      Err.println(e"$Bold(wrong) ↯")
+      val link: Text = t"\u001b]8;;https://example.com/\u001b\\link\u001b]8;;\u0007"
+      Err.println(t"$link \u001b7kept\u001b[0m")
+      Out.println(e"$Bold(result)")
+      def text(bytes: ji.ByteArrayOutputStream): Text = String(bytes.toByteArray, "UTF-8").nn.tt
+      (text(errBytes), text(outBytes).contains(t"\u001b["))
+
+    . assert(_ == (t"wrong ↯\nlink kept\n", true))
+
     // A variable set to nothing is as good as unset, and set to anything else, even `0`, is set.
     test(m"output is styled only on a terminal, and only where NO_COLOR is not set"):
       List[Optional[Text]](Unset, t"", t"1", t"0").map: noColor =>
