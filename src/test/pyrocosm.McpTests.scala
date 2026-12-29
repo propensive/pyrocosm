@@ -22,7 +22,7 @@
                                                                                                   */
 package pyrocosm
 
-import soundness.{Service as _, *}
+import soundness.{Job as _, Service as _, Status as _, *}
 
 import codepages.utf8Codepage
 import errorDiagnostics.emptyDiagnostics
@@ -49,6 +49,25 @@ object Greeter extends Mcp.Server():
   @resource("greeter://notes")
   @about("What the greeter has to say for itself")
   def notes: Text = t"The greeter greets."
+
+// A tool's MCP server made from the one every tool's is: it has the four tools every daemon
+// answers, each by overriding it, a registry of its own for the test, and a tool of its own.
+object Based extends McpServer(t"based"):
+  val kept: Jobs = Jobs()
+  val called: java.util.concurrent.atomic.AtomicInteger =
+    java.util.concurrent.atomic.AtomicInteger(0)
+
+  def description: Text = t"A server made from the one every tool's is"
+  def release: Text = t"1.2.3"
+  override def registry: Jobs = kept
+  override def daemon(): McpServer.Daemon = super.daemon()
+  override def jobs(): List[McpServer.Job] = super.jobs()
+  override def job(id: Text): List[McpServer.Job] = super.job(id)
+  override def cancel(id: Text): Boolean = super.cancel(id)
+
+  @tool
+  @about("What only this tool answers")
+  def own(): Text = t"its own"
 
 // The service every tool serves its MCP server by, against a server as a tool declares one.
 object McpTests extends Suite(m"Pyrocosm MCP tests"):
@@ -156,6 +175,76 @@ object McpTests extends Suite(m"Pyrocosm MCP tests"):
         (served.missing, served.released)
 
       . assert(_ == (404, true))
+
+    suite(m"The server every tool's is made from"):
+      val based: McpService = McpService(Based)
+
+      def call(body: Text): Optional[Text] =
+        based.answer(request(Http.Post, t"/mcp", Unset, initialize)).let: opened =>
+          val session: Optional[Text] =
+            opened.textHeaders.seek(_.key.lower == t"mcp-session-id").let(_.value)
+
+          based.answer(request(Http.Post, t"/mcp", session, body)).let(Loopback.text(_))
+
+        . or(Unset)
+
+      def tool(id: Int, name: Text, arguments: Text): Optional[Text] =
+        call(rpc(id, t"tools/call", t"""{"name":"$name","arguments":$arguments}"""))
+
+      val job: Job =
+        Based.kept.begin(Inline.text(t"a build"), t"mcp", id = t"build-1"): () =>
+          Based.called.incrementAndGet()
+
+      Based.kept.progress(job.id, Status.Fraction(0.25), Inline.text(t"3 of 12 steps"))
+
+      test(m"its version is the release's, and no release's is 0.0.0"):
+        (Based.version.show, Based.name)
+
+      . assert(_ == (t"1.2.3", t"based"))
+
+      test(m"it lists the tools every daemon answers, and its own"):
+        val listed: Optional[Text] = call(rpc(2, t"tools/list", t"{}"))
+
+        List(t"daemon", t"jobs", t"job", t"cancel", t"own").map: name =>
+          listed.let(_.contains(t""""$name"""")).or(false)
+
+      . assert(_ == List(true, true, true, true, true))
+
+      test(m"a job is told in the one shape, while it runs"):
+        val told: Text = tool(3, t"jobs", t"{}").or(t"")
+
+        List(t"build-1", t"a build", t"3 of 12 steps", t"0.25", t"mcp").map(told.contains(_))
+
+      . assert(_ == List(true, true, true, true, true))
+
+      test(m"a job is found by its id, and one there is not is none"):
+        ( tool(4, t"job", t"""{"id":"build-1"}""").let(_.contains(t"a build")),
+          tool(5, t"job", t"""{"id":"build-2"}""").let(_.contains(t"a build")) )
+
+      . assert(_ == (true, false))
+
+      test(m"the daemon says which tool it is, and its version"):
+        val told: Text = tool(6, t"daemon", t"{}").or(t"")
+        List(t"based", t"1.2.3", t"services").map(told.contains(_))
+
+      . assert(_ == List(true, true, true))
+
+      test(m"cancelling calls the job's hook once, and a job which has ended is not cancelled"):
+        val first: Optional[Text] = tool(7, t"cancel", t"""{"id":"build-1"}""")
+        Based.kept.finish(t"build-1", Job.Outcome.Cancelled)
+        val second: Optional[Text] = tool(8, t"cancel", t"""{"id":"build-1"}""")
+        val told: Text = tool(9, t"jobs", t"{}").or(t"")
+
+        ( first.let(_.contains(t"true")), second.let(_.contains(t"false")), Based.called.get,
+          told.contains(t"cancelled") )
+
+      . assert(_ == (true, true, 1, true))
+
+      test(m"a service declares the settings it is given, and none otherwise"):
+        val port: Setting of Text = Setting[Text](t"mcpPort", t"the port of the MCP server")
+        (McpService(Greeter, declared = List(port)).declared.map(_.name), service.declared.nil)
+
+      . assert(_ == (List(t"mcpPort"), true))
 
     suite(m"As a front-end's fallback"):
       test(m"a request for another path is declined"):

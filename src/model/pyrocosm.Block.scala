@@ -604,7 +604,10 @@ object Block:
         inlined:   List[Origin]   = Nil )
 
     // One exception of the chain: the root, then each cause in turn.
-    case class Stack(component: Text, className: Text, message: List[Inline], frames: List[Frame])
+    case class Stack(component: Text, className: Text, message: List[Inline], frames: List[Frame]):
+      // What stands before the class's name: its package and a dot, or nothing for a class of
+      // the empty package, which has no dot to stand after.
+      def qualifier: Text = if component.nil then t"" else t"$component."
 
     // The stack's namespaces in order of first appearance, each numbered from zero: what both
     // renderers colour by, so a package takes the same accent in either medium.
@@ -743,3 +746,109 @@ enum Block:
   case Group(content: List[Block])                 // a run of blocks which belong together
   // captured standard output or error, verbatim; styled by its `runs`, where it has any
   case Output(text: Text, error: Boolean = false, runs: List[Block.Run] = Nil)
+
+  // This block with `blocks` applied to every block of it, `inlines` to every inline and `tokens`
+  // to every token of its code, wherever in it they are: a total map, which reaches into every
+  // part of every kind of block (a table's cells, a tree's labels, a diagnostic's excerpt, a
+  // link's content), so that a tool which changes one kind of thing writes the change and not
+  // the walk, and a kind of block added later is reached without the tool knowing of it. Each
+  // function is given a thing whose own parts have already been changed, and this block last.
+  // An animation's atoms and slides are left as they are: they are text, not tokens.
+  def transform
+    ( blocks:  Block => Block   = (block: Block) => block,
+      inlines: Inline => Inline = (inline: Inline) => inline,
+      tokens:  Token => Token   = (token: Token) => token )
+  :   Block =
+
+    def nested(content: List[Block]): List[Block] =
+      content.map(_.transform(blocks, inlines, tokens))
+
+    def phrasing(content: List[Inline]): List[Inline] =
+      content.map(_.transform(inlines, tokens))
+
+    def lines(lines: List[Block.Line]): List[Block.Line] =
+      lines.map { (line: Block.Line) => Block.Line(line.tokens.map(tokens)) }
+
+    def notes(notes: List[Block.Note]): List[Block.Note] =
+      notes.map { (note: Block.Note) => note.copy(caption = phrasing(note.caption)) }
+
+    def branch(node: Block.TreeNode): Block.TreeNode =
+      node.copy(label = phrasing(node.label), children = node.children.map(branch(_)))
+
+    val inner: Block = this match
+      case Paragraph(content)         => Paragraph(phrasing(content))
+      case Heading(level, content, id) => Heading(level, phrasing(content), id)
+      case Quotation(content)         => Quotation(nested(content))
+      case Group(content)             => Group(nested(content))
+      case Notice(tone, title, content) => Notice(tone, title.let(phrasing(_)), nested(content))
+      case Tree(roots)                => Tree(roots.map(branch(_)))
+      case Gauge(status, caption)     => Gauge(status, caption.let(phrasing(_)))
+
+      case Listing(ordered, items) =>
+        Listing(ordered, items.map: (item: Block.Item) =>
+          item.copy(content = nested(item.content), note = phrasing(item.note)))
+
+      case code: Code =>
+        val alternatives: List[Block.Alternative] =
+          code.alternatives.map: (alternative: Block.Alternative) =>
+            alternative.copy
+              ( label = phrasing(alternative.label),
+                lines = lines(alternative.lines),
+                notes = notes(alternative.notes) )
+
+        code.copy
+          ( lines = lines(code.lines), notes = notes(code.notes), alternatives = alternatives )
+
+      case Table(columns, rows, caption) =>
+        val columns2: List[Block.Column] =
+          columns.map { (column: Block.Column) => column.copy(title = phrasing(column.title)) }
+
+        val rows2: List[Block.Row] = rows.map: (row: Block.Row) =>
+          val cells: List[Block.Cell] =
+            row.cells.map { (cell: Block.Cell) => Block.Cell(phrasing(cell.content)) }
+
+          row.copy(cells = cells, note = phrasing(row.note))
+
+        Table(columns2, rows2, caption.let(phrasing(_)))
+
+      case Record(entries, title) =>
+        val entries2: List[Block.Entry] = entries.map: (entry: Block.Entry) =>
+          Block.Entry(phrasing(entry.key), nested(entry.value))
+
+        Record(entries2, title.let(phrasing(_)))
+
+      case Disclosure(summary, content, open) =>
+        Disclosure(phrasing(summary), nested(content), open)
+
+      case deck: Deck =>
+        val leaves: List[Block.Leaf] =
+          deck.leaves.map { (leaf: Block.Leaf) => Block.Leaf(nested(leaf.content)) }
+
+        deck.copy(leaves = leaves)
+
+      case Graph(vertices, edges) =>
+        val labelled: List[Block.Vertex] = vertices.map: (vertex: Block.Vertex) =>
+          vertex.copy(label = phrasing(vertex.label))
+
+        Graph(labelled, edges)
+
+      case Chart(kind, series) =>
+        val labelled: List[Block.Series] = series.map: (series: Block.Series) =>
+          series.copy(label = phrasing(series.label))
+
+        Chart(kind, labelled)
+
+      case Trace(stacks) =>
+        Trace(stacks.map: (stack: Block.Trace.Stack) =>
+          stack.copy(message = phrasing(stack.message)))
+
+      case diagnostic: Diagnostic =>
+        diagnostic.copy
+          ( message = nested(diagnostic.message),
+            excerpt = nested(diagnostic.excerpt),
+            detail  = nested(diagnostic.detail) )
+
+      case other: (Rule | Image | Video | Figure | Output) =>
+        other
+
+    blocks(inner)

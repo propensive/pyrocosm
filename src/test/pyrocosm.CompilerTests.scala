@@ -101,3 +101,144 @@ object CompilerTests extends Suite(m"Pyrocosm compiler tests"):
         Bytecodes.frame(Bytecode.Frame.Array(Bytecode.Frame.I))
 
       . assert(_ == t"[I]")
+
+    suite(m"ScalacOptions"):
+      test(m"the house options hold every repair, the reporting and the language features"):
+        val all: List[Text] =
+          ScalacOptions.repairs + ScalacOptions.reporting + ScalacOptions.language
+
+        all.filter { (option: Text) => !ScalacOptions.houseOptions.has(option) }
+
+      . assert(_ == Nil)
+
+      test(m"no option is written twice"):
+        val flags: List[Text] = ScalacOptions.houseOptions.filter(_.starts(t"-"))
+        flags.filter { (option: Text) => flags.count(_ == option) > 1 }
+
+      . assert(_ == Nil)
+
+    suite(m"CompilerSession"):
+      import systems.javaBaseSystem
+
+      given Scalac.Loading = Scalac.Loading.Shared
+
+      val classpath: LocalClasspath = LocalClasspath.of(Classloader[Sample])
+
+      def session(options: List[Text], limit: Int = CompilerSession.runs): CompilerSession =
+        CompilerSession(Scalac[3.9](ScalacOptions.scalac(options)), classpath, runLimit = limit)
+
+      def unit(name: Text, body: Text): Map[Text, Text] =
+        Map(t"$name.scala" -> t"object $name:\n  $body\n")
+
+      // The house options, as a script runner passes them: a compile of a source with nothing
+      // wrong in it must say nothing, so an option the compiler has outgrown (which it warns
+      // of on every compile) fails this.
+      val house: CompilerSession = session(ScalacOptions.houseOptions + ScalacOptions.imports())
+      val trivial: CompilerSession.Compiled = house.compile(unit(t"Trivial", t"def one: Int = 1"))
+
+      test(m"a trivial source compiles with the house options"):
+        trivial.result
+
+      . assert(_ == Compiler.Result.Success)
+
+      test(m"the house options draw no warning from the compiler"):
+        trivial.notices.map(_.message)
+
+      . assert(_ == Nil)
+
+      test(m"a compile gives what it emitted, by path"):
+        List(t"Trivial$$.class", t"Trivial.class", t"Trivial.tasty").map: (path: Text) =>
+          trivial.classes.at(path).present
+
+      . assert(_ == List(true, true, true))
+
+      test(m"a later compile sees what an earlier one defined"):
+        house.compile(unit(t"Second", t"def two: Int = Trivial.one + 1")).succeeded
+
+      . assert(_ == true)
+
+      val failed: CompilerSession.Compiled =
+        house.compile(unit(t"Third", t"def three: Int = Trivial.missing"))
+
+      test(m"a compile which fails gives its notices, and nothing emitted"):
+        (failed.result, failed.notices.count(_.importance == Compiler.Importance.Error),
+            failed.classes.nil)
+
+      . assert(_ == (Compiler.Result.Failure, 1, true))
+
+      test(m"an error's notice carries its bolt code"):
+        failed.notices.all(_.code.present)
+
+      . assert(_ == true)
+
+      test(m"a session which has only failed a compile is still alive"):
+        house.alive
+
+      . assert(_ == true)
+
+      test(m"a probe runs on the session's thread, with what the session has compiled"):
+        house.probe: (frontend: Scalac.Session.Frontend) =>
+          given dotty.tools.dotc.core.Contexts.Context = frontend.context
+          val found: Boolean = dotty.tools.dotc.core.Symbols.requiredModule("Trivial").exists
+          (Thread.currentThread.nn.getName.nn.tt, found)
+
+      . assert(_ == (t"pyrocosm-compiler", true))
+
+      test(m"a probe which throws gives nothing, and the session lives"):
+        val found: Optional[Int] =
+          house.probe: (frontend: Scalac.Session.Frontend) =>
+            throw new java.lang.IllegalStateException("thrown in a probe")
+
+        (found, house.alive)
+
+      . assert(_ == (Unset, true))
+
+      test(m"a probe which dies of an error ends the session"):
+        val spent: CompilerSession = session(Nil)
+
+        val found: Optional[Int] = spent.probe: (frontend: Scalac.Session.Frontend) =>
+          throw new java.lang.LinkageError("thrown in a probe")
+
+        (found, spent.alive).also(spent.retire())
+
+      . assert(_ == (Unset, false))
+
+      test(m"a retired session is not alive, and a compile asked of it is a crash"):
+        val first: Boolean = house.retire()
+        val second: Boolean = house.retire()
+        (first, second, house.alive, house.compile(unit(t"Fourth", t"def four: Int = 4")).crashed)
+
+      . assert(_ == (true, false, false, true))
+
+      test(m"a session ends when its compiler has had its runs"):
+        val brief: CompilerSession = session(Nil, limit = 4)
+        val before: Boolean = brief.alive
+        brief.compile(unit(t"Fifth", t"def five: Int = 5"))
+        brief.compile(unit(t"Sixth", t"def six: Int = 6"))
+        brief.compile(unit(t"Seventh", t"def seven: Int = 7"))
+        (before, brief.alive, brief.runs >= 4).also(brief.retire())
+
+      . assert(_ == (true, false, true))
+
+      test(m"options the compiler refuses end the session, and its compile is a crash"):
+        val refused: CompilerSession = session(List(t"-language:noSuchFeature"))
+        val compiled: CompilerSession.Compiled = refused.compile(unit(t"Eighth", t"def x: Int = 8"))
+        (compiled.crashed, refused.alive).also(refused.retire())
+
+      . assert(_ == (true, false))
+
+      test(m"sessions sharing a thread compile on it, and retiring one leaves it open"):
+        val lane: Lane = CompilerSession.lane(t"shared-compiler")
+        val scalac: Scalac[3.9, anthology.Toolchain.Universe.Classfile] = Scalac[3.9](Nil)
+        val one: CompilerSession = CompilerSession.sharing(lane, scalac, classpath)
+        val two: CompilerSession = CompilerSession.sharing(lane, scalac, classpath)
+        val first: Boolean = one.compile(unit(t"Ninth", t"def nine: Int = 9")).succeeded
+        one.retire()
+        val second: Boolean = two.compile(unit(t"Tenth", t"def ten: Int = 10")).succeeded
+
+        val thread: Text =
+          CompilerSession.exclusive(lane)(Thread.currentThread.nn.getName.nn.tt)
+
+        (first, second, thread).also(lane.close())
+
+      . assert(_ == (true, true, t"shared-compiler"))

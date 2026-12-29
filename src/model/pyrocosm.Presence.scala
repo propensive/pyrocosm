@@ -47,8 +47,14 @@ object Presence:
   val shared: Presence = Presence()
 
 class Presence():
-  // Every activity of every interface a frontend in this process is showing.
+  // Every activity of every interface a frontend in this process is showing, and then every
+  // running job of this process's registry which is not one of those already.
   val local: Live[Sequence[Activity]] = Live(Sequence())
+
+  // The jobs this process is carrying out, and has carried out: its registry (`Jobs.shared`,
+  // for the shared presence). A running job is among `local`, and so is published, whether or
+  // not a frontend is showing anything.
+  val jobs: Jobs = Jobs()
 
   // Other nodes' activities, each with where it comes from; an activity's destination, if it
   // has one, is a URL a browser anywhere can open.
@@ -79,4 +85,7 @@ class Presence():
     recompute()
 
   private val recompute: () -> Unit = caps.unsafe.unsafeAssumePure: () =>
-    local() = synchronized(attached).to[Sequence].bind(_.activities())
+    val shown: Sequence[Activity] = synchronized(attached).to[Sequence].bind(_.activities())
+    local() = jobs.beside(shown)
+
+  jobs.all.bindWake(recompute)

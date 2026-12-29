@@ -35,8 +35,13 @@ import pyrocosm.Board
 // only if the work is still running after `grace` milliseconds, so a run that finishes at once
 // never flashes the alternate screen; and it is closed, and the terminal restored, before
 // `show` returns, so whatever the caller prints next — the report — lands on the ordinary
-// screen. Leaving the board (Escape, Ctrl+C, Ctrl+D) before the work is done marks the board
-// `aborted`, for the work to notice.
+// screen. Leaving the board (Escape, Ctrl+C, Ctrl+D, or an interrupt sent to the command)
+// before the work is done marks the board `aborted`, for the work to notice, and tells a
+// watch which was given the board (`Attend.watch`, `Attend.aborting`).
+//
+// Beneath the board's own progress are the daemon's other running jobs, from its registry
+// (`Jobs.shared`), for as long as the board is on the screen: a build begun from another
+// terminal or by an agent, a run for another machine. The tool does nothing for that.
 //
 // Where the output is not a terminal (see `Medium`) there is no board to show: `show` only
 // runs the work, and what the caller prints next is the whole of the output. And a terminal
@@ -51,8 +56,13 @@ object Boards:
 
   // The same, for a run whose report is printed in a `manner`: a board is a rich report's, and
   // a terse one has none even on a screen, where each problem is a line as it is found.
-  def board(title: Text, manner: Manner)(using Resident): Optional[Board] =
-    if manner == Manner.Rich then board(title) else Unset
+  // A run which is a job of the daemon's registry gives the job's id, so that the board's
+  // gauge is the job's (`Board`).
+  def board(title: Text, manner: Manner, job: Optional[Text] = Unset)(using Resident)
+  :   Optional[Board] =
+
+    if manner == Manner.Rich && Medium.detect == Medium.Screen then Board(title, job = job)
+    else Unset
 
   // The work behind a board, where there is one, and by itself where there is none: what a
   // command does with the `Optional[Board]` which `board` gave it.
@@ -100,7 +110,7 @@ object Boards:
 
             if !finished() then safely:
               val frontend: TerminalFrontend =
-                caps.unsafe.unsafeAssumePure(TerminalFrontend(occupancy, theme))
+                caps.unsafe.unsafeAssumePure(TerminalFrontend(occupancy, theme, Jobs.shared))
 
               painted() = frontend
 

@@ -247,10 +247,11 @@ object Notices:
             Scala.highlight(stripAnsi(markup.plain), Scala.Context.Term).modelCode(false) :: blocks
 
         else
-          run = highlighted(markup.plain, Scala.Context.Term) :: run
+          run = highlighted(stripAnsi(markup.plain), Scala.Context.Term) :: run
 
+      // The compiler colours a type, and a sample on one line, as it does any other code.
       case typed: Markup.Typed =>
-        run = highlighted(types(typed), Scala.Context.Type) :: run
+        run = highlighted(stripAnsi(types(typed)), Scala.Context.Type) :: run
 
       case Markup.Symbolic(_, _, _, children) => children.each(phrase)
       case Markup.Named(_, _, children)       => children.each(phrase)

@@ -22,9 +22,6 @@
                                                                                                   */
 package pyrocosm
 
-import java.util as ju
-import java.util.concurrent as juc
-
 import soundness.*
 
 import charsets.utf8Charset
@@ -62,7 +59,9 @@ object Tool:
     def declared: List[Setting of Text] = Nil
 
     // Whether the daemon runs the service whether or not a configuration asks for it: one
-    // which a tool's daemons offer each other, and which is of no use unless they all do.
+    // which serves this machine alone, as a tool's MCP server does. A listener for other
+    // machines is never one (`PeerService`): a machine takes the work of others only where
+    // its user has asked it to.
     def always: Boolean = false
 
     // The port the service is reached on, where it is not the one it was asked to serve on: a
@@ -325,6 +324,13 @@ object Tool:
       new Setting(t"swarmPort", Flag[Text](t"port", false, List('p'), description), Unset):
         type Topic = Text
 
+    // The words which describe this machine to another: what it is, or has, that a user of
+    // another machine may choose it for. A tool's listener for other machines says them to
+    // each caller (`PeerService`), and the daemon's node advertises them to the swarm.
+    val Capability: Setting of Text =
+      Setting[Text]
+        ( t"capability", t"words describing this machine to another machine, ':'-separated" )
+
     // Every standard subcommand a command line may begin with, in the order `usage` lists
     // them: the one list `usage` and `reserved` are made from. `Serve` is listed only for a
     // tool with a web front-end, and is reserved for every tool. Last here, after every
@@ -410,26 +416,45 @@ object Tool:
   // edit is honoured by the very next command with no daemon restart.
   private def document(file: Path on Linux): Optional[Tel] = Memo.document(file)
 
+  // A table by name which every invocation's thread of the daemon reads and writes: a
+  // proscenium registry, lent to one thread at a time. `claim` is the one step which must be
+  // one: the name is taken only if nobody has it, and the caller is told whether it was.
+  private[pyrocosm] final class Roster[value]()(using Map.Shape[Text, value]):
+    private val held: Registry.Shared[Text, value] = Registry.Shared()
+
+    def at(key: Text): Optional[value] = held(_.probe(key, Unset))
+    def defines(key: Text): Boolean = held(_.defines(key))
+    def update(key: Text, value: value): Unit = held(_(key) = value)
+    def remove(key: Text): Optional[value] = held(_.pull(key, Unset))
+    def entries: List[(Text, value)] = held(_.snapshot()).to[List]
+
+    def claim(key: Text, value: value): Boolean = held: registry =>
+      if registry.defines(key) then false else
+        registry(key) = value
+        true
+
+  // The words of a `capability` setting as it is written, which is `:`-separated.
+  def capabilities(written: Optional[Text]): List[Text] =
+    written.lay(Nil: List[Text])(_.cut(t":").filter(_ != t""))
+
   // The services launched in this daemon, by tool name and keyword: at most one of each per
   // tool, for as long as the daemon lives, or until `quit`. The instances are pure, so the map
   // holds them without laundering.
-  private val serving: juc.ConcurrentHashMap[Text, Service] = juc.ConcurrentHashMap()
+  private val serving: Roster[Service] = Roster()
 
   // The services this daemon runs, as `<tool>/<keyword>` and the port each is reached on.
   def services: List[(Text, Int)] =
-    (ports: ju.Map[Text, Int]).to[List].map: (key, port) => (key, reached(key, port))
+    ports.entries.map: (key, port) => (key, reached(key, port))
 
   // The port a launched service is reached on: the one it says it bound, else the one it was
   // asked to serve on.
   private def reached(key: Text, port: Int): Int =
-    Optional(serving.get(key)) match
-      case service: Service => service.bound.or(port)
-      case _                => port
+    serving.at(key).lay(port) { (service: Service) => service.bound.or(port) }
 
   // The newest release each tool in this daemon knows of, by tool name, from the last check
   // (`refresh`); and the tools whose daily check has been started in this daemon.
-  private val releases: juc.ConcurrentHashMap[Text, Release] = juc.ConcurrentHashMap()
-  private val checking: juc.ConcurrentHashMap[Text, Boolean] = juc.ConcurrentHashMap()
+  private val releases: Roster[Release] = Roster()
+  private val checking: Roster[Boolean] = Roster()
 
   // How old a cached manifest may be before it is fetched again: the check is daily.
   private val checkInterval: Duration = 24.0*60.0*60.0*Second
@@ -534,7 +559,7 @@ object Tool:
 
   // The ports of the services launched in this daemon, by tool name and keyword, for the
   // swarm to advertise.
-  private val ports: juc.ConcurrentHashMap[Text, Int] = juc.ConcurrentHashMap()
+  private val ports: Roster[Int] = Roster()
 
   // What this daemon serves, as the swarm advertises it: each service at the port it is reached
   // on. One which is still to bind a port of its own is nowhere yet, and is left out; but not
@@ -542,7 +567,7 @@ object Tool:
   private def offered(tool: Tool): List[_root_.pyrocosm.Service] =
     val prefix: Text = t"${tool.name}/"
 
-    (ports: ju.Map[Text, Int]).to[List].bind: (key, port) =>
+    ports.entries.bind: (key, port) =>
       if !key.starts(prefix) then Nil else
         val keyword: Text = key.skip(prefix.length)
         val number: Int = reached(key, port)
@@ -683,14 +708,7 @@ object Tool:
     // directories, nor a `.pyrocosm/<name>` without a `config.tel` (holding only state, say),
     // ends the search.
     def repoFile(directory: Text): Optional[Path on Linux] =
-      safely:
-        def recur(dir: Path on Linux): Optional[Path on Linux] =
-          val candidate =
-            dir / Name[Linux](t".pyrocosm") / Name[Linux](tool.name) / Name[Linux](t"config.tel")
-
-          if candidate.existent() then candidate else dir.parent.let(recur(_))
-
-        recur(directory.as[Path on Linux])
+      Filing.nearest(directory, t".pyrocosm", tool.name, t"config.tel")
 
     // `$XDG_CONFIG_HOME/<name>/config.tel`, from the invocation's environment, whether or not it
     // exists.
@@ -954,24 +972,33 @@ object Tool:
           Presence.shared.prefix() = t"/${tool.name}"
           pyrocosm.ensure(tool.name, tool.version)
 
+          // The node advertises the words of `capability`, as a listener of the tool's says
+          // them in its handshake: from its flag, where a service of the tool declares the
+          // setting, and from the configuration. They are the node's from when it starts.
+          val capability: Optional[Text] =
+            tool.serviceSettings.seek(_.name == Tool.ui.Capability.name)
+            . let { (setting: Setting of Text) => Tool.settingValue(setting) }
+            . or(configurator.read(Tool.ui.Capability.name))
+
           Swarm.start
             ( tool.name,
               tool.version,
               () => Tool.offered(tool),
+              Tool.capabilities(capability),
               revive = () => pyrocosm.ensure(tool.name, tool.version) )
 
           tool.allServices.each: (service: Service) =>
             val wanted: Boolean = service.always || configurator.read(service.keyword).present
             val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
 
-            if wanted && !Tool.serving.containsKey(key) then
+            if wanted && !Tool.serving.defines(key) then
               val settings: Text -> Optional[Text] = tool.reader(service)
               val written: Optional[Text] = settings(service.portKeyword)
 
               written.lay[Optional[Int]](service.port)(Ports.parse(_)) match
                 case port: Int =>
-                  if Tool.serving.putIfAbsent(key, service) == null then
-                    Tool.ports.put(key, port)
+                  if Tool.serving.claim(key, service) then
+                    Tool.ports(key) = port
                     async(service.serve(port, settings))
 
                 case _ =>
@@ -1001,8 +1028,8 @@ object Tool:
 
       val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
 
-      if Tool.serving.putIfAbsent(key, service) == null then
-        Tool.ports.put(key, port)
+      if Tool.serving.claim(key, service) then
+        Tool.ports(key) = port
 
         try service.serve(port, settings) finally
           Tool.serving.remove(key)
@@ -1019,7 +1046,7 @@ object Tool:
       val wanted: Boolean =
         tool.releaseVersion.present && !configurator.read(t"noUpgradeCheck").present
 
-      if wanted && Tool.checking.putIfAbsent(tool.name, true) == null then
+      if wanted && Tool.checking.claim(tool.name, true) then
         async:
           while true do
             tool.refresh(force = false)
@@ -1215,14 +1242,14 @@ object Tool:
                 if !directory.existent() then directory.create[Directory](CreateFlag.Parents)
                 (directory / Name[Linux](t"upgrade.tsv")).write(text)
 
-      release.let: release => Tool.releases.put(tool.name, release)
+      release.let: release => Tool.releases(tool.name) = release
 
       release
 
     // The newest release this daemon knows of, if it is newer than the running build: by build
     // id when the launcher gave the daemon one, and by version otherwise.
     private def available(using resident: Resident): Optional[Release] =
-      Optional(Tool.releases.get(tool.name)).let: release =>
+      Tool.releases.at(tool.name).let: release =>
         val newer: Boolean =
           if resident.buildId > 0 then release.build > resident.buildId
           else
@@ -1301,7 +1328,7 @@ object Tool:
           frames.each: frame => Err.println(t"    at $frame")
 
           if Tool.exhausted(error) then
-            val megabytes: Long = java.lang.Runtime.getRuntime.nn.maxMemory/(1024L*1024L)
+            val megabytes: Long = _root_.pyrocosm.Platform.heapLimit.long/(1024L*1024L)
             val variable: Text = t"${tool.name.upper}_JAVA_OPTIONS"
 
             val heap: Text = t"the daemon's heap of ${megabytes.show} MB is exhausted"
@@ -1424,10 +1451,17 @@ object Tool:
     def columns(using Environment): Int = Medium.columns
 
     // Where the web front-end on `port` is found: under the machine's hub for a port of 0,
-    // which the hub holds, and at the port itself otherwise.
+    // which the hub holds, and at the port itself otherwise. The hub's origin is on the port
+    // the hub says it is, which is not its usual one where that was taken when it started;
+    // and on the usual one for as long as the hub has not said, which is where it will most
+    // likely be.
     def address(port: Int): Text =
-      if port == 0 then t"http://localhost:${pyrocosm.port.toString.tt}/${tool.name}/"
-      else t"http://localhost:${port.toString.tt}/"
+      if port != 0 then t"http://localhost:${port.toString.tt}/" else
+        val origin: Int =
+          Swarm.of(tool.name).let { swarm => Presences.hub(swarm.nodes(), swarm.node) }
+          . or(pyrocosm.port)
+
+        t"http://localhost:${origin.toString.tt}/${tool.name}/"
 
     // Starts the web front-end in the daemon, on the port asked for, else the configured one,
     // else the front-end's own, unless the daemon serves it already: the invocation returns at
@@ -1453,14 +1487,14 @@ object Tool:
           port.or:
             configurator.read(web.portKeyword).let(Ports.parse(_)).or(web.port)
 
-        if Tool.serving.putIfAbsent(key, web) != null then
-          val running: Int = Optional(Tool.ports.get(key)).or(chosen)
+        if !Tool.serving.claim(key, web) then
+          val running: Int = Tool.ports.at(key).or(chosen)
           Out.println(t"${tool.name}: already serving at ${tool.address(running)}")
         else
           val settings: Text -> Optional[Text] =
             scala.caps.unsafe.unsafeAssumePure: (name: Text) => configurator.read(name)
 
-          Tool.ports.put(key, chosen)
+          Tool.ports(key) = chosen
           async(web.serve(chosen, settings))
           val stopping: Text = t"`${tool.name} serve stop` stops it"
           Out.println(t"${tool.name}: serving at ${tool.address(chosen)} ($stopping)")
@@ -1481,7 +1515,7 @@ object Tool:
         case web: Web =>
           val key: Text = Text(s"${tool.name.s}/${web.keyword.s}")
 
-          Optional(Tool.serving.remove(key)).lay[Tool.NotServing.type | Exit](notServing):
+          Tool.serving.remove(key).lay[Tool.NotServing.type | Exit](notServing):
             (service: Service) =>
               service.stop()
               Tool.ports.remove(key)
@@ -1610,12 +1644,11 @@ object Tool:
             t"Upgrade"  -> upgrade,
             t"Licence"  -> t"Apache 2.0" )
 
-      val runtime: java.lang.Runtime = java.lang.Runtime.getRuntime.nn
-      val used: Long = runtime.totalMemory - runtime.freeMemory
+      val heap: _root_.pyrocosm.Platform.Heap = _root_.pyrocosm.Platform.heap
 
       val memory: Text =
-        t"${Tool.mebibytes(used)} used of ${Tool.mebibytes(runtime.totalMemory)} allocated, " +
-          t"${Tool.mebibytes(runtime.maxMemory)} at most"
+        t"${Tool.mebibytes(heap.used.long)} used of ${Tool.mebibytes(heap.allocated.long)} " +
+          t"allocated, ${Tool.mebibytes(heap.limit.long)} at most"
 
       val swarm: Optional[Swarm] = Swarm.of(tool.name)
       val absent: Text = t"not started"
@@ -1650,15 +1683,32 @@ object Tool:
           starter.lay(t"pid ${node.pid.show}, started by version ${node.version}"): starter =>
             t"pid ${node.pid.show}, version ${node.version}, started by $starter"
 
+      // Each service of the tool this daemon is running, with the port it is reached on: one
+      // behind the hub, or still to take a port of its own, is named without one.
+      val running: List[(Text, Int)] =
+        val prefix: Text = t"${tool.name}/"
+
+        Tool.services.bind: (key, port) =>
+          if key.starts(prefix) then List((key.skip(prefix.length), port)) else Nil
+
+        . stdlib.sortBy(_(0).s).to(List)
+
+      val services: Text =
+        if running.nil then t"none" else running.map: (keyword, port) =>
+          if port == 0 then keyword else t"$keyword (port ${port.show})"
+
+        . join(t", ")
+
       // After the user's own file, the three every tool shares, under
       // `$XDG_CONFIG_HOME/pyrocosm/`: each is named whether or not it is there.
       val details: List[Tool.Fact] =
         Tool.facts
-          ( t"PID"           -> java.lang.ProcessHandle.current.nn.pid.show,
+          ( t"PID"           -> _root_.pyrocosm.Platform.pid.show,
             t"Uptime"        -> Tool.uptime(service.startTime),
+            t"Services"      -> services,
             t"Memory"        -> memory,
-            t"Threads"       -> java.lang.Thread.activeCount.show,
-            t"Java"          -> Optional(java.lang.System.getProperty("java.version")).let(_.tt),
+            t"Threads"       -> _root_.pyrocosm.Platform.threads.show,
+            t"Java"          -> _root_.pyrocosm.Platform.property(t"java.version"),
             t"Executable"    -> service.executable.encode,
             t"User config"   -> named(tool.userFile),
             t"Shared config" -> named(Tool.sharedFile),
@@ -1863,7 +1913,7 @@ object Tool:
 
       tool.allServices.each: (service: Service) =>
         val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
-        Optional(Tool.serving.remove(key)).let(_.stop())
+        Tool.serving.remove(key).let(_.stop())
         Tool.ports.remove(key)
 
       Swarm.stop(tool.name)

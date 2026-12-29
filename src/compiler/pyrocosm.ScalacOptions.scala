@@ -29,42 +29,60 @@ import soundness.*
 // minus a build's own choices of warnings and checks, which code written at a prompt should
 // not have to satisfy.
 object ScalacOptions:
-  // The fork's repairs, which reading Soundness's TASTy needs, its bolt code on every notice,
-  // the markup which says what each part of a message is (so that a type shows as a type, and
-  // the tree of a missing given as a tree), and the language features Soundness idioms use.
-  val houseOptions: List[Text] = List(
+  // The fork's repairs, which reading Soundness's TASTy needs: user code is compiled against
+  // TASTy which assumes them, so a REPL's line needs them as much as a script's body does;
+  // and `-Zdiagnostic-givens`, which gives Soundness's own advice as the message of a failed
+  // search for a given.
+  val repairs: List[Text] = List(
     t"-Zalias-captures",
-    t"-Zbolt-codes",
     t"-Zdiagnostic-givens",
     t"-Zgiven-prefixes",
-    t"-Zinline-source-maps",
     t"-Zopaque-mutability",
     t"-Zpure-iarrays",
     t"-Zretains-bounds",
     t"-Zretains-skolems",
-    t"-Zsemantic-diagnostics",
     t"-Zspreadable-varargs",
     t"-Zunboxed-pure-types",
-    t"-Zunion-captures",
-    t"-experimental",
-    t"-new-syntax",
-    t"-feature",
-    t"-preview",
-    t"-deprecation",
-    t"-Xmax-inlines", t"32",
-    t"-Yno-flexible-types",
-    t"-Yexplicit-nulls",
+    t"-Zunion-captures")
+
+  // What a tool asks of the compiler for its own sake, neither of which changes anything that
+  // is compiled: the bolt code of every notice, and the markup which says what each part of a
+  // message is (so that a type shows as a type, and the tree of a missing given as a tree).
+  val reporting: List[Text] = List(t"-Zbolt-codes", t"-Zsemantic-diagnostics")
+
+  // The language features Soundness idioms use. A feature which has become standard, or which
+  // `-preview` now turns on, is not listed: the compiler warns of an option it no longer needs
+  // (`↯/p.3.9`), on every compile, so `experimental.strictEqualityPatternMatching` and
+  // `experimental.into` (both standard) and `experimental.relaxedLambdaSyntax` (in preview)
+  // are gone.
+  val language: List[Text] = List(
     t"-language:experimental.modularity",
     t"-language:experimental.dependent",
-    t"-language:experimental.relaxedLambdaSyntax",
     t"-language:experimental.genericNumberLiterals",
-    t"-language:experimental.into",
     t"-language:experimental.erasedDefinitions",
     t"-language:implicitConversions",
     t"-language:experimental.saferExceptions",
-    t"-language:experimental.strictEqualityPatternMatching",
     t"-language:experimental.subCases",
     t"-language:experimental.multiSpreads")
+
+  // Everything: the repairs, the reporting, the source maps of inlined code, the syntax and the
+  // checks the tools are themselves built with, and the language features.
+  val houseOptions: List[Text] =
+    repairs + reporting + List(
+      t"-Zinline-source-maps",
+      t"-experimental",
+      t"-new-syntax",
+      t"-feature",
+      t"-preview",
+      t"-deprecation",
+      t"-Xmax-inlines", t"32",
+      t"-Yno-flexible-types",
+      t"-Yexplicit-nulls") + language
+
+  // A list of options as anthology's, for a `Scalac` of any version: `Scalac.Option` is
+  // contravariant in its version.
+  def scalac(options: List[Text]): List[Scalac.Option[Scalac.Versions]] =
+    options.map(Scalac.Option[Scalac.Versions](_))
 
   // The predef options: proscenium's, with `packages` imported after it.
   def imports(packages: Text*): List[Text] =

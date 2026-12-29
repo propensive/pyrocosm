@@ -31,9 +31,9 @@ import soundness.{Service as _, *}
 // prefixes with this node's web URL; one of a node without a web front-end is published with
 // no destination at all.
 object Presences:
-  // Binds the shared presence to `swarm`, the process's node.
-  def start(swarm: Swarm)(using Monitor): Unit =
-    val presence: Presence = Presence.shared
+  // Binds a presence, which is the process's shared one unless another is given, to `swarm`,
+  // the process's node.
+  def start(swarm: Swarm, presence: Presence = Presence.shared)(using Monitor): Unit =
     val portable: Live[Sequence[Activity]] = Live(Sequence())
 
     presence.local.bindWake: () => portable() = presence.local().map(outgoing(_))
@@ -75,6 +75,16 @@ object Presences:
         case _               => located(host, service.port)
 
   private def located(host: Text, port: Int): Text = t"http://$host:${port.show}/"
+
+  // The port of the web origin which the hub of `self`'s machine serves, as the hub's own
+  // advert among `adverts` says: its usual port, or another where that was taken when the hub
+  // started. None until the hub has said, or where the machine has no hub.
+  def hub(adverts: Sequence[Advert], self: Node): Optional[Int] =
+    adverts.seek: (advert: Advert) =>
+      advert.node.tool == Wire.tool && advert.node.identity == self.identity
+
+    . let(_.services.filter(_.name == t"serve").head).or(Unset)
+    . let(_.port)
 
   private def key(node: Node): Text = t"${node.tool}-${node.identity.keep(8)}-${node.pid.show}"
 

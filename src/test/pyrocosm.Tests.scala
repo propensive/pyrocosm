@@ -999,6 +999,30 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
     . assert(_ == List(t"paragraph", t"code"))
 
+    // A compiler run with colour colours the sample and the type it quotes; neither escape is
+    // the message's.
+    test(m"a one-line code sample and a type in a message keep none of the compiler's colour"):
+      val markup: List[Markup] =
+        List
+          ( Markup.Textual(t"Found: "),
+            Markup.Code
+              ( delicious.Rendition.Default,
+                List(Markup.Textual(t"(\u001b[32m\"alas\"\u001b[0m : String)")) ),
+            Markup.Textual(t" Required: "),
+            Markup.Typed
+              ( Unset, Nil, delicious.Rendition.Default,
+                List(Markup.Textual(t"\u001b[35mInt\u001b[0m")) ) )
+
+      val said: Text = Notices.blocks(markup).map:
+        case Block.Paragraph(content) => Inline.plain(content)
+        case _                        => t""
+
+      . join
+
+      (said.contains(t"\u001b"), said.contains(t"\"alas\""), said.contains(t"Int"))
+
+    . assert(_ == (false, true, true))
+
     // The explanation of a contextual value nobody provides, as frontier writes it under
     // `-Zsemantic-diagnostics`: a tree of marked nodes, with the text that draws it between.
     val resolution: Text =
@@ -2763,6 +2787,16 @@ object Tests extends Suite(m"Pyrocosm tests"):
       traceLines.at(Prim).or(t"")
 
     . assert(_ == t"java.lang.IllegalStateException: bad state")
+
+    // A class of the empty package has no package to stand after, and so no dot before it.
+    test(m"the headline of an exception in the empty package is its class's name alone"):
+      val unpackaged: Block =
+        Block.Trace(List(Block.Trace.Stack(t"", t"Failure", Inline.text(t"bad state"), Nil)))
+
+      ( renderer.block(unpackaged, 120).map(_.plain).at(Prim).or(t""),
+        html.block(unpackaged).show.contains(t">.<") )
+
+    . assert(_ == (t"Failure: bad state", false))
 
     test(m"an inlining row follows its frame, and a cause follows the frames"):
       ( traceLines.at(Sec).or(t"").contains(t"run"),

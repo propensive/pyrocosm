@@ -840,7 +840,7 @@ extends CodeRenderer:
       val heading =
         Header(`class` = cls(t"pyro-trace-heading"))
           ( Code(`class` = cls(t"pyro-trace-class"))
-              ( Em(t"${stack.component}."), Strong(stack.className) ),
+              ( Em(stack.qualifier), Strong(stack.className) ),
             t": ",
             Span(`class` = cls(t"pyro-trace-message"))(phrase(stack.message)) )
 

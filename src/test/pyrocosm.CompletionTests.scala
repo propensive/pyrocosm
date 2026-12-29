@@ -230,3 +230,95 @@ object CompletionTests extends Suite(m"Pyrocosm completion tests"):
         (abandoned == Tool.Aborted, finished == Exit.Ok, unwatched == Tool.Failed)
 
       . assert(_ == (true, true, true))
+
+      // Leaving the board is how every key which leaves it, and the signal while it is on the
+      // screen, reaches the work: the watch hears of it as it hears the signal, and once.
+      test(m"a watch given a board is told when the board is left, once"):
+        given Cli = completion(List(t""))
+        val told: Atomic[Int] = Atomic(0)
+        val board: Board = Board(t"watched")
+        val watch: Attend.Watch = Attend.watch(() => told() = told() + 1, board)
+        val before: Boolean = watch.interrupted
+        board.leave()
+        board.leave()
+
+        (before, watch.interrupted, told())
+
+      . assert(_ == (false, true, 1))
+
+      // A command which makes its watch before it has a board, and shows several in turn.
+      test(m"a watch which attends a board made later is told when that board is left"):
+        given Cli = completion(List(t""))
+        val told: Atomic[Int] = Atomic(0)
+        val watch: Attend.Watch = Attend.watch(() => told() = told() + 1)
+        val board: Board = Board(t"later")
+        watch.attend(board)
+        val before: (Boolean, Int) = (watch.interrupted, told())
+        board.leave()
+
+        (before, watch.interrupted, told(), watch.outcome[Ending](Exit.Ok))
+
+      . assert(_ == ((false, 0), true, 1, Tool.Aborted))
+
+      test(m"a watch which attends boards in turn is told by whichever is left, once in all"):
+        given Cli = completion(List(t""))
+        val told: Atomic[Int] = Atomic(0)
+        val watch: Attend.Watch = Attend.watch(() => told() = told() + 1)
+        val first: Board = Board(t"first")
+        val second: Board = Board(t"second")
+        watch.attend(first)
+        watch.attend(second)
+        watch.attend(Unset)
+        val before: Boolean = watch.interrupted
+        second.leave()
+        val between: (Boolean, Int) = (watch.interrupted, told())
+        first.leave()
+
+        (before, between, told(), first.aborted, second.aborted)
+
+      . assert(_ == (false, (true, 1), 1, true, true))
+
+      test(m"a board which nobody left tells the watch nothing, and one left before does"):
+        given Cli = completion(List(t""))
+        val told: Atomic[Int] = Atomic(0)
+        val watch: Attend.Watch = Attend.watch(() => told() = told() + 1)
+        watch.attend(Board(t"kept"))
+        val kept: (Boolean, Int) = (watch.interrupted, told())
+        val left: Board = Board(t"left")
+        left.leave()
+        watch.attend(left)
+
+        (kept, watch.interrupted, told())
+
+      . assert(_ == ((false, 0), true, 1))
+
+      test(m"the signal tells a watch whose board came later, and the board's leaving no more"):
+        val cli: Completion = completion(List(t""))
+        val told: Atomic[Int] = Atomic(0)
+        val watch: Attend.Watch = Attend.watch(() => told() = told() + 1)(using cli)
+        val board: Board = Board(t"later")
+        watch.attend(board)
+
+        val response: Signal.Response =
+          cli.dispatchSignal(profanity.Signal(profanity.Interrupt.Int))
+
+        board.leave()
+
+        (response, watch.interrupted, told())
+
+      . assert(_ == (Signal.Response.Accept, true, 1))
+
+      test(m"the interrupt's signal tells the watch, and is accepted"):
+        val cli: Completion = completion(List(t""))
+        val told: Atomic[Int] = Atomic(0)
+        val board: Board = Board(t"watched")
+        val watch: Attend.Watch = Attend.watch(() => told() = told() + 1, board)(using cli)
+
+        val response: Signal.Response =
+          cli.dispatchSignal(profanity.Signal(profanity.Interrupt.Int))
+
+        board.leave()
+
+        (response, watch.interrupted, told())
+
+      . assert(_ == (Signal.Response.Accept, true, 1))

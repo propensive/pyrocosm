@@ -67,6 +67,10 @@ check:
 tools:
 	./etc/shared tools.sh
 
+# Install every library pinned in etc/refs, transitively, from GitHub Releases, as CI does.
+sync-deps:
+	./etc/shared sync-deps.sh
+
 # Publish HEAD's libraries as a snapshot — a `snapshot-<hex>` pre-release named by the filtered
 # tree of the commit, at version `<next version>-<hex>` — for a dependent repository to pin in
 # its etc/refs before the next release. `LOCAL=1` stages and installs without publishing.
@@ -96,4 +100,4 @@ release:
 dev:
 	./mill -w pyrocosm.model.compile
 
-.PHONY: check check-scratch build test gallery xek-fetch demo static serve publishLocal stage tools snapshot snapshot-prune release dev
+.PHONY: check check-scratch build test gallery xek-fetch demo static serve publishLocal stage tools sync-deps snapshot snapshot-prune release dev

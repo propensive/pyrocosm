@@ -31,8 +31,8 @@ import textMetrics.uniformMetric
 // left to red at the bottom right. Spaces are left untinted, so that no escape is spent on them,
 // and a terminal without colour shows the wordmark plain.
 object Banner:
-  private val pyrocosm: scala.List[Text] =
-    scala.List
+  private val pyrocosm: List[Text] =
+    List
       ( t"▄▄──▄▄",
         t"██  ██ ▄▄ ▄▄ ▄▄─▄▄ ▄▄─▄▄ ▄▄─▄▄ ▄▄─▄▄ ▄▄─▄▄ ▄▄─▄▄─▄▄",
         t"██──▀▀ ██ ██ ██    ██ ██ ██    ██ ██ ▀▀─▄▄ ██ ██ ██",
@@ -40,46 +40,55 @@ object Banner:
         t"       ▀▀─▀▀" )
 
   // The letters of the tools' names, three rows each, in the wordmark's style.
-  private val letters: scala.collection.immutable.Map[Char, scala.List[Text]] =
-    scala.collection.immutable.Map
-      ( 'a' -> scala.List(t"▄─▄", t"█─█", t"▀ ▀"),
-        'e' -> scala.List(t"▄─▄", t"█─ ", t"▀─▀"),
-        'f' -> scala.List(t"▄─▄", t"█─ ", t"▀  "),
-        'i' -> scala.List(t"▄", t"█", t"▀"),
-        'l' -> scala.List(t"▄  ", t"█  ", t"▀─▀"),
-        'm' -> scala.List(t"▄─▄─▄", t"█ █ █", t"▀ ▀ ▀"),
-        'r' -> scala.List(t"▄─▄", t"█▄▀", t"▀ ▀"),
-        'u' -> scala.List(t"▄ ▄", t"█ █", t"▀─▀"),
-        'v' -> scala.List(t"▄ ▄", t"█ █", t" ▀ "),
-        'y' -> scala.List(t"▄ ▄", t"▀─█", t"▀─▀") )
+  private val letters: Map[Char, List[Text]] =
+    Map
+      ( 'a' -> List(t"▄─▄", t"█─█", t"▀ ▀"),
+        'e' -> List(t"▄─▄", t"█─ ", t"▀─▀"),
+        'f' -> List(t"▄─▄", t"█─ ", t"▀  "),
+        'i' -> List(t"▄", t"█", t"▀"),
+        'l' -> List(t"▄  ", t"█  ", t"▀─▀"),
+        'm' -> List(t"▄─▄─▄", t"█ █ █", t"▀ ▀ ▀"),
+        'r' -> List(t"▄─▄", t"█▄▀", t"▀ ▀"),
+        'u' -> List(t"▄ ▄", t"█ █", t"▀─▀"),
+        'v' -> List(t"▄ ▄", t"█ █", t" ▀ "),
+        'y' -> List(t"▄ ▄", t"▀─█", t"▀─▀") )
+
+  // The characters of a text, in order.
+  private def characters(text: Text): List[Char] = text.chars.to[List]
 
   // `name` in the letters above, a space between each; `Unset` if it has a letter there is no
   // art for.
-  private def word(name: Text): Optional[scala.List[Text]] =
-    val chars: scala.List[Char] = scala.List.tabulate(name.s.length)(name.s.charAt(_).toLower)
+  private def word(name: Text): Optional[List[Text]] =
+    val glyphs: List[Optional[List[Text]]] =
+      characters(name.lower).map { (char: Char) => letters.at(char) }
 
-    val glyphs: scala.List[Optional[scala.List[Text]]] =
-      chars.map(letters.get(_).fold(Unset)(identity))
+    // The letters' rows side by side: the first row of each, then the rest of each.
+    def rows(glyphs: List[List[Text]]): List[Text] =
+      val heads: List[Text] = glyphs.bind:
+        case head :: _ => List(head)
+        case _         => Nil
 
-    if glyphs.isEmpty || glyphs.exists(_.absent) then Unset else
-      val known: scala.List[scala.List[Text]] = glyphs.map(_.or(scala.Nil))
+      val tails: List[List[Text]] = glyphs.map:
+        case _ :: tail => tail
+        case _         => Nil
 
-      scala.List.tabulate(3): row => known.map(_(row)).reduce(spaced)
+      if heads.nil then Nil else heads.join(t" ") :: rows(tails)
 
-  private def spaced(left: Text, right: Text): Text = t"$left $right"
+    if glyphs.nil || glyphs.exists(_.absent) then Unset
+    else rows(glyphs.map(_.or(Nil)))
 
   // The wordmark, and below it the tool's name, its top row on the wordmark's last, eight
   // columns to the right of the `y`'s tail; just the wordmark if the name cannot be spelled.
-  private def art(name: Text): scala.List[Text] =
+  private def art(name: Text): List[Text] =
     word(name).lay(pyrocosm): word =>
-      val tail: Text = pyrocosm.last
-      val indent: Text = t"".pad(tail.s.length + 8)
+      (pyrocosm.reverse, word) match
+        case (tail :: above, top :: rest) =>
+          val indent: Text = t"".pad(tail.length + 8)
+          val first: Text = t"${tail.pad(tail.length + 8)}$top"
+          above.reverse + (first :: rest.map { (row: Text) => t"$indent$row" })
 
-      val first: Text = t"${tail.pad(tail.s.length + 8)}${word.head}"
-
-      val rest: scala.List[Text] = word.tail.map: row => t"$indent$row"
-
-      pyrocosm.init ::: first :: rest
+        case _ =>
+          pyrocosm
 
   private val yellow: Int = 0xffd700
   private val red: Int = 0xe01b24
@@ -98,24 +107,25 @@ object Banner:
   // and columns travelled, each scaled to the art's height and width, over how far the furthest
   // character (not space) is, since the art's bottom-right corner may be blank.
   def lines(name: Text): List[Teletype] =
-    val art: scala.List[Text] = Banner.art(name)
-    val width: Int = art.map(_.s.length).max
+    val art: List[Text] = Banner.art(name)
+    val width: Int = art.fold(0) { (widest: Int, line: Text) => widest.max(line.length) }
+    val height: Int = art.fold(0) { (count: Int, line: Text) => count + 1 }
 
     def distance(row: Int, column: Int): Double =
-      column.toDouble/(width - 1) + row.toDouble/(art.length - 1)
+      column.toDouble/(width - 1) + row.toDouble/(height - 1)
+
+    // Every character of the art, with the row and the column it is at.
+    val placed: List[(Char, Int, Int)] = art.indexed.bind: (line: Text, row: Ordinal) =>
+      characters(line).indexed.map { (char: Char, column: Ordinal) => (char, row.n0, column.n0) }
 
     val furthest: Double =
-      art.zipWithIndex.flatMap: (line, row) =>
-        (0 until line.s.length).filter(line.s.charAt(_) != ' ').map(distance(row, _))
+      placed.fold(0.0): (furthest: Double, place: (Char, Int, Int)) =>
+        if place(0) == ' ' then furthest else furthest.max(distance(place(1), place(2)))
 
-      . max
+    art.indexed.map: (line: Text, row: Ordinal) =>
+      characters(line).indexed.fold(e""): (teletype: Teletype, place: (Char, Ordinal)) =>
+        val char: Char = place(0)
+        val glyph: Teletype = e"${char.show}"
 
-    val lines: scala.List[Teletype] = art.zipWithIndex.map: (line, row) =>
-      scala.List.tabulate(line.s.length)(line.s.charAt(_)).zipWithIndex.foldLeft(e""):
-        case (teletype, (char, column)) =>
-          val glyph: Teletype = e"${char.show}"
-
-          if char == ' ' then teletype.append(glyph)
-          else teletype.append(e"${Fg(blend(distance(row, column)/furthest))}($glyph)")
-
-    List(lines*)
+        if char == ' ' then teletype.append(glyph)
+        else teletype.append(e"${Fg(blend(distance(row.n0, place(1).n0)/furthest))}($glyph)")

@@ -45,16 +45,24 @@ object McpService:
   // The path the server answers at, on its own port and on a front-end's.
   val path: Text = t"/mcp"
 
-  def apply(server: Mcp.Server, port: Int = 0, always: Boolean = true)
+  // `declared` is the settings the service reads which have flags of their own, as a tool's
+  // `mcp-port` has where it is a setting of the tool (`Tool.Service#declared`).
+  def apply
+    ( server:   Mcp.Server,
+      port:     Int                   = 0,
+      always:   Boolean               = true,
+      declared: List[Setting of Text] = Nil )
     ( using specification: server.type is Mcp.Specification )
   :   McpService =
 
     val port0: Int = port
     val always0: Boolean = always
+    val declared0: List[Setting of Text] = declared
 
     new McpService:
       def port: Int = port0
       override def always: Boolean = always0
+      override def declared: List[Setting of Text] = declared0
 
       // An unknown tool or resource raises `Mcp.Error`, which the protocol answers as a
       // JSON-RPC error; the tactic that lets it propagate is all that is needed.

@@ -918,7 +918,7 @@ class TerminalRenderer
       val accents: Map[Text, Int] = Block.Trace.accents(stack)
 
       val headline =
-        tint(theme.foreground)(e"$Italic(${stack.component}.$Bold(${stack.className}))")
+        tint(theme.foreground)(e"$Italic(${stack.qualifier}$Bold(${stack.className}))")
 
       val init = e"$headline: ${phrase(stack.message)}"
 

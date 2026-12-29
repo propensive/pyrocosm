@@ -57,7 +57,7 @@ object settings:
     "-Zopaque-mutability",
     "-Zpure-iarrays",
     "-Zfrozen-pure",
-    "-Zgatherable-varargs",
+    "-Zgatherable-varargs",  // as Soundness's own build has it, and so every tool's should
     "-Zretains-bounds",
     "-Zretains-skolems",
     "-Zspreadable-varargs",
@@ -91,6 +91,12 @@ object settings:
     "-language:experimental.multiSpreads",
     // Capture checking as throughout Soundness. Separation checking is left off for now, as in
     // flame: the web module threads WebSocket handlers the separation checker rejects.
+    // Capture checking, without separation checking (`-language:experimental.separationChecking`,
+    // which Soundness's strictest modules, Fever, Fume and Fury are built with). It was tried
+    // here on 2026-12-29 and refuses `model`, the first module: the values of an enumeration
+    // which eight of the codecs in `pyrocosm_codecs.scala` close over, and a mutable field of
+    // a class in `Markdowns` which is not `Mutable`. Nothing above `model` could be tried
+    // until those are written for it, so the option stays off in every module here.
     "-Ycc-new",
     "-language:experimental.captureChecking"
   )
@@ -150,7 +156,9 @@ object settings:
   def compilerDeps(soundness: String) = Seq(
     "harlequin-core", "delicious-core", "anthology-core", "kaleidoscope-core", "hellenism-core",
     "mandible-core",       // a method's Bytecode -> Block.Table
-    "hyperbole-tasty")     // a Tasty.Tree -> Block.Tree
+    "hyperbole-tasty",     // a Tasty.Tree -> Block.Tree
+    "anthology-scala",     // Scalac and its warm session, held open by `CompilerSession`
+    "parasite-core")       // Lane, the one thread a compiler's context is pinned to
   . map(component(soundness))
 
   // The instances for rich media: raster images (hallucination, every format it implements) and

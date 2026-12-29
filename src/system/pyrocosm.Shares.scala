@@ -22,8 +22,6 @@
                                                                                                   */
 package pyrocosm
 
-import java.util.concurrent as juc
-
 import soundness.*
 
 import alphabets.hexLowerCase
@@ -75,15 +73,10 @@ object Shares:
   // `.pyrocosm/<tool>/config.tel`, as the tool itself finds it (`Tool.project`), or `directory`
   // if there is none, which is the root the tool takes when run there.
   def root(tool: Text, directory: Text): Text =
-    def recur(directory: Path on Linux): Optional[Path on Linux] =
-      val file: Optional[Path on Linux] =
-        safely:
-          directory / Name[Linux](t".pyrocosm") / Name[Linux](tool) / Name[Linux](t"config.tel")
-
-      if file.lay(false)(Filing.exists(_)) then directory
-      else safely(directory.parent).let(recur(_))
-
-    safely(directory.as[Path on Linux]).let(recur(_)).let(_.encode).or(directory)
+    safely(directory.as[Path on Linux])
+    . let(Filing.holding(_, t".pyrocosm", tool, t"config.tel"))
+    . let(_.encode)
+    . or(directory)
 
   // The value hash of an image, which is its identity: two images of one value under one
   // schema have the same hash, whatever their bytes.
@@ -124,7 +117,9 @@ object Shares:
   final class Reader(path: Path on Linux, interval: Long = Shares.interval):
     // What holds the file mapped: galilei's observer lives for the scope of `observe`, so a
     // thread stays in that scope, lending the observer out, until the reader is closed.
-    private final class Hold(val observer: Observer[Ratel], val release: juc.CountDownLatch)
+    private final class Hold(val observer: Observer[Ratel], val release: Promise[Unit])
+
+    private val mutex: Mutex = Mutex()
 
     @scala.caps.unsafe.untrackedCaptures
     private var hold: Optional[Hold] = Unset
@@ -135,23 +130,27 @@ object Shares:
     @scala.caps.unsafe.untrackedCaptures
     private var closed: Boolean = false
 
-    // Maps the file, if it is there, on a thread which stays within the observer's scope.
+    // Maps the file, if it is there, on a thread which stays within the observer's scope. The
+    // thread is the JVM's own, a daemon which a reader left open does not keep the process
+    // alive for, and which is nobody's child: it waits, and is waited for, under the orphan
+    // monitor.
     private def attach(): Optional[Hold] =
-      val ready: juc.CompletableFuture[Optional[Hold]] = juc.CompletableFuture()
-      val release: juc.CountDownLatch = juc.CountDownLatch(1)
+      given Monitor = scala.caps.unsafe.unsafeAssumePure(unsupervised.orphanMonitor)
+      val ready: Promise[Optional[Hold]] = Promise()
+      val release: Promise[Unit] = Promise()
 
-      val task: Runnable = new Runnable:
-        def run(): Unit =
-          try
-            safely:
-              path.observe[Ratel]: observer =>
-                ready.complete(Hold(scala.caps.unsafe.unsafeAssumePure(observer), release))
-                release.await()
+      // The task holds the orphan monitor, which outlives it.
+      val task: Runnable = scala.caps.unsafe.unsafeAssumePure:
+        new Runnable:
+          def run(): Unit =
+            try
+              safely:
+                path.observe[Ratel]: observer =>
+                  ready.offer(Hold(scala.caps.unsafe.unsafeAssumePure(observer), release))
+                  safely(release.await())
 
-            ()
-          finally
-            ready.complete(Unset)
-            ()
+              ()
+            finally ready.offer(Unset)
 
       val thread: Thread = Thread(task)
 
@@ -160,17 +159,15 @@ object Shares:
       thread.start()
 
       // `Unset` is what a thread which mapped nothing answers with.
-      ready.get() match
-        case hold: Hold => hold
-        case _          => Unset
+      safely(ready.await()).or(Unset)
 
     // The observer, of the file as it is now. The filesystem is asked once in each interval,
     // whatever the answer: whether the name leads to a newer file, if one is mapped, and
     // whether there is a file yet, if none is — so a share nobody has published costs a reader
     // one `stat` an interval, and no thread.
-    private def current(): Optional[Hold] = synchronized:
+    private def current(): Optional[Hold] = mutex:
       if closed then Unset else
-        val now: Long = java.lang.System.nanoTime/1000000L
+        val now: Long = monotonic().long/1000000L
 
         if asked.lay(true)(now - _ >= interval) then
           asked = now
@@ -187,10 +184,10 @@ object Shares:
       current().let: held => safely(held.observer.open()(block))
 
     // Whether a file is mapped.
-    def attached: Boolean = synchronized(hold.present)
+    def attached: Boolean = mutex(hold.present)
 
     // Unmaps the file; the reader answers `Unset` from now on.
-    def close(): Unit = synchronized:
+    def close(): Unit = mutex:
       closed = true
-      hold.let(_.release.countDown())
+      hold.let(_.release.offer(()))
       hold = Unset
