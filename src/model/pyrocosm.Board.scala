@@ -54,8 +54,22 @@ final class Board(val title: Text, throttle: Long = 100L):
   @volatile
   private var left: Boolean = false
 
+  // What is told when the board is left: a command's watch for an interrupt (`Attend.watch`),
+  // so that leaving the board, by whichever key or by a signal, is one thing to its work.
+  @caps.unsafe.untrackedCaptures
+  private val leavers: Atomic.Ref[List[() -> Unit]] = Atomic.Ref(Nil)
+
   def aborted: Boolean = left
-  private[pyrocosm] def leave(): Unit = left = true
+  private[pyrocosm] def onLeave(action: () -> Unit): Unit = leavers.since(action :: _)
+
+  // Leaving is said once, however often it is asked.
+  private[pyrocosm] def leave(): Unit =
+    val told: Boolean = synchronized:
+      val before: Boolean = left
+      left = true
+      before
+
+    if !told then leavers().each(_())
 
   // The content and the progress from the run's current state, unless the last repaint was too
   // recent; `force` for the final state, which must always be shown.

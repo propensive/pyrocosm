@@ -35,8 +35,9 @@ import pyrocosm.Board
 // only if the work is still running after `grace` milliseconds, so a run that finishes at once
 // never flashes the alternate screen; and it is closed, and the terminal restored, before
 // `show` returns, so whatever the caller prints next — the report — lands on the ordinary
-// screen. Leaving the board (Escape, Ctrl+C, Ctrl+D) before the work is done marks the board
-// `aborted`, for the work to notice.
+// screen. Leaving the board (Escape, Ctrl+C, Ctrl+D, or an interrupt sent to the command)
+// before the work is done marks the board `aborted`, for the work to notice, and tells a
+// watch which was given the board (`Attend.watch`, `Attend.aborting`).
 //
 // Where the output is not a terminal (see `Medium`) there is no board to show: `show` only
 // runs the work, and what the caller prints next is the whole of the output. And a terminal

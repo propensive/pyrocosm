@@ -56,15 +56,28 @@ object Attend:
   // Traps the interrupt for the rest of the invocation. `interrupted` is run when it comes, on
   // the thread which delivers the signal, for work which must be told and does not ask: it
   // should do no more than say so.
-  def watch(interrupted: () -> Unit = () => ())(using cli: Cli): Watch =
+  //
+  // A `board` which the work is shown on is watched too: leaving it is an interrupt, whether
+  // it is left with Escape, Ctrl+C or Ctrl+D, or by the signal, which the terminal's session
+  // takes for as long as the board is on the screen (`TerminalFrontend`), since a board which
+  // is up has the interrupt key's signal as its own. So the watch is told either way, and
+  // `interrupted` run, once: by this trap where there is no board on the screen, and by the
+  // board's being left where there is.
+  def watch(interrupted: () -> Unit = () => (), board: Optional[Board] = Unset)(using cli: Cli)
+  :   Watch =
+
     val watch: Watch = new Watch()
+
+    def heard(): Unit = if !watch.interrupted then
+      watch.interrupt()
+      interrupted()
 
     trap:
       case profanity.Signal(Interrupt.Int, _, _, _) =>
-        watch.interrupt()
-        interrupted()
+        heard()
         Signal.Response.Accept
 
+    board.let(_.onLeave(() => heard()))
     watch
 
   // The work, watched: it is given the watch to ask as it goes, and the command ends with
@@ -73,7 +86,7 @@ object Attend:
     ( using Cli )
   :   ended =
 
-    val watch: Watch = Attend.watch()
+    val watch: Watch = Attend.watch(board = board)
     watch.outcome(work(watch), board)
 
   def until(finished: => Boolean)(action: => Unit)
