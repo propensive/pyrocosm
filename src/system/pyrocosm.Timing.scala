@@ -166,6 +166,38 @@ object Timing:
 
     ago(instant, now, locale.language.code)
 
+  // An instant as a clock time, if it is today's; as a day and a month, if this year's; and
+  // otherwise as a date: in the zone of this machine, and in the words and the order the
+  // language of `tongue0` has for a date. The JDK's `java.time`, here and nowhere else:
+  // Soundness has no short date or time format which follows a locale
+  // (propensive/soundness#2954).
+  private def dated(instant: Instant over Unix, now: Instant over Unix, tongue0: Text): Text =
+    val then0: java.time.ZonedDateTime =
+      java.time.Instant.ofEpochMilli(instant.long).nn.atZone(java.time.ZoneId.systemDefault).nn
+
+    val today: java.time.ZonedDateTime =
+      java.time.Instant.ofEpochMilli(now.long).nn.atZone(java.time.ZoneId.systemDefault).nn
+
+    val sameDay: Boolean = then0.toLocalDate == today.toLocalDate
+    val sameYear: Boolean = then0.getYear == today.getYear
+
+    // English keeps the day before the month, as it always has here; any other language
+    // has the order and the month's name its own conventions give.
+    val formatter: java.time.format.DateTimeFormatter =
+      if sameDay then java.time.format.DateTimeFormatter.ofPattern("HH:mm").nn
+      else if tongue0 == t"en" then
+        java.time.format.DateTimeFormatter.ofPattern
+          ( if sameYear then "d MMM" else "d MMM yyyy", java.util.Locale.ENGLISH )
+        . nn
+      else
+        java.time.format.DateTimeFormatter.ofLocalizedPattern
+          ( if sameYear then "MMMd" else "yMMMd" )
+        . nn
+        . withLocale(java.util.Locale.forLanguageTag(tongue0.s))
+        . nn
+
+    then0.format(formatter).nn.tt
+
   // How long ago `instant` was, relative to `now`: within the hour in words; today by its
   // clock time; this year by day and month; and otherwise the date. In the language of the
   // code `language` (as `Tongue.code` gives a reader's; a region reads as its language), where
@@ -188,28 +220,4 @@ object Timing:
       else if seconds > 0L then elapsed(seconds, false, tongue0)
       else justNow(tongue0)
     else
-      val then0: java.time.ZonedDateTime =
-        java.time.Instant.ofEpochMilli(instant.long).nn.atZone(java.time.ZoneId.systemDefault).nn
-
-      val today: java.time.ZonedDateTime =
-        java.time.Instant.ofEpochMilli(now.long).nn.atZone(java.time.ZoneId.systemDefault).nn
-
-      val sameDay: Boolean = then0.toLocalDate == today.toLocalDate
-      val sameYear: Boolean = then0.getYear == today.getYear
-
-      // English keeps the day before the month, as it always has here; any other language
-      // has the order and the month's name its own conventions give.
-      val formatter: java.time.format.DateTimeFormatter =
-        if sameDay then java.time.format.DateTimeFormatter.ofPattern("HH:mm").nn
-        else if tongue0 == t"en" then
-          java.time.format.DateTimeFormatter.ofPattern
-            ( if sameYear then "d MMM" else "d MMM yyyy", java.util.Locale.ENGLISH )
-          . nn
-        else
-          java.time.format.DateTimeFormatter.ofLocalizedPattern
-            ( if sameYear then "MMMd" else "yMMMd" )
-          . nn
-          . withLocale(java.util.Locale.forLanguageTag(tongue0.s))
-          . nn
-
-      then0.format(formatter).nn.tt
+      dated(instant, now, tongue0)

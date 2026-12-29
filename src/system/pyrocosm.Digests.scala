@@ -60,6 +60,25 @@ object Digests:
     else
       Filing.data(path).lay(of(t"absent", path.encode))(of(_))
 
+  // What says, without reading it, whether a file is the one last looked at: its size and its
+  // modification time. A rebuilt jar is noticed by it, and a digest of the jar's bytes, which
+  // is slow, is kept for as long as the stamp is the same.
+  case class Stamp(size: Long, modified: Long):
+    def text: Text = t"${modified.show}:${size.show}"
+
+  // The stamp of `path`, or nothing if it is absent. A directory's is its own modification
+  // time, which changes when its immediate contents do: an approximation.
+  def stamp(path: Path on Linux): Optional[Stamp] =
+    Filing.stat(path).let { (size: Long, modified: Long) => Stamp(size, modified) }
+
+  def stamp(path: Text): Optional[Stamp] = safely(path.as[Path on Linux]).let(stamp(_))
+
+  // The stamps of a classpath's entries as one text, each entry with its stamp (`?` for one
+  // which is absent, and is so noticed when it appears): equal for as long as no entry has
+  // been rebuilt, added or removed.
+  def stamp(entries: List[Text]): Text =
+    entries.map { (entry: Text) => t"$entry@${stamp(entry).let(_.text).or(t"?")}" }.join(t"\n")
+
   def classpath(entries: List[Text]): Text =
     val trees: List[Text] = entries.map { (entry: Text) => tree(unsafely(entry.as[Path on Linux])) }
     of(trees*)

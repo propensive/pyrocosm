@@ -22,8 +22,6 @@
                                                                                                   */
 package pyrocosm
 
-import java.nio.file as jnf
-
 import soundness.*
 
 import charsets.utf8Charset
@@ -37,8 +35,6 @@ import textSanitizers.skipSanitizer
 // written: a file replaced whole (authored beside the target and moved onto it, so a reader
 // never sees half of one), a file's text, the regular files beneath a directory, a directory
 // emptied, a scratch directory for the length of a block, and a path's canonical form.
-// `canonical` is the operation galilei does not yet offer; it is a Soundness issue, and will go
-// when it lands.
 object Filing:
   // Replaces `path` with `data`, creating its parents; `false` if it could not be written.
   def replace(path: Path on Linux, data: Data): Boolean =
@@ -71,6 +67,42 @@ object Filing:
   def directory(path: Path on Linux): Boolean =
     safely(path.entry() == Directory).or(false)
 
+  // The size of `path` in bytes and when it was last modified, in milliseconds since the
+  // epoch, read without opening it; a directory's size is nothing. `Unset` if it is absent.
+  def stat(path: Path on Linux): Optional[(Long, Long)] =
+    safely:
+      val size: Long = if path.entry() == File then path.filesize().long else 0L
+      (size, path.modified[Instant over Unix]().long)
+
+  // The nearest `marker` at or above `directory`: `directory/<marker…>` if it exists, else
+  // its parent's, and so on to the root, as `.git` is found, so that a command works from
+  // anywhere inside a project. `marker` is the names of a path beneath each directory tried
+  // (`.pyrocosm`, a tool's name, `config.tel`), and what is sought is that whole path: a
+  // directory holding only its first names does not end the search. `Unset` if no ancestor
+  // has one.
+  def nearest(directory: Path on Linux, marker: Text*): Optional[Path on Linux] =
+    val names: List[Text] = List(marker*)
+
+    def beneath(directory: Path on Linux): Optional[Path on Linux] =
+      safely:
+        names.fold(directory) { (path: Path on Linux, name: Text) => path / Name[Linux](name) }
+
+    def recur(directory: Path on Linux): Optional[Path on Linux] =
+      beneath(directory).let { (found: Path on Linux) => if exists(found) then found else Unset }
+      . or(safely(directory.parent).let(recur(_)))
+
+    recur(directory)
+
+  def nearest(directory: Text, marker: Text*): Optional[Path on Linux] =
+    safely(directory.as[Path on Linux]).let(nearest(_, marker*))
+
+  // The directory at or above `directory` which holds the nearest `marker`: a project's root.
+  def holding(directory: Path on Linux, marker: Text*): Optional[Path on Linux] =
+    // One level up for each name of the marker.
+    List(marker*).fold(nearest(directory, marker*)):
+      (path: Optional[Path on Linux], name: Text) =>
+        path.let { (path: Path on Linux) => path.parent }
+
   // A fresh, empty directory under the JVM's temporary directory for the duration of `block`:
   // a galilei `Scratch` loan, so it and everything in it are deleted when `block` ends, however
   // it ends. Nothing here makes temporary storage through the JDK, whose files outlive a
@@ -90,10 +122,13 @@ object Filing:
   // `path` with a leading `~/` as the invoking user's home, as a shell would expand it; any
   // other path as it is, and this one too where the JVM knows no home.
   def expand(path: Text): Text =
-    val home: Optional[Text] = Optional(java.lang.System.getProperty("user.home")).let(_.tt)
+    val home: Optional[Text] = _root_.pyrocosm.Platform.property(t"user.home")
     if path.starts(t"~/") then home.lay(path) { home => t"$home${path.skip(1)}" } else path
 
   // The canonical form of `path`: symlinks resolved, as `realpath`, or `path` itself if it
-  // does not exist.
+  // does not exist. One which is relative is taken from the JVM's working directory. The
+  // JDK's, here and nowhere else: galilei's `realPath` is of a path already read as one, which
+  // a relative path, or one with `.` or `..` in it, is not.
   def canonical(path: Text): Text =
-    try jnf.Path.of(path.s).nn.toRealPath().nn.toString.tt catch case _: Exception => path
+    try java.nio.file.Path.of(path.s).nn.toRealPath().nn.toString.tt
+    catch case _: Exception => path

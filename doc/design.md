@@ -1022,8 +1022,14 @@ tool calls it rather than writing its own. Two modules carry what the others do 
 services — `Filing` (a file replaced whole, a scratch directory, a canonical path, a `~/`
 expanded), `Digests`
 (Blake3, of bytes, parts, trees and classpaths), `ObjectStore` (content-addressed blobs),
-`Frames` (length-prefixed records), `Runtimes` (the process's classpath under Burdock),
-`Processes` (a detached process), `Diversions` (per-thread `System.out`), `Memo` (a value
+`Frames` (length-prefixed records, split strictly from a list or lazily from a chain),
+`Runtimes` (the process's classpath under Burdock), `Processes` (a detached process, and one
+run to its end for its status and its output with its errors), `Platform` (the host's
+operating system and processor, and the machine's facts: processors, heap, load, name and
+process id, each asked of the JVM in that one place), `Digests.stamp` (a file's size and
+modification time, by which a rebuilt jar is noticed), `Filing.nearest` (the walk up to a
+project's marker), `Diversions` (per-thread `System.out`, which is Soundness's
+`Stdio.divert`), `Memo` (a value
 kept until its file changes, and `Memo.document`, every configuration file read so), `Shares`
 (data one tool publishes for the others, below) and
 `Timing` (durations) — and `pyrocosm-harness` the plain-`java`

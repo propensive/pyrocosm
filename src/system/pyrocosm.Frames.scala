@@ -37,6 +37,27 @@ object Frames:
 
   def split(data: Data): List[Data] = split(List(data))
 
+  // The same of a chain of chunks, lazily: nothing is pulled from the chain, which may block
+  // for its next chunk, until the next frame is asked for, so each frame is had as soon as its
+  // last byte arrives, however long the stream goes on. Bytes of a frame which falls across
+  // chunks are kept until the rest come. A trailing partial frame is dropped.
+  def split(chunks: Chain[Data]): Chain[Data] =
+    def recur(buffer: Data, rest: Chain[Data]): Chain[Data] = Chain.defer:
+      def byte(index: Int): Int = buffer.readUnchecked(index) & 0xff
+
+      if buffer.length < 4 then pull(buffer, rest) else
+        val length: Int = (byte(0) << 24) | (byte(1) << 16) | (byte(2) << 8) | byte(3)
+
+        if buffer.length < 4 + length then pull(buffer, rest) else
+          val frame: Data = slice(buffer, 4, 4 + length)
+          Chain.cons(frame, recur(slice(buffer, 4 + length, buffer.length), rest))
+
+    def pull(buffer: Data, rest: Chain[Data]): Chain[Data] = rest match
+      case chunk #:: more => recur(join(List(buffer, chunk)), more)
+      case _              => Chain.empty
+
+    recur(Array.empty[Byte], chunks)
+
   // `parts`, concatenated.
   def join(parts: List[Data]): Data =
     val total: Int = parts.fold(0)(_ + _.length)

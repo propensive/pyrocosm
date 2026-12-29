@@ -22,8 +22,6 @@
                                                                                                   */
 package pyrocosm
 
-import java.util.concurrent as juc
-
 import soundness.*
 
 import webserverErrorPages.minimalErrorPage
@@ -157,7 +155,7 @@ object WebService:
         settings(t"language").let: (code: Text) => if Tongue.valid(code) then code else Unset
 
       val state: state = setup
-      val live: juc.ConcurrentHashMap[Session, Boolean] = juc.ConcurrentHashMap()
+      val over: Atomic[Boolean] = Atomic(false)
 
       val running: WebFrontend =
         scala.caps.unsafe.unsafeAssumePure:
@@ -167,16 +165,16 @@ object WebService:
 
       // A session is ticked by a task of its own, from when it opens until it closes or the
       // serving ends, so that a tick which takes long — a whole check, say — delays only the
-      // next tick of the same session.
-      def ticking(session: Session): Unit =
-        live.put(session, true)
+      // next tick of the same session. What it gives is set once the session has closed.
+      def ticking(session: Session): Atomic[Boolean] =
+        val closed: Atomic[Boolean] = Atomic(false)
 
         async:
-          while live.containsKey(session) do
+          while !closed() && !over() do
             session.tick()
             snooze(every)
 
-        ()
+        closed
 
       serving = current
       started(port)
@@ -189,19 +187,19 @@ object WebService:
         else
           running.attend: (audience: Audience) =>
             val session: Session = open(state, audience)
-            ticking(session)
+            val closed: Atomic[Boolean] = ticking(session)
 
             // The handler lives as long as the session; vouched pure, as the frontend's are.
             val handle: Event -> Unit = scala.caps.unsafe.unsafeAssumePure: (event: Event) =>
               event match
-                case Event.Closed => live.remove(session)
+                case Event.Closed => closed() = true
                 case _            => ()
 
               session.handle(event)
 
             (session.interface, handle)
       finally
-        live.clear()
+        over() = true
         current.end()
 
     def stop(): Unit = serving.let(_.stop())

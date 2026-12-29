@@ -29,26 +29,58 @@ import soundness.{Filter as _, *}
 object Filter:
   val none: Filter = Filter()
 
-  private[pyrocosm] def pattern(glob: Text): java.util.regex.Pattern =
-    val anchored = glob.s.startsWith("/")
-    val trimmed = glob.s.stripPrefix("/").stripSuffix("/")
-    val body = StringBuilder()
-    var index = 0
+  // One glob of a filter, as kaleidoscope's `Glob`s. The rules of a filter's glob are not quite
+  // a `Glob`'s, so each is built from its tokens here, and not parsed: every character but
+  // `*` and `?` stands for itself (a `[` opens no class); and `**/` stands for no directory as
+  // well as for any number, which a `Glob` has no token for, so a glob with one is two
+  // `forms`, with it and without. A `floating` glob (one with no `/` in it) may match from any
+  // segment of a path on; any other, from the first.
+  private[pyrocosm] case class Pattern(floating: Boolean, forms: List[Glob]):
+    // A glob which matches a directory matches everything beneath it: so it is asked of each
+    // run of whole segments of the path, from the first (or, floating, from any), and matches
+    // the path if it matches one.
+    def matches(path: Text): Boolean =
+      val segments: List[Text] = path.cut(t"/")
 
-    while index < trimmed.length do
-      trimmed.charAt(index) match
-        case '*' if trimmed.startsWith("**/", index) => body.append("(?:.*/)?"); index += 2
-        case '*' if trimmed.startsWith("**", index)  => body.append(".*"); index += 1
-        case '*'                                     => body.append("[^/]*")
-        case '?'                                     => body.append("[^/]")
+      def runs(segments: List[Text]): List[Text] = segments match
+        case head :: tail => head :: runs(tail).map { (rest: Text) => t"$head/$rest" }
+        case _            => Nil
 
-        case char =>
-          body.append(java.util.regex.Pattern.quote(char.toString).nn)
+      def tails(segments: List[Text]): List[List[Text]] = segments match
+        case head :: tail => segments :: (if floating then tails(tail) else Nil)
+        case _            => Nil
 
-      index += 1
+      tails(segments).exists: (from: List[Text]) =>
+        runs(from).exists { (candidate: Text) => forms.exists(_.matches(candidate)) }
 
-    val prefix = if anchored || trimmed.contains("/") then "^" else "^(?:.*/)?"
-    java.util.regex.Pattern.compile(prefix + body.toString + "(?:/.*)?$").nn
+  private[pyrocosm] def pattern(glob: Text): Pattern =
+    val anchored: Boolean = glob.starts(t"/")
+    val headless: Text = if anchored then glob.skip(1) else glob
+    val trimmed: Text = if headless.ends(t"/") then headless.skip(1, Rtl) else headless
+    val chars: List[Char] = trimmed.chars.to[List]
+
+    // The forms so far, each a list of tokens, newest first.
+    def recur(chars: List[Char], forms: List[List[Glob.Token]]): List[List[Glob.Token]] =
+      def all(token: Glob.Token): List[List[Glob.Token]] =
+        forms.map { (form: List[Glob.Token]) => token :: form }
+
+      chars match
+        case '*' :: '*' :: '/' :: rest =>
+          val within: List[List[Glob.Token]] = forms.map: (form: List[Glob.Token]) =>
+            Glob.Token.Exact('/') :: Glob.Token.Globstar :: form
+
+          recur(rest, forms + within)
+
+        case '*' :: '*' :: rest => recur(rest, all(Glob.Token.Globstar))
+        case '*' :: rest        => recur(rest, all(Glob.Token.Star))
+        case '?' :: rest        => recur(rest, all(Glob.Token.OneChar))
+        case char :: rest       => recur(rest, all(Glob.Token.Exact(char)))
+        case _                  => forms
+
+    val forms: List[Glob] =
+      recur(chars, List(Nil)).map { (form: List[Glob.Token]) => Glob(form.reverse*) }
+
+    Pattern(!anchored && !trimmed.contains(t"/"), forms)
 
 // Which paths of a commit's tree take no part in its fingerprint. Repository-relative globs,
 // read from a tool's own `.pyrocosm/<tool>/config.tel` (never from `.gitignore` or
@@ -61,11 +93,10 @@ object Filter:
 // any glob that matches a directory matches its contents. A leading `/` anchors at the root and
 // is otherwise ignored.
 case class Filter(exclude: List[Text] = Nil, include: List[Text] = Nil):
-  private lazy val exclusions: List[java.util.regex.Pattern] = exclude.map(Filter.pattern(_))
-  private lazy val inclusions: List[java.util.regex.Pattern] = include.map(Filter.pattern(_))
+  private lazy val exclusions: List[Filter.Pattern] = exclude.map(Filter.pattern(_))
+  private lazy val inclusions: List[Filter.Pattern] = include.map(Filter.pattern(_))
 
   def excludes(path: Text): Boolean =
-    exclusions.exists(_.matcher(path.s).nn.matches) &&
-      !inclusions.exists(_.matcher(path.s).nn.matches)
+    exclusions.exists(_.matches(path)) && !inclusions.exists(_.matches(path))
 
   def empty: Boolean = exclude.nil

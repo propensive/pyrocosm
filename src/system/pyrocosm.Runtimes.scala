@@ -36,12 +36,12 @@ import soundness.*
 // path in the cache and the link stands in for it. Outside the launcher, the context
 // loader's URLs and `java.class.path` are what there is.
 object Runtimes:
-  private def property(name: String): Optional[Text] =
-    val value: String | Null = java.lang.System.getProperty(name)
-    if value == null || value.isEmpty then Unset else value.nn.tt
+  private def property(name: Text): Optional[Text] =
+    _root_.pyrocosm.Platform.property(name).let: (value: Text) =>
+      if value == t"" then Unset else value
 
   // The executable the launcher ran, canonical, when it set `ethereal.script`.
-  private def executable: Optional[Text] = property("ethereal.script").let: script =>
+  private def executable: Optional[Text] = property(t"ethereal.script").let: script =>
     try ji.File(script.s).getCanonicalPath.nn.tt catch case Survivable(_) => script
 
   // The executable symlinked to a `.jar` path; `Unset` without a launcher, or where the link
@@ -98,7 +98,7 @@ object Runtimes:
         List.from(own.stdlib ++ urls(loader.getParent).stdlib)
 
     val system: List[Text] =
-      property("java.class.path").lay(Nil): path =>
+      property(t"java.class.path").lay(Nil): path =>
         path.cut(ji.File.pathSeparator.nn.tt).filter(_ != t"").map: entry =>
           ji.File(entry.s).getAbsolutePath.nn.tt
 
