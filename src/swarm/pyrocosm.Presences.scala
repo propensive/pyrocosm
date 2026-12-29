@@ -31,9 +31,9 @@ import soundness.{Service as _, *}
 // prefixes with this node's web URL; one of a node without a web front-end is published with
 // no destination at all.
 object Presences:
-  // Binds the shared presence to `swarm`, the process's node.
-  def start(swarm: Swarm)(using Monitor): Unit =
-    val presence: Presence = Presence.shared
+  // Binds a presence, which is the process's shared one unless another is given, to `swarm`,
+  // the process's node.
+  def start(swarm: Swarm, presence: Presence = Presence.shared)(using Monitor): Unit =
     val portable: Live[Sequence[Activity]] = Live(Sequence())
 
     presence.local.bindWake: () => portable() = presence.local().map(outgoing(_))

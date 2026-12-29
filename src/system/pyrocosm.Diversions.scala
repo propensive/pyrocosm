@@ -23,51 +23,31 @@
 package pyrocosm
 
 import java.io as ji
-import java.lang as jl
 
 import soundness.*
 
-// Capture of the JVM's `System.out` and `System.err` for one thread at a time. Each is a single
-// global, so a daemon running two pieces of user code at once — two scripts, two REPL lines,
-// two test suites — cannot redirect and restore them around each: one would clobber the
-// other's. Instead ONE dispatcher is installed for each, lazily, once for the whole JVM,
-// routing every write to the running thread's current capture, set by `threaded` around the
-// code, and falling back to the real stream for a thread with none. Scala's own `println`
-// is thread-local already (`Console.withOut`); this covers Java prints and anything else that
-// writes to the `System` streams.
+// The JVM's `System.out` and `System.err`, for one thread at a time. Each is a single global,
+// so a daemon running two pieces of user code at once (two scripts, two REPL lines, two test
+// suites) cannot redirect and restore them around each: one would clobber the other's. This
+// is Soundness's `Stdio.divert`, which keeps one dispatcher on each stream for the whole JVM,
+// routing every write to the stdio the writing thread is diverted to, or to the real stream
+// for a thread which is not; a thread started under a diversion starts diverted the same way.
+// `threaded` remains for the callers which hold streams and not a `Stdio`: new code calls
+// `Stdio.divert`. Two dispatchers, this object's own and Soundness's, each installed over the
+// other, was what there was before, and neither then saw every write.
 object Diversions:
-  private val currentOut: ThreadLocal[ji.OutputStream] = InheritableThreadLocal()
-  private val currentErr: ThreadLocal[ji.OutputStream] = InheritableThreadLocal()
+  private def printing(stream: ji.OutputStream): ji.PrintStream = stream match
+    case stream: ji.PrintStream => stream
+    case stream                 => ji.PrintStream(stream, true, "UTF-8")
 
-  private def dispatcher(current: ThreadLocal[ji.OutputStream], real: ji.OutputStream)
-  :   ji.OutputStream =
-
-    new ji.OutputStream:
-      private def target: ji.OutputStream = Optional(current.get).or(real)
-      def write(byte: Int): Unit = target.write(byte)
-
-      override def write(bytes: scala.Array[Byte] | Null, offset: Int, length: Int): Unit =
-        target.write(bytes, offset, length)
-
-      override def flush(): Unit = target.flush()
-
-  private lazy val installed: Unit =
-    jl.System.setOut(ji.PrintStream(dispatcher(currentOut, jl.System.out.nn), true, "UTF-8"))
-    jl.System.setErr(ji.PrintStream(dispatcher(currentErr, jl.System.err.nn), true, "UTF-8"))
-
-  // Routes this thread's `System.out` and `System.err` to `out` and `err` for the duration of
-  // `block`, then restores whatever they were before, so captures nest.
+  // Routes this thread's `System.out` and `System.err`, and Scala's `Console`, to `out` and
+  // `err` for the duration of `block`, then restores whatever they were before, so captures
+  // nest; both are flushed when the block ends.
   def threaded[result](out: ji.OutputStream, err: ji.OutputStream)(block: => result): result =
-    installed
-    val previousOut: ji.OutputStream | Null = currentOut.get
-    val previousErr: ji.OutputStream | Null = currentErr.get
-    currentOut.set(out)
-    currentErr.set(err)
+    val stdio: Stdio =
+      Stdio(printing(out), printing(err), java.lang.System.in, termcapDefinitions.basicTermcap)
 
-    try block finally
-      currentOut.set(previousOut)
-      currentErr.set(previousErr)
+    Stdio.divert(stdio)(block)
 
   // The same, with the streams of a `Stdio`.
-  def threaded[result](stdio: Stdio)(block: => result): result =
-    threaded(stdio.out, stdio.err)(block)
+  def threaded[result](stdio: Stdio)(block: => result): result = Stdio.divert(stdio)(block)

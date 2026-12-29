@@ -225,21 +225,18 @@ object Peer:
         ensure(directory)
         if keystore.existent() then jnf.Files.deleteIfExists(jnf.Path.of(keystore.encode.s))
         val password: Text = random(24)
-        val keytool: String = java.lang.System.getProperty("java.home").nn + "/bin/keytool"
-        val hostname: Text = Machine.Identity.local.hostname
+        val home: Text = _root_.pyrocosm.Platform.property(t"java.home").or(t"")
+        val hostname: Text = Machine.hostname
 
-        val process =
-          ProcessBuilder
-            ( keytool, "-genkeypair", "-alias", "pyrocosm", "-keyalg", "EC", "-groupname",
-              "secp256r1", "-dname", s"CN=$hostname", "-validity", "36500", "-storetype",
-              "PKCS12", "-keystore", keystore.encode.s, "-storepass", password.s, "-keypass",
-              password.s )
+        val keytool: Processes.Ran =
+          Processes.run:
+            List
+              ( t"$home/bin/keytool", t"-genkeypair", t"-alias", t"pyrocosm", t"-keyalg", t"EC",
+                t"-groupname", t"secp256r1", t"-dname", t"CN=$hostname", t"-validity", t"36500",
+                t"-storetype", t"PKCS12", t"-keystore", keystore.encode, t"-storepass", password,
+                t"-keypass", password )
 
-          . redirectErrorStream(true).nn.start().nn
-
-        process.getInputStream.nn.readAllBytes()
-
-        if process.waitFor() != 0 || !keystore.existent() then abort(Error(Error.Reason.Identity))
+        if !keytool.ok || !keystore.existent() then abort(Error(Error.Reason.Identity))
 
         restrict(keystore)
         publish(passwordFile, password)

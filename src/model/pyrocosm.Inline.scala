@@ -122,6 +122,28 @@ enum Inline:
   // to `case Break` when that is fixed.
   case Break()
 
+  // This inline with `inlines` applied to every inline of it and `tokens` to every token of
+  // its code, its own parts first and itself last, as `Block#transform` does for a block.
+  def transform
+    ( inlines: Inline => Inline = (inline: Inline) => inline,
+      tokens:  Token => Token   = (token: Token) => token )
+  :   Inline =
+
+    def phrasing(content: List[Inline]): List[Inline] =
+      content.map(_.transform(inlines, tokens))
+
+    val inner: Inline = this match
+      case Phrase(content)            => Phrase(phrasing(content))
+      case Emphasis(content)          => Emphasis(phrasing(content))
+      case Strong(content)            => Strong(phrasing(content))
+      case Toned(tone, content)       => Toned(tone, phrasing(content))
+      case Snippet(language, code)    => Snippet(language, code.map(tokens))
+      case Link(destination, content) => Link(destination, phrasing(content))
+      case Annotated(content, note)   => Annotated(phrasing(content), phrasing(note))
+      case other                      => other
+
+    inlines(inner)
+
   def plain: Text = this match
     case Textual(text)         => text
     case Phrase(content)       => Inline.plain(content)

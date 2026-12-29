@@ -395,7 +395,8 @@ through to the tool's `arguments match` otherwise:
   so does `--help` or `-h` straight after its words (`<name> swarm ping --help`), or first on
   the line for the tool itself. It is the tree the manpage is written from, as a terminal shows
   it (exoskeleton's `Help.teletype`), so the two cannot disagree.
-- `<name> about` prints the name and version, the executable, the daemon's pid and uptime, and
+- `<name> about` prints the name and version, the executable, the daemon's pid and uptime,
+  each service the daemon is running with the port it is reached on, and
   the configuration files consulted, the user's own and the three every tool shares, each
   marked absent when it is; `<name> --version` (or `-v`) prints the version alone.
 - `<name> install` installs the shell tab-completions and the manpage (`--force` overwrites an
@@ -477,6 +478,9 @@ in every tool:
   user's, and nothing is merged. The invocation writes the entries separated by `:`, and a
   file a field for each, so that only a file's entry can have a `:` in it. `Tool#list(setting)`
   reads one so, with where it was written, and `Tool#paths(setting, project)` resolves it.
+  Each of `list`, `paths` and `path` takes, as `sourced` does, the source of the values to
+  offer when the setting is completed (`values`, none unless given), since the one reading is
+  what registers the setting.
 - **A tool's directories are `Tool`'s.** `cacheDirectory` (`$XDG_CACHE_HOME/<name>`) for what
   can be made again, `stateDirectory` (`$XDG_STATE_HOME/<name>`) for what cannot, and
   `runtimeDirectory` for sockets and locks, with `cachePath`, `statePath` and `runtimePath`
@@ -618,6 +622,20 @@ front-end answers by pressing the activity's own action and sending the browser 
 and the menu bar lists the tools running, as they come and go. The terminal publishes too, and
 shows only its own activities: it is one run's view, not a dashboard.
 
+**Jobs.** Work which nobody is watching is the daemon's all the same: a run whose output is
+piped, or which an agent launched over MCP, a build in the background, a run for another
+machine. Each daemon has a registry of its jobs (`Jobs.shared`, which is its presence's): a
+`Job` has an id, a title, a status and a phrase about how it is going, as an activity has, a
+destination, when it started, who asked for it (`invoker`), and, once it has ended, how
+(`Job.Outcome`: `succeeded`, `failed`, `cancelled`, `timed-out`) and when. A tool begins a job
+with what calls it off, says how far it has got, and finishes it; the registry keeps those
+running and the last fifty which have ended. The running jobs are among the presence's
+activities with no interface attached, so they go out on the bus, and every other tool, on
+this machine and on those linked to it, shows them; a board or a dashboard shows them by
+mirroring the registry into its interface (`Jobs#mirror`), and a job an attached interface
+shows already, by the same id, is published once, as the interface shows it. The tool's MCP
+server lists them (`jobs`), in one shape for every tool.
+
 **Pages.** The web front-end serves a page at *any* path a browser navigates to (one the
 fallback declines, and whose `Accept` asks for HTML), telling the session where it is with
 `Event.Located(path)` *before* rendering, so the first paint is the right content and a
@@ -674,6 +692,17 @@ front-end is served. The hub finds a tool by that service, and otherwise by its 
 which an older tool mounts its server, and on which a tool still mounts it (`McpService.answer`,
 as the front-end's fallback) for an older hub, since the hub is whichever tool's daemon started
 it. A tool's own `/<tool>/mcp` is still proxied like any path.
+
+A tool's server is made from `McpServer`, which has what every tool's had of its own: the
+session, the version (a development build's, which is no semver, serves as `0.0.0`), the
+documentation from the tool's jar, and four tools every daemon answers alike: `daemon` (the
+tool, its version, its pid, the machine, and each service it is running with its port, from
+`Tool.services`), `jobs` and `job` (the registry's, each as `McpServer.Job`) and `cancel`. A
+specification is derived from the methods a server's own object declares, with the annotations
+of those they override, so a tool takes each of the four by overriding it in a line, and
+declares its resources itself, since a resource's URI is the tool's own. A service is given
+the settings it declares (`McpService(server, port, always, declared)`), so a tool's
+`mcp-port` is a setting with a flag, as its other ports are.
 
 The tools are asked for their listings at once, and one which has not answered within five
 seconds lists nothing; a call waits for its tool. A request the tools would answer is refused
@@ -1010,6 +1039,17 @@ candidate can be tried in Fume or Flame before anything is tagged. Both overwrit
   tool: the work found failures (`1`), the command line was not understood (`2`), there was
   nothing to work on (`3`), the configuration is not valid (`17`), the command failed
   unexpectedly (`18`). What only one tool can report is that tool's own, in `32`–`99`.
+- A tool's listener for other machines' work is opt-in, in every tool: it is started only where
+  the configuration asks for it, by the service's keyword, or the command line does, by the
+  tool's subcommand for it, and a daemon never starts one of its own accord. `PeerService`, by
+  which every such listener is made, cannot be a service the daemon `always` runs. It admits
+  the bearer of the secret its own token setting names, where the tool has one and it is
+  written, and otherwise of the machine's token, as the machine's gateway does; and a caller
+  the machine invited. What a tool may hand its work to is each machine whose daemon of that
+  tool advertises the service on the swarm, and each machine declared in a `machine` block
+  (`PeerService.offers`); the words of `capability` describe a machine both in its listener's
+  handshake and in what its node advertises, so the two are described alike. Which of the
+  machines offered is used, the user's choice or the tool's, is each tool's own.
 
 ## Shared services
 
@@ -1019,13 +1059,21 @@ tool calls it rather than writing its own. Two modules carry what the others do 
 services — `Filing` (a file replaced whole, a scratch directory, a canonical path, a `~/`
 expanded), `Digests`
 (Blake3, of bytes, parts, trees and classpaths), `ObjectStore` (content-addressed blobs),
-`Frames` (length-prefixed records), `Runtimes` (the process's classpath under Burdock),
-`Processes` (a detached process), `Diversions` (per-thread `System.out`), `Memo` (a value
+`Frames` (length-prefixed records, split strictly from a list or lazily from a chain),
+`Runtimes` (the process's classpath under Burdock), `Processes` (a detached process, and one
+run to its end for its status and its output with its errors), `Platform` (the host's
+operating system and processor, and the machine's facts: processors, heap, load, name and
+process id, each asked of the JVM in that one place), `Digests.stamp` (a file's size and
+modification time, by which a rebuilt jar is noticed), `Filing.nearest` (the walk up to a
+project's marker), `Diversions` (per-thread `System.out`, which is Soundness's
+`Stdio.divert`), `Memo` (a value
 kept until its file changes, and `Memo.document`, every configuration file read so), `Shares`
 (data one tool publishes for the others, below) and
 `Timing` (durations) — and `pyrocosm-harness` the plain-`java`
 runner of a tool's own suite. The `cli` module holds the rest: `ambient` (the execute wrapper
-every dispatch arm uses), `Tool.stdio` (the streams it prints through), `Tool.usage` (generated
+every dispatch arm uses, whose body has all that `execute`'s has: the invocation, the resident,
+the erased `Effectful`, and streams a task may capture), `Tool.stdio` (the streams it prints
+through), `Tool.usage` (generated
 from the subcommands), `Tool#misuse`, `unimplemented` and `complain` (a mistake or a failure, in
 one form, on standard error), `arguments.strays` (the options a command does not take),
 `Tool.reserved`, `Tool.columns`, `Tool.project` (root, resolution, entries, atoms),
@@ -1059,8 +1107,16 @@ file, a fault with no place of its own at its parent's); the terminal `standardR
 `TerminalRenderer.print`, `Boards.reporter`, `Manner` and `Reports` (a report rich, terse or
 annotated, each block on its stream), `Invoker`/`GithubActions`, and `Medium`,
 `Frontends.console`, `Boards.board` and `Boards.showing` (a screen or a stream, and what is
-shown on each); the compiler `Classpaths` and
-`Notices.diagnostics`; the notes a byte-bodied `Recordable` and the operations a census needs.
+shown on each); `PeerService` (a tool's listener for the same tool on other machines, made
+from its codec and what it does with a caller; where the service is offered; and a connection
+to it) with, in `pyrocosm-remote`, `Blobs.pack` and `Blobs.unpack` (files as one jar which is
+the same bytes whenever it is made, and back, beneath one directory and nowhere else) and
+`Blobs.supply` and `Blobs.gather` (blobs sent over a session in chunks, and received until
+the supply ends); the compiler `Classpaths`,
+`Notices.diagnostics`, `ScalacOptions` (the one list of the options every tool's compile passes
+the fork, in its parts: `repairs`, `reporting`, `language`, and `houseOptions`, which is all of
+them) and `CompilerSession` (a compiler held open on a thread of its own, for a REPL's lines
+or a document's fragments: `compile`, `probe`, `alive`, `retire`); the notes a byte-bodied `Recordable` and the operations a census needs.
 
 **Shares.** What one tool knows and another wants — Fuel's line about each entity of an API,
 which Flame shows beside a completion — is exchanged as a file, not a conversation: the
@@ -1102,7 +1158,9 @@ The conventions the tools share, decided 2026-11-02:
   unless its output stream is a terminal and `NO_COLOR` is unset, or set to nothing, in the
   invocation's environment (`Medium.styled`). No tool asks: `ambient` gives every command's body
   streams which already are one or the other, the standard subcommands print through the same
-  (`Tool.stdio`), and a command with an `execute` of its own takes them from there. The error
+  (`Tool.stdio`), and a command with an `execute` of its own takes them from there; though no
+  command needs one, as `ambient`'s body is given the invocation, the resident and the erased
+  `Effectful` that `execute`'s is, and so may trap a signal or ask what is prospective. The error
   stream follows the output stream, because a `Stdio` has one termcap for both.
 - **Durations.** One grammar, `<number>[ms|s|m|h|d]`, decimals allowed, a bare number being
   seconds; one rendering, the coarsest unit first down to seconds (`1h 0m 5s`), or `420ms`.

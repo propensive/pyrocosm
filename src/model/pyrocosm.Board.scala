@@ -36,7 +36,11 @@ import soundness.*
 // saturate the terminal — or by `append`, for a run whose content only grows. `aborted`
 // reports that the user left the board before the run finished, which a run treats as a
 // request to stop.
-final class Board(val title: Text, throttle: Long = 100L):
+//
+// A board whose run is a job of the daemon's registry (`Jobs`) is given the job's id as `job`:
+// its gauge is then that job's, and the job is shown once, as the board's gauge, here and on
+// the swarm, and not a second time among the daemon's other jobs.
+final class Board(val title: Text, throttle: Long = 100L, val job: Optional[Text] = Unset):
   val content: Live[Sequence[Block]] = Live(Sequence())
 
   // The content again, for a web view alone — with the charts a browser can draw, say — which
@@ -103,9 +107,10 @@ final class Board(val title: Text, throttle: Long = 100L):
   def activity: Optional[Activity] = interface.activities().head
 
   // The progress as one captioned gauge: the board's activity, which has no destination, as
-  // the board is the run's own view.
+  // the board is the run's own view. It has the id of the board's job, where it has one.
   def gauge(status: Status, caption: Text): Unit =
-    interface.activities() = Sequence(Activity(t"progress", Inline.text(caption), status))
+    val id: Text = job.or(t"progress")
+    interface.activities() = Sequence(Activity(id, Inline.text(caption), status))
 
   // Fullscreen on the terminal, as a board of one panel would otherwise be inline, with no band
   // for its activity.

@@ -82,24 +82,9 @@ object Release:
   // The platform label of the running JVM, as the release names its executables: `linux-x64`,
   // `linux-arm64`, `macos-x64`, `macos-arm64` or `windows-x64`; `Unset` for anything else.
   def platform(using System): Optional[Text] =
-    val os: Text = safely(System.properties.os.name[Text]()).or(t"").lower
-    val arch: Text = safely(System.properties.os.arch[Text]()).or(t"").lower
-
-    val system: Optional[Text] =
-      if os.contains(t"mac") || os.contains(t"darwin") then t"macos"
-      else if os.contains(t"win") then t"windows"
-      else if os.contains(t"linux") then t"linux"
-      else Unset
-
-    val architecture: Optional[Text] =
-      if arch == t"x86_64" || arch == t"amd64" then t"x64"
-      else if arch == t"aarch64" || arch == t"arm64" then t"arm64"
-      else Unset
-
-    def label(system: Text): Optional[Text] =
-      architecture.let: architecture => t"$system-$architecture"
-
-    system.let(label(_))
+    val os: Text = safely(System.properties.os.name[Text]()).or(t"")
+    val arch: Text = safely(System.properties.os.arch[Text]()).or(t"")
+    _root_.pyrocosm.Platform.of(os, arch).label
 
 // A published release of a tool, as its `upgrade.tsv` manifest describes it (see
 // propensive/.github#32): the version, the build id its executables carry — the number the

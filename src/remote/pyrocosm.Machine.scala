@@ -22,8 +22,6 @@
                                                                                                   */
 package pyrocosm
 
-import java.net as jn
-
 import soundness.*
 
 import charsets.utf8Charset
@@ -34,21 +32,22 @@ import systems.javaBaseSystem
 import textSanitizers.skipSanitizer
 
 object Machine:
+  // The facts of the machine this process runs on, which are `Platform`'s (in
+  // `pyrocosm-system`, where a module without this one finds them): the processors the JVM may
+  // use, the most its heap may grow to, the one-minute load average where the platform keeps
+  // one, the name the machine gives itself, and this process's id.
+  def cores: Int = _root_.pyrocosm.Platform.cores
+  def heapLimit: Memory = _root_.pyrocosm.Platform.heapLimit
+  def loadAverage: Optional[Double] = _root_.pyrocosm.Platform.loadAverage
+  def hostname: Text = _root_.pyrocosm.Platform.hostname
+  def pid: Long = _root_.pyrocosm.Platform.pid
+
   object Identity:
     def local: Identity =
-      val hostname: Text =
-        try jn.InetAddress.getLocalHost.nn.getHostName.nn.tt
-        catch case _: jn.UnknownHostException => t"localhost"
-
-      def property(name: String): Text =
-        Optional(java.lang.System.getProperty(name)).let(_.tt).or(t"unknown")
+      def property(name: Text): Text = _root_.pyrocosm.Platform.property(name).or(t"unknown")
 
       Identity
-        ( hostname,
-          property("os.name"),
-          property("os.arch"),
-          Runtime.getRuntime.nn.availableProcessors,
-          property("java.version") )
+        ( hostname, property(t"os.name"), property(t"os.arch"), cores, property(t"java.version") )
 
   // The machine this process runs on, as it describes itself to a peer: the hostname the
   // kernel reports, the JVM's view of the operating system and architecture, and its cores.
