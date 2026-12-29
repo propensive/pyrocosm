@@ -36,10 +36,28 @@ import _root_.pyrocosm.Board
 // together, round the work.
 object Attend:
   // Whether the user has interrupted the command, since `watch` began to watch.
-  final class Watch private[pyrocosm] ():
+  final class Watch private[pyrocosm] (hook: () -> Unit = () => ()):
     private val flag: Atomic[Boolean] = Atomic(false)
 
     def interrupted: Boolean = flag()
+
+    // The interrupt itself, from the signal or from a board which was left: the work which
+    // asks is answered from now on, and the work which must be told is told, unless the watch
+    // had been interrupted already; so it is told once, whichever of the signal and the
+    // boards' being left comes first, and whichever threads they come on.
+    private[pyrocosm] def heard(): Unit = if !flag.swap(true) then hook()
+
+    // Has the watch hear of this board's being left too, as it would have had the board been
+    // given when the watch was made (`Attend.watch`): for a command which makes its watch
+    // before it has a board, or shows several boards in turn, each of which is attended as it
+    // is made. Leaving any of them, by whichever key or by the signal while it is on the
+    // screen, is the interrupt, and what the watch tells is still told once. It is the board
+    // which keeps the means of telling the watch, so a board which is finished with takes it
+    // away with it, and nothing of one board is left to a later one. A board which had already
+    // been left when it was attended has nothing more to say, so the watch hears of it here.
+    def attend(board: Optional[Board]): Unit = board.let: board =>
+      board.onLeave(() => heard())
+      if board.aborted then heard()
 
     // An interrupt from elsewhere than the signal: a key read from the terminal, a deadline
     // which has passed, another command which cancels this one.
@@ -66,18 +84,14 @@ object Attend:
   def watch(interrupted: () -> Unit = () => (), board: Optional[Board] = Unset)(using cli: Cli)
   :   Watch =
 
-    val watch: Watch = new Watch()
-
-    def heard(): Unit = if !watch.interrupted then
-      watch.interrupt()
-      interrupted()
+    val watch: Watch = new Watch(interrupted)
 
     trap:
       case profanity.Signal(Interrupt.Int, _, _, _) =>
-        heard()
+        watch.heard()
         Signal.Response.Accept
 
-    board.let(_.onLeave(() => heard()))
+    watch.attend(board)
     watch
 
   // The work, watched: it is given the watch to ask as it goes, and the command ends with
