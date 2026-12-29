@@ -395,7 +395,8 @@ through to the tool's `arguments match` otherwise:
   so does `--help` or `-h` straight after its words (`<name> swarm ping --help`), or first on
   the line for the tool itself. It is the tree the manpage is written from, as a terminal shows
   it (exoskeleton's `Help.teletype`), so the two cannot disagree.
-- `<name> about` prints the name and version, the executable, the daemon's pid and uptime, and
+- `<name> about` prints the name and version, the executable, the daemon's pid and uptime,
+  each service the daemon is running with the port it is reached on, and
   the configuration files consulted, the user's own and the three every tool shares, each
   marked absent when it is; `<name> --version` (or `-v`) prints the version alone.
 - `<name> install` installs the shell tab-completions and the manpage (`--force` overwrites an
@@ -621,6 +622,20 @@ front-end answers by pressing the activity's own action and sending the browser 
 and the menu bar lists the tools running, as they come and go. The terminal publishes too, and
 shows only its own activities: it is one run's view, not a dashboard.
 
+**Jobs.** Work which nobody is watching is the daemon's all the same: a run whose output is
+piped, or which an agent launched over MCP, a build in the background, a run for another
+machine. Each daemon has a registry of its jobs (`Jobs.shared`, which is its presence's): a
+`Job` has an id, a title, a status and a phrase about how it is going, as an activity has, a
+destination, when it started, who asked for it (`invoker`), and, once it has ended, how
+(`Job.Outcome`: `succeeded`, `failed`, `cancelled`, `timed-out`) and when. A tool begins a job
+with what calls it off, says how far it has got, and finishes it; the registry keeps those
+running and the last fifty which have ended. The running jobs are among the presence's
+activities with no interface attached, so they go out on the bus, and every other tool, on
+this machine and on those linked to it, shows them; a board or a dashboard shows them by
+mirroring the registry into its interface (`Jobs#mirror`), and a job an attached interface
+shows already, by the same id, is published once, as the interface shows it. The tool's MCP
+server lists them (`jobs`), in one shape for every tool.
+
 **Pages.** The web front-end serves a page at *any* path a browser navigates to (one the
 fallback declines, and whose `Accept` asks for HTML), telling the session where it is with
 `Event.Located(path)` *before* rendering, so the first paint is the right content and a
@@ -677,6 +692,17 @@ front-end is served. The hub finds a tool by that service, and otherwise by its 
 which an older tool mounts its server, and on which a tool still mounts it (`McpService.answer`,
 as the front-end's fallback) for an older hub, since the hub is whichever tool's daemon started
 it. A tool's own `/<tool>/mcp` is still proxied like any path.
+
+A tool's server is made from `McpServer`, which has what every tool's had of its own: the
+session, the version (a development build's, which is no semver, serves as `0.0.0`), the
+documentation from the tool's jar, and four tools every daemon answers alike: `daemon` (the
+tool, its version, its pid, the machine, and each service it is running with its port, from
+`Tool.services`), `jobs` and `job` (the registry's, each as `McpServer.Job`) and `cancel`. A
+specification is derived from the methods a server's own object declares, with the annotations
+of those they override, so a tool takes each of the four by overriding it in a line, and
+declares its resources itself, since a resource's URI is the tool's own. A service is given
+the settings it declares (`McpService(server, port, always, declared)`), so a tool's
+`mcp-port` is a setting with a flag, as its other ports are.
 
 The tools are asked for their listings at once, and one which has not answered within five
 seconds lists nothing; a call waits for its tool. A request the tools would answer is refused

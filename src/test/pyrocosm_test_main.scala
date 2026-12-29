@@ -31,4 +31,4 @@ def runTests(): Unit =
     ( scala.Array(), Tests, CompilerTests, ServicesTests, SwarmTests, GraftTests, CodeThemeTests, ActionsTests,
       ItemTests, ScrollTests, PlainTests, BandTests, DiagnosticTests, McpTests,
       CompletionTests, CommandTests, TelsTests, WebServiceTests, DashboardTests, CodeTests,
-      HelperTests, PeerTests )
+      HelperTests, PeerTests, JobsTests )

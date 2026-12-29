@@ -1683,12 +1683,29 @@ object Tool:
           starter.lay(t"pid ${node.pid.show}, started by version ${node.version}"): starter =>
             t"pid ${node.pid.show}, version ${node.version}, started by $starter"
 
+      // Each service of the tool this daemon is running, with the port it is reached on: one
+      // behind the hub, or still to take a port of its own, is named without one.
+      val running: List[(Text, Int)] =
+        val prefix: Text = t"${tool.name}/"
+
+        Tool.services.bind: (key, port) =>
+          if key.starts(prefix) then List((key.skip(prefix.length), port)) else Nil
+
+        . stdlib.sortBy(_(0).s).to(List)
+
+      val services: Text =
+        if running.nil then t"none" else running.map: (keyword, port) =>
+          if port == 0 then keyword else t"$keyword (port ${port.show})"
+
+        . join(t", ")
+
       // After the user's own file, the three every tool shares, under
       // `$XDG_CONFIG_HOME/pyrocosm/`: each is named whether or not it is there.
       val details: List[Tool.Fact] =
         Tool.facts
           ( t"PID"           -> _root_.pyrocosm.Platform.pid.show,
             t"Uptime"        -> Tool.uptime(service.startTime),
+            t"Services"      -> services,
             t"Memory"        -> memory,
             t"Threads"       -> _root_.pyrocosm.Platform.threads.show,
             t"Java"          -> _root_.pyrocosm.Platform.property(t"java.version"),
