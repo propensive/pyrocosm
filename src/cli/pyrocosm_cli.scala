@@ -76,14 +76,22 @@ private[pyrocosm] object Scan:
     recur(arguments, false, Nil)
 
 // The words of a command line, as every tool reads them: `words` is every argument as text,
-// `operands` the ones which are not flags, and `flagged` whether a flag is present — read,
-// which is what registers it for tab-completion and the manpage. `strays` are the options a
+// and `flagged` whether a flag is present — read, which is what registers it for
+// tab-completion and the manpage. `operands` are the arguments which are neither options nor
+// the values of options, given the flags and settings which take a value (`valued`), since
+// nothing else says that the `8080` of `--port 8080` is not an operand: `--port=8080` and
+// `-p8080` carry their value, `--port 8080` and `-p 8080` take the next word unless it is an
+// option itself, and everything after `--` is an operand. They are arguments, so that a
+// completion can be offered for one; `.words` is their text. `strays` are the options a
 // command does not take, given every flag and setting it does: each as it is written, `--fast`
 // or `-x`, once, in the order they are met, for the command to refuse (`Tool#misuse`), since
 // an option nothing reads is otherwise silently dropped.
 extension (arguments: List[Argument])
   def words: List[Text] = arguments.map: (argument: Argument) => argument()
-  def operands: List[Text] = words.filter(!_.starts(t"-"))
+
+  def operands(valued: List[Flag | Setting] = Nil): List[Argument] =
+    Scan(arguments, valued.bind(Scan.spellings(_))).bind: (argument, word) =>
+      if word == Scan.Word.Operand then List(argument) else Nil
 
   def strays(accepted: List[Flag | Setting]): List[Text] =
     val taken: List[Text] = accepted.bind(Scan.spellings(_))
@@ -106,6 +114,12 @@ object decodables:
   given boolean: Boolean is Decodable in Text = (value: Text) =>
     value.lower == t"true" || value.lower == t"yes" || value.lower == t"on"
 
+// The instance is in the companion, so that a `Flag[Repeated]` is read with no import.
+object Repeated:
+  given interpretable: Repeated is Interpretable = new Interpretable:
+    type Self = Repeated
+    def interpret(arguments: List[Argument]): Optional[Repeated] = Repeated(arguments.words)
+
 case class Repeated(values: List[Text])
 
 object interpretables:
@@ -115,9 +129,7 @@ object interpretables:
     def interpret(arguments: List[Argument]): Optional[Int] =
       arguments.head.lay(Unset): value => safely(value().as[Int])
 
-  given repeated: Repeated is Interpretable = new Interpretable:
-    type Self = Repeated
-    def interpret(arguments: List[Argument]): Optional[Repeated] = Repeated(arguments.words)
+  given repeated: Repeated is Interpretable = Repeated.interpretable
 
 // Every command body takes `Stdio`, `Console`, `Environment` and `WorkingDirectory` as pure
 // `using` parameters; `execute` provides them through an `Invocation` whose derived

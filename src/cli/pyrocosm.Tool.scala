@@ -372,7 +372,8 @@ object Tool:
   // expanded when `.present` is resolved — which then finds `Optional`'s `present` on the
   // declared union, true for every handle, so every flag would read as present. Nor named
   // `present`, which an inline body resolves to that same extension applied as a function.
-  private def flagPresent(flag: Flag of Unit)(using Cli, Interpreter): Boolean = flag().present
+  // Public, for a tool's own inline dispatch, which has the same need.
+  def flagPresent(flag: Flag of Unit)(using Cli, Interpreter): Boolean = flag().present
 
   // Whether every argument is a flag: `serve --port 8080` is the daemon's `serve`, while
   // `serve repl` is the application's own.
@@ -399,8 +400,9 @@ object Tool:
         Serving.Neither
 
   // Reads (and so registers) a setting, for the same reason. The values it may be given are
-  // offered for it, after it or after its `=`, as a command line is completed.
-  private def settingValue
+  // offered for it, after it or after its `=`, as a command line is completed. Public, as
+  // `flagPresent` is.
+  def settingValue
     ( setting:  Setting of Text,
       values:   Text is Discoverable = Discoverable.noSuggestions[Text] )
     ( using Cli, Interpreter, Configurator )

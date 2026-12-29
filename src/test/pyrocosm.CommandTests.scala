@@ -26,6 +26,9 @@ import java.io as ji
 
 import soundness.*
 
+// Soundness has a `words` of its own, of a text, which the umbrella's wildcard would give this
+// file in place of the one here, of a command line.
+import _root_.pyrocosm.words
 import proscenium.List
 
 // What every tool's command line shares, where it can be asked without a daemon: the exit
@@ -185,6 +188,51 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
           val machine: Text = t"demo: ↯/f.14.5 no machine named farm is configured"
           val credential: Text = t"demo: ↯/f.14.6 no credential named anthropic is configured"
           lines == (Nil, List(machine, credential))
+
+    suite(m"Operands"):
+      val valued: List[Flag | Setting] = List(Port, Tag)
+
+      test(m"the value of an option which takes one is not an operand, long or short"):
+        arguments(t"a.txt", t"--port", t"80", t"b.txt", t"-t", t"x", t"c.txt").operands(valued)
+        . words
+
+      . assert(_ == List(t"a.txt", t"b.txt", t"c.txt"))
+
+      test(m"an option which carries its value takes no other word"):
+        arguments(t"--port=80", t"a.txt", t"-p80", t"b.txt").operands(valued).words
+
+      . assert(_ == List(t"a.txt", t"b.txt"))
+
+      test(m"an option which takes no value takes no word"):
+        arguments(t"--force", t"a.txt", t"-n", t"b.txt").operands(valued).words
+
+      . assert(_ == List(t"a.txt", t"b.txt"))
+
+      test(m"an option is never another's value"):
+        arguments(t"--port", t"--force", t"a.txt").operands(valued).words
+
+      . assert(_ == List(t"a.txt"))
+
+      test(m"everything after `--` is an operand, and `-` alone is one"):
+        arguments(t"-", t"--port", t"80", t"--", t"--port", t"-x", t"a.txt").operands(valued)
+        . words
+
+      . assert(_ == List(t"-", t"--port", t"-x", t"a.txt"))
+
+      test(m"told of no option which takes a value, every word but an option is an operand"):
+        arguments(t"--port", t"80", t"a.txt").operands().words
+
+      . assert(_ == List(t"80", t"a.txt"))
+
+      test(m"an operand is the argument itself, where it stands on the line"):
+        arguments(t"--port", t"80", t"a.txt").operands(valued).map(_.position)
+
+      . assert(_ == List(2))
+
+      test(m"a repeated flag's values are read with no import"):
+        summon[Repeated is Interpretable].interpret(arguments(t"a", t"b")).let(_.values)
+
+      . assert(_ == List(t"a", t"b"))
 
     suite(m"Options a command does not take"):
       test(m"a line of the options a command takes, and operands, has no strays"):

@@ -997,6 +997,6 @@ The conventions the tools share, decided 2026-11-02:
 
 Each of `Filing.canonical`, `Digests.tree`, `ObjectStore`, `Frames.split`,
 `Runtimes.classpath`, `Processes.detach`, `Diversions`, `Timing`, `Tool.atoms`,
-`Classpaths.entry`/`path`, `decodables.boolean`, `interpretables.int`/`repeated` and `Harness`
+`Classpaths.entry`/`path`, `decodables.boolean`, `interpretables.int`, `Repeated`, `arguments.operands` and `Harness`
 is the one place a Soundness-shaped operation is awaited; each has an issue in
 propensive/soundness, and goes when the operation lands.
