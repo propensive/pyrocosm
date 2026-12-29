@@ -65,6 +65,41 @@ object PlainTests extends Suite(m"Pyrocosm plain output tests"):
 
     . assert(_ == List(Medium.Screen, Medium.Stream, Medium.Stream, Medium.Stream))
 
+    test(m"the two streams are one only where both are a terminal"):
+      List
+        ( Medium.joined(Terminus.Terminal, Terminus.Terminal),
+          Medium.joined(Terminus.Terminal, Terminus.Pipe),
+          Medium.joined(Terminus.Pipe, Terminus.Terminal),
+          Medium.joined(Terminus.Pipe, Terminus.Pipe) )
+
+    . assert(_ == List(true, false, false, false))
+
+    // What is printed on each stream, through the streams as they are routed for a client
+    // whose output and error streams are these.
+    def routes(output: Terminus, error: Terminus): (Text, Text) =
+      val outBytes = ji.ByteArrayOutputStream()
+      val errBytes = ji.ByteArrayOutputStream()
+      val out = ji.PrintStream(outBytes, true, "UTF-8")
+      val err = ji.PrintStream(errBytes, true, "UTF-8")
+      given Stdio = Medium.routed(Stdio(out, err, null, colourful), output, error)
+      Err.println(t"wrong")
+      Out.println(t"result")
+      Err.println(t"abandoned")
+      def text(bytes: ji.ByteArrayOutputStream): Text = String(bytes.toByteArray, "UTF-8").nn.tt
+      (text(outBytes), text(errBytes))
+
+    test(m"at a terminal, the error stream's lines go down the output stream, in order"):
+      routes(Terminus.Terminal, Terminus.Terminal)
+    . assert(_ == (t"wrong\nresult\nabandoned\n", t""))
+
+    test(m"a stream which is redirected keeps the two apart"):
+      List
+        ( routes(Terminus.Terminal, Terminus.Pipe),
+          routes(Terminus.Pipe, Terminus.Terminal),
+          routes(Terminus.Pipe, Terminus.Pipe) )
+
+    . assert(_.all(_ == (t"result\n", t"wrong\nabandoned\n")))
+
     // A variable set to nothing is as good as unset, and set to anything else, even `0`, is set.
     test(m"output is styled only on a terminal, and only where NO_COLOR is not set"):
       List[Optional[Text]](Unset, t"", t"1", t"0").map: noColor =>

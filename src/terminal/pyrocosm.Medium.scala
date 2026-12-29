@@ -52,6 +52,23 @@ object Medium:
   def styled(output: Terminus, environment: Environment): Boolean =
     styled(output, environment.variable(t"NO_COLOR"))
 
+  // Whether what is printed on the error stream is sent down the output stream instead: only
+  // where both are a terminal. The two streams reach the client by routes of their own, the
+  // launcher writing each as it arrives, so what is printed on one and then on the other may
+  // be read in the other order, or with a line of one in the middle of a line of the other,
+  // or of an escape sequence. Where both are the terminal nothing tells them apart but that,
+  // so both go by one route, in the order they were printed. It is the output stream's, since
+  // a board is drawn there, and the report printed after it must follow the board's leaving
+  // the screen; and its termcap is the one both are styled by. Where either is redirected or
+  // piped, each has its own, as the rule for streams says: there is then no one reader for
+  // whom they have an order.
+  def joined(output: Terminus, error: Terminus): Boolean =
+    output == Terminus.Terminal && error == Terminus.Terminal
+
+  // The streams, with the error stream the output stream's where the two are `joined`.
+  def routed(stdio: Stdio, output: Terminus, error: Terminus): Stdio =
+    if joined(output, error) then Stdio(stdio.out, stdio.out, stdio.in, stdio.termcap) else stdio
+
   // The streams to print through: as they are where the output is styled, and otherwise with a
   // termcap of no escape sequences, so that styled text is printed as its characters alone.
   // (The daemon's termcap says every client is a terminal.) A `Stdio` has one termcap for both
@@ -65,11 +82,13 @@ object Medium:
   // started, by whoever started it. `ambient` and the standard subcommands print through these
   // streams already, so only a command with an `execute` of its own need ask for them.
   def stdio(stdio: Stdio, environment: Environment)(using resident: Resident): Stdio =
-    if styled(resident.cliOutput, environment) then stdio else plain(stdio)
+    val streams: Stdio = routed(stdio, resident.cliOutput, resident.cliError)
+    if styled(resident.cliOutput, environment) then streams else plain(streams)
 
   // The same, for a caller with no environment to ask: by the output stream alone.
   def stdio(stdio: Stdio)(using resident: Resident): Stdio =
-    if styled(resident.cliOutput, Unset) then stdio else plain(stdio)
+    val streams: Stdio = routed(stdio, resident.cliOutput, resident.cliError)
+    if styled(resident.cliOutput, Unset) then streams else plain(streams)
 
   def plain(stdio: Stdio): Stdio =
     val termcap0: Termcap = stdio.termcap
