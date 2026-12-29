@@ -85,6 +85,27 @@ object CompletionTests extends Suite(m"Pyrocosm completion tests"):
 
       . assert(_ == (Tool.Serving.Start, Tool.Serving.Start, Tool.Serving.Stop))
 
+      test(m"the value of `--port`, as a word of its own, is no word of the application's"):
+        ( served(Tool.ui.Serve, t"serve", t"--port", t"8080")(0),
+          served(Tool.ui.Serve, t"serve", t"--port=8080")(0),
+          served(Tool.ui.Serve, t"serve", t"--port", t"8080", t"repl")(0),
+          served(Tool.ui.Serve, t"serve", t"8080")(0) )
+
+      . assert: served =>
+          served ==
+            (Tool.Serving.Start, Tool.Serving.Start, Tool.Serving.Neither, Tool.Serving.Neither)
+
+      test(m"the value of a setting a service declares is no word of the application's"):
+        val token: Setting of Text = Setting[Text](t"listenToken", t"a token")
+        val words: List[Text] = List(t"serve", t"--listen-token", t"secret", t"--port", t"0")
+        val arguments: List[Argument] = completion(words).arguments
+        given Cli = completion(words)
+
+        ( Tool.serving(Tool.ui.Serve, arguments, List(Tool.ui.Port, token)),
+          Tool.serving(Tool.ui.Serve, arguments) )
+
+      . assert(_ == (Tool.Serving.Start, Tool.Serving.Neither))
+
       test(m"`serve` with a word of the application's, and any other line, is left to it"):
         (served(Tool.ui.Serve, t"serve", t"repl")(0), served(Tool.ui.Serve, t"about")(0))
 

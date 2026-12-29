@@ -483,10 +483,13 @@ object Tool:
   // Whether the command line asks for a terse report: reads, and so registers, `--terse`.
   def terse(using Cli, Interpreter): Boolean = flagPresent(ui.Terse)
 
-  // Whether every argument is a flag: `serve --port 8080` is the daemon's `serve`, while
-  // `serve repl` is the application's own.
-  private def flagsOnly(arguments: List[Argument]): Boolean =
-    arguments.all: (argument: Argument) => argument().starts(t"-")
+  // Whether every argument is a flag, or the value of one of the `valued`, which are the
+  // settings that take a value: `serve --port 8080` is the daemon's `serve`, its `8080` the
+  // value of `--port` and no word of the application's, while `serve repl` is the
+  // application's own. A `-` alone is no word of the application's either, as it is the
+  // start of an option still being typed.
+  private def flagsOnly(arguments: List[Argument], valued: List[Flag | Setting]): Boolean =
+    arguments.operands(valued).all: (argument: Argument) => argument().starts(t"-")
 
   // What a command line asks of the daemon's web front-end: to serve it, to stop serving it,
   // or neither, which leaves the line to the application.
@@ -495,14 +498,20 @@ object Tool:
 
   // `serve` and `stop` are each matched once here, and so are each offered once as a command
   // line is completed: matching a `Subcommand` suggests it, and an arm for `serve stop` before
-  // one for `serve` would offer `serve` twice.
-  private[pyrocosm] def serving(serve: Subcommand, arguments: List[Argument])(using Cli): Serving =
+  // one for `serve` would offer `serve` twice. `valued` are the settings whose value may be
+  // the word after them: the front-end's port, and with a tool's dispatch the settings its
+  // services declare (`Tool#serviceSettings`), which `serve` takes as every command does.
+  private[pyrocosm] def serving
+    ( serve: Subcommand, arguments: List[Argument], valued: List[Flag | Setting] = List(ui.Port) )
+    ( using Cli )
+  :   Serving =
+
     arguments match
       case serve() :: rest =>
         rest match
-          case Tool.ui.Stop() :: _  => Serving.Stop
-          case _ if flagsOnly(rest) => Serving.Start
-          case _                    => Serving.Neither
+          case Tool.ui.Stop() :: _          => Serving.Stop
+          case _ if flagsOnly(rest, valued) => Serving.Start
+          case _                            => Serving.Neither
 
       case _ =>
         Serving.Neither
@@ -871,7 +880,9 @@ object Tool:
               // `serve` alone, or with flags, is the daemon's, as `serve stop` is; `serve` with
               // any other word after it is the application's own, as `gallery serve repl` is,
               // and is left to its dispatch. Which it is, is asked once (`Tool.serving`).
-              Tool.serving(serve, arguments) match
+              val valued: List[Flag | Setting] = Tool.ui.Port :: tool.serviceSettings
+
+              Tool.serving(serve, arguments, valued) match
                 case Tool.Serving.Start =>
                   // The front-end's own port, or the one configured under a keyword of its
                   // own, is `startServing`'s to find where nothing is written for `port`.
