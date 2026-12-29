@@ -467,7 +467,11 @@ object Tool:
   // The streams a command prints through: the invocation's, plain where its output is not a
   // terminal or its environment has `NO_COLOR` (`Medium.stdio`). Every standard subcommand
   // prints through these, and so does every command a tool runs with `ambient`; a command with
-  // an `execute` of its own takes them from here, so that the rule is asked in one place.
+  // an `execute` of its own takes them from here, so that the rule is asked in one place. Such
+  // a command binds them to a `val`, vouched pure, before it gives them: a `given` written as
+  // this call is made when it is first asked for, by a closure which holds the invocation, and
+  // a task may not capture that. `ambient` has done so already, and gives its body everything
+  // `execute` would, so a command seldom needs an `execute` of its own.
   def stdio(using invocation: Invocation, resident: Resident): Stdio =
     Medium.stdio(invocation.stdio, invocation.environment)
 
@@ -1088,13 +1092,21 @@ object Tool:
     // first in the cascade to say anything: a flag replaces the list a file configures, and
     // the project's file the user's, and nothing is merged. The invocation writes the entries
     // separated by `:`, as `--classpath a.jar:b.jar`, and a file writes a field for each, so
-    // an entry of a file may have a `:` in it. `Unset` where no source says anything.
-    def list(setting: Setting of Text)
+    // an entry of a file may have a `:` in it. `Unset` where no source says anything. The
+    // `values` are what is offered for the setting as a command line is completed, as they are
+    // for `sourced`: the one reading registers the setting with them, so that a list of paths
+    // which completes as a pathname is not read once for that and again for its entries.
+    def list
+      ( setting: Setting of Text,
+        values:  Text is Discoverable = Discoverable.noSuggestions[Text] )
       ( using cli: Cli, interpreter: Interpreter, environment: Environment )
     :   Optional[Tool.Sourced[List[Text]]] =
 
       val directory: Text = cli.workingDirectory.directory()
-      val direct: Optional[Text] = Tool.settingValue(setting)(using cli, interpreter, invoked)
+
+      val direct: Optional[Text] =
+        Tool.settingValue(setting, values)(using cli, interpreter, invoked)
+
       val name: Text = setting.name
 
       def shared: Optional[List[Text]] =
@@ -1107,18 +1119,25 @@ object Tool:
           Tool.listed(tool.userConfig, name).or(shared) )
 
     // The path a setting names, and the paths a list-valued one does, each resolved by where
-    // it was written (`Project.resolve`).
-    def path(setting: Setting of Text, project: Project)
+    // it was written (`Project.resolve`). Each takes the `values` offered for the setting as a
+    // command line is completed, as `sourced` and `list` do.
+    def path
+      ( setting: Setting of Text,
+        project: Project,
+        values:  Text is Discoverable = Discoverable.noSuggestions[Text] )
       ( using Cli, Interpreter, Environment )
     :   Optional[Path on Linux] =
 
-      tool.sourced(setting).let(project.resolve(_))
+      tool.sourced(setting, values).let(project.resolve(_))
 
-    def paths(setting: Setting of Text, project: Project)
+    def paths
+      ( setting: Setting of Text,
+        project: Project,
+        values:  Text is Discoverable = Discoverable.noSuggestions[Text] )
       ( using Cli, Interpreter, Environment )
     :   List[Path on Linux] =
 
-      project.paths(tool.list(setting))
+      project.paths(tool.list(setting, values))
 
     // A port setting as it is written, to be read outside `execute` as any setting is; inside,
     // its `number` is the port, or is `Unset` and `misported` says why.

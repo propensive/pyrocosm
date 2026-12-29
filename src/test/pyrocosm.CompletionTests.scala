@@ -61,7 +61,64 @@ object CompletionTests extends Suite(m"Pyrocosm completion tests"):
     Tool.ui.Threshold()
     completion.serialize.order(_.s)
 
+  // A tool with a setting which is a list of paths, and what is offered for its value: two
+  // names, after whatever of the value is written.
+  private val probe: Tool = Tool(t"probe", prose = t"A tool.")
+  private val entries: Setting of Text = Setting[Text](t"entries", t"some paths")
+
+  private val offers: Text is Discoverable =
+    (operand, _) => List(Suggestion(t"${operand}a.jar"), Suggestion(t"${operand}b.jar"))
+
+  private val project: Tool.Project =
+    Tool.Project
+      ( unsafely(t"/work/project".as[Path on Linux]), Unset, Unset,
+        unsafely(t"/work/project/src".as[Path on Linux]) )
+
+  // What bash is told for the last of some words, once the setting has been read by `read`.
+  private def offered(words: Text*)(read: Cli => Unit): List[Text] =
+    val completion: Completion = this.completion(List(words*))
+    read(completion)
+    completion.serialize.order(_.s)
+
   def run(): Unit =
+    suite(m"Completing a setting read with where it was written"):
+      test(m"a list is offered the values its one reading is given"):
+        offered(t"--entries", t"lib/"): cli => probe.list(entries, offers)(using cli).unit
+
+      . assert(_ == List(t"lib/a.jar", t"lib/b.jar"))
+
+      test(m"a list of paths, and a path, are offered them too"):
+        val listed: List[Text] = offered(t"--entries", t""): cli =>
+          probe.paths(entries, project, offers)(using cli).unit
+
+        val single: List[Text] = offered(t"--entries", t""): cli =>
+          probe.path(entries, project, offers)(using cli).unit
+
+        (listed, single)
+
+      . assert(_ == (List(t"a.jar", t"b.jar"), List(t"a.jar", t"b.jar")))
+
+      test(m"a list read with no values is offered none"):
+        val listed: List[Text] = offered(t"--entries", t""): cli =>
+          probe.list(entries)(using cli).unit
+
+        val paths: List[Text] = offered(t"--entries", t""): cli =>
+          probe.paths(entries, project)(using cli).unit
+
+        (listed, paths)
+
+      . assert(_ == (Nil, Nil))
+
+      test(m"the reading which registers the values is the one which gives the entries"):
+        given Cli = completion(List(t"--entries", t"x.jar:/opt/y.jar", t""))
+
+        (probe.list(entries, offers), probe.paths(entries, project, offers).map(_.encode))
+
+      . assert: read =>
+          read ==
+            ( Tool.Sourced(List(t"x.jar", t"/opt/y.jar"), Tool.Origin.Invocation),
+              List(t"/work/project/src/x.jar", t"/opt/y.jar") )
+
     suite(m"Completing `serve`"):
       test(m"`serve` is offered once for the first word"):
         val once: (Tool.Serving, List[Text]) = (Tool.Serving.Neither, List(t"serve"))
