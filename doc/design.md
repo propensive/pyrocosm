@@ -938,7 +938,10 @@ one form, on standard error), `arguments.strays` (the options a command does not
 `Attend.until` (the wait for Ctrl+C),
 `Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves, with its ticker),
 and the `decodables`/`interpretables` givens. The model has `Markdowns` (the one Markdown
-conversion, with hooks), `Progress` and `Tels.headed`; the terminal `standardRendering`,
+conversion, with hooks), `Progress`, `Tels.headed` and the check of a TEL document against a
+schema the tool ships (`Tels.schema` reads the schema from the tool's resources, `Tels.faults`
+finds every fault rather than the first, and `Tels.diagnostics` says each at its line of the
+file, a fault with no place of its own at its parent's); the terminal `standardRendering`,
 `TerminalRenderer.print`, `Boards.reporter`, and `Medium`, `Frontends.console` and
 `Boards.board` (a screen or a stream, and what is shown on each); the compiler `Classpaths` and
 `Notices.diagnostics`; the notes a byte-bodied `Recordable` and the operations a census needs.

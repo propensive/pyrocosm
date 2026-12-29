@@ -30,4 +30,4 @@ def runTests(): Unit =
   Harness.main
     ( scala.Array(), Tests, CompilerTests, ServicesTests, SwarmTests, GraftTests, CodeThemeTests, ActionsTests,
       ItemTests, ScrollTests, PlainTests, BandTests, DiagnosticTests, McpTests,
-      CompletionTests, CommandTests )
+      CompletionTests, CommandTests, TelsTests )
