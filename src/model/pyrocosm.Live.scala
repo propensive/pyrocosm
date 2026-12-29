@@ -81,5 +81,14 @@ class Live[value](initial: value):
 
     current0.each(_())
 
+  // Assigns the value only if it is not the one the cell has, and says whether it did: what
+  // something rebuilt on a timer is given to, so that a cell whose content has not changed
+  // wakes nobody and a quiet interface sends nothing. The comparison and the assignment are
+  // one step, as `amend`'s reading and writing are.
+  def settle(value: value): Boolean = synchronized:
+    if current == value then false else
+      update(value)
+      true
+
   // Atomic: a frontend's thread and the application's may both amend.
   def amend(lambda: value => value): Unit = synchronized(update(lambda(current)))

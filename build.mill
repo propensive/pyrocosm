@@ -140,6 +140,10 @@ object settings:
     "jacinta-core", "iridescence-core", "eucalyptus-core", "cosmopolite-core")
   . map(component(soundness))
 
+  // Tasseomancy, for the charts a tool draws and shows as figures of its pages.
+  def chartsDeps(soundness: String) =
+    webDeps(soundness) ++ Seq("tasseomancy-core").map(component(soundness))
+
   // The instances that need the compiler: harlequin highlighting, delicious diagnostic markup,
   // and the compiler's notices (anthology) as diagnostics; kaleidoscope reads the lines of a
   // missing-given search.
@@ -177,7 +181,8 @@ object settings:
     "galilei-jvm", "ambience-core", "gastronomy-core", "monotonous-core", "obligatory-core",
     "hellenism-core", "guillotine-core", "aviation-core", "parasite-core", "kaleidoscope-core",
     "capricious-core", "serpentine-core", "gossamer-core", "contingency-core", "vacuous-core",
-    "hieroglyph-core", "eucalyptus-core", "stratiform-core", "quantitative-core", "turbulence-stdio")
+    "hieroglyph-core", "eucalyptus-core", "stratiform-core", "quantitative-core", "turbulence-stdio",
+    "cosmopolite-core")   // Locale, for the language a time is said in
   . map(component(soundness))
 
   // The plain-`java` runner of a tool's own probably suite (`make test-plain`, CI).
@@ -444,6 +449,13 @@ object pyrocosm extends Project:
   object mcp extends Component(cli), Publishing:
     def mvnDeps = Task(settings.mcpDeps(deps.soundness()))
 
+  // A tool's charts as figures of its pages, in the theme's colours and the page's label face
+  // (`Charting`): a module of its own, as `mcp` is, so that a tool which draws no chart depends
+  // on no tasseomancy, whose names would otherwise come into every tool's `soundness.*`.
+  // `dev.propensive:pyrocosm-charts`.
+  object charts extends Component(web), Publishing:
+    def mvnDeps = Task(settings.chartsDeps(deps.soundness()))
+
   // The gallery: every node in both frontends, the fixture for judging appearance.
   object demo extends Component(terminal, web, cli):
     def mvnDeps = Task(settings.demoDeps(deps.soundness()))
@@ -459,7 +471,7 @@ object pyrocosm extends Project:
       os.write.over(directory / "date", buildDate() + "\n", createFolders = true)
       super.resources() ++ Seq(PathRef(Task.dest))
 
-  object test extends Component(model, code, compiler, media, terminal, web, notes, cli, mcp, remote, bus, swarm, hub, system, harness):
+  object test extends Component(model, code, compiler, media, terminal, web, charts, notes, cli, mcp, remote, bus, swarm, hub, system, harness):
     def mvnDeps = Task(settings.testDeps(deps.soundness()))
     def finalMainClass = "pyrocosm.Tests"
 
@@ -479,7 +491,7 @@ object release extends Module:
   def modules: Seq[PublishModule] =
     Seq(pyrocosm.model, pyrocosm.code, pyrocosm.compiler, pyrocosm.media, pyrocosm.terminal, pyrocosm.web,
         pyrocosm.notes, pyrocosm.cli, pyrocosm.remote, pyrocosm.script, pyrocosm.bus, pyrocosm.swarm,
-        pyrocosm.hub, pyrocosm.system, pyrocosm.harness, pyrocosm.mcp)
+        pyrocosm.hub, pyrocosm.system, pyrocosm.harness, pyrocosm.mcp, pyrocosm.charts)
 
   private def withDescriptors(source: os.Path, target: os.Path, entries: Seq[(String, os.Path)])
   :   Unit =

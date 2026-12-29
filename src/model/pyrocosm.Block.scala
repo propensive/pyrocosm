@@ -164,12 +164,15 @@ object Block:
   // An item either acts (a press the application handles) or leads to a destination; the
   // action wins when both are given. A `note` is a line beneath the item's content, set smaller
   // and fainter, as a row's is: what there is to say of the thing the item names, which is
-  // secondary to its name.
+  // secondary to its name. A `selected` item is the one of a listing which the rest of the
+  // interface is showing — the run whose report is beside the list, say: the renderer marks
+  // it, in the one way each medium has, so an application styles nothing to say so.
   case class Item
     ( content:     List[Block],
       action:      Optional[Action]             = Unset,
       destination: Optional[Inline.Destination] = Unset,
-      note:        List[Inline]                 = Nil )
+      note:        List[Inline]                 = Nil,
+      selected:    Boolean                      = false )
 
   case class Entry(key: List[Inline], value: List[Block])
 
@@ -520,14 +523,17 @@ object Block:
       animation: Optional[Block.Animation] = Unset )
 
   // `open`, when present, makes a node with children collapsible, and says whether it starts
-  // open or closed; a frontend with no way to toggle (the terminal) shows every node.
+  // open or closed; a frontend with no way to toggle (the terminal) shows every node. A
+  // `selected` node is the one the rest of the interface is showing, as a selected `Item` is,
+  // and is marked by the renderer as that is: its label alone, not its children's.
   case class TreeNode
     ( label:       List[Inline],
       children:    List[TreeNode]              = Nil,
       tone:        Optional[Tone]              = Unset,
       action:      Optional[Action]            = Unset,
       open:        Optional[Boolean]           = Unset,
-      destination: Optional[Inline.Destination] = Unset )
+      destination: Optional[Inline.Destination] = Unset,
+      selected:    Boolean                     = false )
 
   // A node of a graph, identified by `id`, and an edge between two ids. A graph is stored as
   // its vertices and edges (which serialise plainly); `Graph.of` and `Graph#dag` convert to and
