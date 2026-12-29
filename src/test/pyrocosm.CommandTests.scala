@@ -119,6 +119,21 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
 
       . assert(_ == (t"demo", t"demo run", t"demo cache clear"))
 
+      test(m"a manpage has every subcommand of a tool which names none as its own"):
+        Tool.manual(tree, Unset).subcommands.map(_.command)
+
+      . assert(_ == List(t"run", t"cache", t"swarm"))
+
+      test(m"a manpage has a tool's own subcommands and the standard ones, and no other"):
+        Tool.manual(tree, Set(t"cache")).subcommands.map(_.command)
+
+      . assert(_ == List(t"cache", t"swarm"))
+
+      test(m"a subcommand kept in a manpage keeps its own subcommands"):
+        Tool.manual(tree, Set(t"cache")).subcommands.bind(_.subcommands).map(_.command)
+
+      . assert(_ == List(t"clear", t"ping"))
+
       test(m"words which are not a subcommand have no view, so a flag after them is theirs"):
         (viewed(t"script.scala"), viewed(t"run", t"script.scala"), viewed(t"cache", t"all"))
 

@@ -342,6 +342,16 @@ object Tool:
   // a command line may begin with (a profile, a command of a build) refuses these names.
   val reserved: Set[Text] = ui.standard.map(_.name).to[Set]
 
+  // The help tree a tool's manpage is written from. A tool which takes subcommands from the
+  // place it is run in (the commands of a build file, say) names its `own`, and the manpage has
+  // those and the standard ones alone: it is installed once, for every place, and so says
+  // nothing of the one `install` happened to be run in. `help` still shows them there.
+  private[pyrocosm] def manual(tree: Help, own: Optional[Set[Text]]): Help = own.lay(tree): own =>
+    val kept: List[Help] = tree.subcommands.filter: node =>
+      own.has(node.command) || reserved.has(node.command)
+
+    tree.copy(subcommands = kept)
+
   // Where a command line asks for help with a flag: the words before its first flag, if that
   // flag is `--help` or `-h`. `fever --help` asks about `fever` and `fever run -h` about
   // `fever run`; `fever --force -h` does not ask, and neither does a line with no flag.
@@ -1764,7 +1774,7 @@ object Tool:
       . protect:
           Completions.ensure(force = true).each(Out.println(_))
 
-          Manpages.install(service.help().roff, force) match
+          Manpages.install(Tool.manual(service.help(), tool.own).roff, force) match
             case Manpages.InstallResult.Installed(path) =>
               Out.println(t"Installed the manpage to $path")
 
@@ -1968,8 +1978,16 @@ object Tool:
 // invocation — so the daemon never replaces itself, and the launcher's verdict is read, reported
 // once, and acknowledged by the next invocation (`report`). A development build, whose version
 // is not a release's, never checks.
+//
+// SUBCOMMANDS OF A PLACE. A tool may take subcommands from where it is run, as Fury takes the
+// commands of a build file. Such a tool names its `own` subcommands, and its manpage, which is
+// installed once for every place, has those and the standard ones alone (`Tool.manual`).
 case class Tool
-  ( name: Text, prose: Text, web: Optional[Tool.Web] = Unset, services: List[Tool.Service] = Nil ):
+  ( name:     Text,
+    prose:    Text,
+    web:      Optional[Tool.Web]  = Unset,
+    services: List[Tool.Service]  = Nil,
+    own:      Optional[Set[Text]] = Unset ):
 
   // Every daemon-lifetime service the tool offers: its web front-end, if any, the rest, and the
   // swarm's own two, which every tool has.
