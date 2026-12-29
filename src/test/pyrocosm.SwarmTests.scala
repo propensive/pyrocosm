@@ -579,10 +579,18 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
         . check(_ == true)
 
         test(m"the hub's classpath holds the jar the hub's own class came from"):
-          val uri = classOf[Hub].getProtectionDomain.nn.getCodeSource.nn.getLocation.nn.toURI
-          val location: Text = java.nio.file.Path.of(uri).nn.toString.tt
+          // The JVM's own loader names the jar by its canonical path, and `java.class.path` as
+          // it was written, so the two are different texts for one file where a directory above
+          // the jar is a symbolic link (as a temporary directory's is on macOS): they are
+          // compared as files.
+          def real(path: java.nio.file.Path): java.nio.file.Path =
+            try path.toRealPath().nn catch case _: java.io.IOException => path
 
-          pyrocosm.classpath().has(location)
+          val uri = classOf[Hub].getProtectionDomain.nn.getCodeSource.nn.getLocation.nn.toURI
+          val location: java.nio.file.Path = real(java.nio.file.Path.of(uri).nn)
+
+          pyrocosm.classpath().exists: entry =>
+            real(java.nio.file.Path.of(entry.s).nn) == location
 
         . check(_ == true)
 
