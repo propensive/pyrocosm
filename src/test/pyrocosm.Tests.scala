@@ -2764,6 +2764,16 @@ object Tests extends Suite(m"Pyrocosm tests"):
 
     . assert(_ == t"java.lang.IllegalStateException: bad state")
 
+    // A class of the empty package has no package to stand after, and so no dot before it.
+    test(m"the headline of an exception in the empty package is its class's name alone"):
+      val unpackaged: Block =
+        Block.Trace(List(Block.Trace.Stack(t"", t"Failure", Inline.text(t"bad state"), Nil)))
+
+      ( renderer.block(unpackaged, 120).map(_.plain).at(Prim).or(t""),
+        html.block(unpackaged).show.contains(t">.<") )
+
+    . assert(_ == (t"Failure: bad state", false))
+
     test(m"an inlining row follows its frame, and a cause follows the frames"):
       ( traceLines.at(Sec).or(t"").contains(t"run"),
         traceLines.at(Ter).or(t"").trim.starts(t"↳"),

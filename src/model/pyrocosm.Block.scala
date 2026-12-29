@@ -604,7 +604,10 @@ object Block:
         inlined:   List[Origin]   = Nil )
 
     // One exception of the chain: the root, then each cause in turn.
-    case class Stack(component: Text, className: Text, message: List[Inline], frames: List[Frame])
+    case class Stack(component: Text, className: Text, message: List[Inline], frames: List[Frame]):
+      // What stands before the class's name: its package and a dot, or nothing for a class of
+      // the empty package, which has no dot to stand after.
+      def qualifier: Text = if component.nil then t"" else t"$component."
 
     // The stack's namespaces in order of first appearance, each numbered from zero: what both
     // renderers colour by, so a package takes the same accent in either medium.
