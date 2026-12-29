@@ -76,6 +76,16 @@ object Presences:
 
   private def located(host: Text, port: Int): Text = t"http://$host:${port.show}/"
 
+  // The port of the web origin which the hub of `self`'s machine serves, as the hub's own
+  // advert among `adverts` says: its usual port, or another where that was taken when the hub
+  // started. None until the hub has said, or where the machine has no hub.
+  def hub(adverts: Sequence[Advert], self: Node): Optional[Int] =
+    adverts.seek: (advert: Advert) =>
+      advert.node.tool == Wire.tool && advert.node.identity == self.identity
+
+    . let(_.services.filter(_.name == t"serve").head).or(Unset)
+    . let(_.port)
+
   private def key(node: Node): Text = t"${node.tool}-${node.identity.keep(8)}-${node.pid.show}"
 
   private def origin(swarm: Swarm, advert: Advert): Origin =

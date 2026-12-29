@@ -969,6 +969,22 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
       . assert(_ == (true, true))
 
     suite(m"The web origin"):
+      // The hub's advert says where its origin is, and a tool names that port, not the usual.
+      test(m"the origin's port is the one the machine's hub advertises, and none without it"):
+        def hub(identity: Text, port: Int): Advert =
+          advert.copy
+            ( node     = node.copy(tool = Wire.tool, identity = identity),
+              services = List(Service(t"serve", port)) )
+
+        val other: Advert = hub(t"cd"*32, 8090)
+        val silent: Advert = hub(node.identity, 8090).copy(services = Nil)
+
+        ( Presences.hub(Sequence(advert, other, hub(node.identity, 49152)), node),
+          Presences.hub(Sequence(advert, other), node),
+          Presences.hub(Sequence(advert, silent), node) )
+
+      . assert(_ == (49152, Unset, Unset))
+
       // A hub in this JVM serves the machine's origin on a port of its own; a tool's front-end,
       // on a free port behind it, is reached at `/<tool>/` — its page, and its socket, through
       // the hub — and directly, as the same page; a tool nobody runs is not found; and the
