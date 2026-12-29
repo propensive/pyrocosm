@@ -86,7 +86,6 @@ class Presence():
 
   private val recompute: () -> Unit = caps.unsafe.unsafeAssumePure: () =>
     val shown: Sequence[Activity] = synchronized(attached).to[Sequence].bind(_.activities())
-    val ids: Set[Text] = shown.map(_.id).to[Set]
-    local() = shown + jobs.activities.filter { activity => !ids.has(activity.id) }
+    local() = jobs.beside(shown)
 
   jobs.all.bindWake(recompute)

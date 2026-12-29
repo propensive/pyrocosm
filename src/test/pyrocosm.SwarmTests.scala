@@ -433,6 +433,31 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
 
       . assert(_ == statuses)
 
+      test(m"an activity says when its job started and who asked for it, across the bus"):
+        val job: Activity = activity.copy(started = moment, invoker = t"claude")
+        Bus.decode(Bus.encode(job)).let { activity => (activity.started, activity.invoker) }
+
+      . assert(_ == (moment, t"claude"))
+
+      // What an earlier build writes has neither field, and what a later one writes may have
+      // a field this build has never heard of: both are read.
+      test(m"an activity of an earlier build's, with neither, is read with both unset"):
+        val text: Text = Bus.encode(activity)
+
+        ( text.cut(t"\n").exists { line => line.starts(t"started") || line.starts(t"invoker") },
+          Bus.decode(text) )
+
+      . assert(_ == (false, activity))
+
+      test(m"an activity with a field this build does not know is read without it"):
+        val text: Text = Bus.encode(activity.copy(started = moment, invoker = t"claude"))
+
+        ( Bus.decode(t"$text\nregion eu-west\n"), Bus.decode(t"region eu-west\n$text") )
+
+      . assert: read =>
+          val expected: Activity = activity.copy(started = moment, invoker = t"claude")
+          read == (expected, expected)
+
     suite(m"Payloads"):
       test(m"a tool's own event round-trips"):
         Bus.parse[Greeting](Bus.payload(Greeting(t"fume", 3)))

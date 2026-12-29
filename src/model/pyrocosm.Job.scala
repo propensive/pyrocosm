@@ -56,7 +56,7 @@ case class Job
   def running: Boolean = outcome.absent
 
   // The job as the swarm, a board and a dashboard show it while it runs.
-  def activity: Activity = Activity(id, title, status, destination, state)
+  def activity: Activity = Activity(id, title, status, destination, state, started, invoker)
 
 object Jobs:
   // The registry of the daemon this process is, which is its presence's: what the daemon's
@@ -83,6 +83,23 @@ class Jobs(kept: Int = 50):
   def apply(id: Text): Optional[Job] = all().seek(_.id == id)
   def running: Sequence[Job] = all().filter(_.running)
   def activities: Sequence[Activity] = running.map(_.activity)
+
+  // What is shown where `own` is: `own`, and then every running job which is not among them
+  // already, by its id. So work which a board or an interface shows for itself, under the id
+  // of its job, is shown once, as itself, and every other job of the daemon after it.
+  // One of `own` which is a running job says when the job started and who asked for it, as
+  // the job does, unless it says so itself.
+  def beside(own: Sequence[Activity]): Sequence[Activity] =
+    val jobs: Sequence[Activity] = activities
+    val ids: Set[Text] = own.map(_.id).to[Set]
+
+    val known: Sequence[Activity] = own.map: (activity: Activity) =>
+      jobs.seek(_.id == activity.id).lay(activity): (job: Activity) =>
+        activity.copy
+          ( started = activity.started.or(job.started),
+            invoker = activity.invoker.or(job.invoker) )
+
+    known + jobs.filter { activity => !ids.has(activity.id) }
 
   // Begins a job, which is running from now. An `id` which is the tool's own, as a run's is
   // in its journal, is kept, and replaces any job which had it; without one the job is given
@@ -146,8 +163,10 @@ class Jobs(kept: Int = 50):
       hook()
       true
 
-  // Shows the running jobs as `interface`'s activities, from now on: how a board or a
-  // dashboard which shows nothing else of its own there reads the registry.
+  // Shows the running jobs as `interface`'s activities, from now on: how a dashboard which
+  // shows nothing else of its own there reads the registry, for as long as the daemon runs. A
+  // board is not mirrored: one shown in the terminal (`Boards.show`) has the running jobs
+  // beside its own progress for as long as it is on the screen, and no longer.
   def mirror(interface: Interface): Unit =
     val show: () => Unit = () => interface.activities.settle(activities).unit
     all.bindWake(show)

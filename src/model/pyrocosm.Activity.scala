@@ -44,9 +44,17 @@ object Activity:
   def band(activities: Sequence[Activity]): Sequence[Block] =
     if activities.nil then Sequence() else Sequence(Block.Group(activities.map(block(_)).to[List]))
 
+//
+// An activity which is a job of a daemon's registry (`Jobs`) also says when the job `started`
+// and the word for who asked for it, its `invoker`, so that another tool, or another machine,
+// can say so of work which is not its own. Neither is known of other work. Both were added
+// after the first five fields, and are optional: a build without them reads an activity which
+// has them, and drops them, and this one reads an activity without them.
 case class Activity
   ( id:          Text,
     title:       List[Inline],
     status:      Status,
     destination: Optional[Inline.Destination] = Unset,
-    state:       List[Inline]                 = Nil )
+    state:       List[Inline]                 = Nil,
+    started:     Optional[Instant over Unix]  = Unset,
+    invoker:     Optional[Text]               = Unset )

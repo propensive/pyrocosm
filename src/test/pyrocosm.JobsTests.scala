@@ -22,7 +22,7 @@
                                                                                                   */
 package pyrocosm
 
-import soundness.{Job as _, Status as _, *}
+import soundness.{Board as _, Job as _, Status as _, *}
 
 import probates.cancelProbate
 import proscenium.List
@@ -48,7 +48,9 @@ object JobsTests extends Suite(m"Pyrocosm job tests"):
       detached:   Int )
 
   // What machine A saw of a job of machine B's daemon, which no front-end showed.
-  private case class Registered(begun: List[Text], progressed: Boolean, ended: Int, kept: Boolean)
+  // `asked` is whether A saw when the job started, as B's registry has it, and who asked.
+  private case class Registered
+    ( begun: List[Text], progressed: Boolean, ended: Int, kept: Boolean, asked: (Boolean, Text) )
 
   def run(): Unit =
     suite(m"The registry"):
@@ -130,6 +132,33 @@ object JobsTests extends Suite(m"Pyrocosm job tests"):
 
       . assert(_ == List((t"build-1", t"as the board shows it"), (t"build-2", t"another")))
 
+      // What a board shown in the terminal has in its band: its own progress, and then what
+      // else the daemon is doing.
+      test(m"the running jobs stand beside a board's own progress, after it, and not the ended"):
+        val jobs: Jobs = Jobs()
+        val board: Board = Board(t"fury: build")
+        board.gauge(Status.Fraction(0.5), t"Building")
+        jobs.begin(Inline.text(t"another build"), t"claude", id = t"build-2")()
+        jobs.begin(Inline.text(t"a finished build"), t"human", id = t"build-3")()
+        jobs.finish(t"build-3", Job.Outcome.Succeeded)
+
+        jobs.beside(board.interface.activities()).to[List].map: activity =>
+          (activity.id, Inline.plain(activity.title))
+
+      . assert(_ == List((t"progress", t"Building"), (t"build-2", t"another build")))
+
+      test(m"a board of a job is that job, once, by its own gauge, and says who asked for it"):
+        val jobs: Jobs = Jobs()
+        val job: Job = jobs.begin(Inline.text(t"as the registry has it"), t"claude")()
+        val board: Board = Board(t"fury: build", job = job.id)
+        board.gauge(Status.Fraction(0.5), t"Building")
+
+        jobs.beside(board.interface.activities()).to[List].map: activity =>
+          ( activity.id == job.id, Inline.plain(activity.title), activity.status,
+            activity.started == job.started, activity.invoker )
+
+      . assert(_ == List((true, t"Building", Status.Fraction(0.5), true, t"claude")))
+
       test(m"an interface which mirrors the registry shows its running jobs"):
         val jobs: Jobs = Jobs()
         val interface: Interface = Interface(Inline.text(t"work"), Nil)
@@ -155,6 +184,10 @@ object JobsTests extends Suite(m"Pyrocosm job tests"):
             await(50)(watcher.activities().size == 1)
             val begun: List[Text] = watcher.activities().to[List].map(_(1).id)
 
+            val asked: (Boolean, Text) =
+              watcher.activities().head.let(_(1)).lay((false, t"")): (activity: Activity) =>
+                (activity.started == job.started, activity.invoker.or(t""))
+
             presence.jobs.progress(job.id, Status.Fraction(0.75))
             await(50)(watcher.activities().exists(_(1).status == Status.Fraction(0.75)))
 
@@ -167,12 +200,17 @@ object JobsTests extends Suite(m"Pyrocosm job tests"):
             Registered
               ( begun.map { id => if id == job.id then t"the job" else id }, progressed,
                 watcher.activities().size,
-                presence.jobs(job.id).let(_.outcome) == Job.Outcome.Succeeded )
+                presence.jobs(job.id).let(_.outcome) == Job.Outcome.Succeeded, asked )
 
       test(m"a job nobody watches is seen from another machine while it runs"):
         (registered.begun, registered.progressed)
 
       . assert(_ == (List(t"the job"), true))
+
+      test(m"the other machine sees when the job started, and who asked for it"):
+        registered.asked
+
+      . assert(_ == (true, t"claude"))
 
       test(m"it is gone from there when it ends, and its own daemon keeps how it ended"):
         (registered.ended, registered.kept)

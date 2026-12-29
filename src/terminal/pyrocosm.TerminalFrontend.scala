@@ -82,8 +82,14 @@ object TerminalFrontend:
 // pending one on any application redraw, which would leak a timer per `Live` assignment); and
 // an inline session runs in cycles, each ending by committing a transcript's settled entries
 // to the scrollback and starting a fresh block with the rest.
+//
+// Given a registry of `jobs`, a fullscreen session shows its running jobs in the band, after
+// the interface's own activities, and without any which is one of those by its id: how a board
+// shows what else the daemon is doing (`Boards.show`).
 class TerminalFrontend
-  ( occupancy: Optional[Tui.Occupancy] = Unset, theme: TerminalTheme = TerminalTheme.default )
+  ( occupancy: Optional[Tui.Occupancy] = Unset,
+    theme:     TerminalTheme           = TerminalTheme.default,
+    jobs:      Optional[Jobs]          = Unset )
   ( using console:     Console,
           monitor:     Monitor,
           probate:     Probate,
@@ -283,16 +289,25 @@ extends Frontend:
       // zero rows while there are none. An inline block has no band, as a title has no row.
       // The gauges are one group, so each is on the row beneath the last, with its bar in the
       // same columns.
+      //
+      // With a registry, its running jobs follow the interface's own, and the band is kept,
+      // to be repainted when a job changes as when an activity of the interface's does.
+      var band: Optional[Refreshable] = Unset
+
       val activities: Optional[Tui.Pane] =
         if inlined then Unset
         else
+          def shown(): Sequence[Activity] =
+            val own: Sequence[Activity] = interface.activities()
+            jobs.lay(own)(_.beside(own))
+
           val fixture =
             register
-              ( PassiveFixture
-                  ( () => Activity.band(interface.activities()), renderer, session, false ),
+              ( PassiveFixture(() => Activity.band(shown()), renderer, session, false),
                 Unset,
                 interface.activities )
 
+          band = fixture
           Tui.Pane.Widget(Tui.Sizing(0.0), fixture).weight(0.0)
 
       val pane =
@@ -370,6 +385,13 @@ extends Frontend:
 
       bindings.each: (binding: (Live[?], Refreshable, Optional[Panel])) =>
         binding(0).bindWake(wake(binding(1), binding(2)))
+
+      // The registry outlives the session, and other sessions are bound to it too, so the
+      // wake which repaints the band when a job changes is kept, to be unbound alone when this
+      // session ends.
+      val jobsWake: Optional[() -> Unit] = jobs.let: (jobs: Jobs) =>
+        band.let: (band: Refreshable) =>
+          caps.unsafe.unsafeAssumePure(wake(band, Unset))
 
       // The settled entries of an inline transcript, for a replay after a resize.
       def settledEntries: Int =
@@ -467,6 +489,8 @@ extends Frontend:
       val formWake: () => Unit = () => terminal.events.put(Terminal.Info.Redraw)
 
       try
+        jobs.let { jobs => jobsWake.let(jobs.all.bindWake(_)) }
+
         mode match
           case Tui.Occupancy.Fullscreen =>
             // The alternate screen's sequences are written to the terminal's `Stdio`, which is
@@ -530,6 +554,7 @@ extends Frontend:
         live.set(Unset)
         Presence.shared.detach(interface)
         interface.cells.each(_.unbindWakes())
+        jobs.let { jobs => jobsWake.let(jobs.all.unbindWake(_)) }
         synchronized { spool = Unset }
 
       handle(Event.Closed)

@@ -100,6 +100,11 @@ object Bus:
 
   // An activity travels as its TEL text, under the model's own codecs for its inlines and
   // status — which evolve with the model — rather than under the bus's schema, which does not.
+  // A field which is unset is not written, and one which a reader does not know is dropped, so
+  // an optional field more is read by an earlier build, and an activity of an earlier build's
+  // by this one: `started` and `invoker` were added so.
+  import Scalars.{instantEncodable, instantDecodable}
+
   private lazy val activityEncodable: Activity is Tel.Encodable =
     Tel.EncodableDerivation.derived[Activity]
 
