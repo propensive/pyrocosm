@@ -1013,6 +1013,17 @@ candidate can be tried in Fume or Flame before anything is tagged. Both overwrit
   tool: the work found failures (`1`), the command line was not understood (`2`), there was
   nothing to work on (`3`), the configuration is not valid (`17`), the command failed
   unexpectedly (`18`). What only one tool can report is that tool's own, in `32`–`99`.
+- A tool's listener for other machines' work is opt-in, in every tool: it is started only where
+  the configuration asks for it, by the service's keyword, or the command line does, by the
+  tool's subcommand for it, and a daemon never starts one of its own accord. `PeerService`, by
+  which every such listener is made, cannot be a service the daemon `always` runs. It admits
+  the bearer of the secret its own token setting names, where the tool has one and it is
+  written, and otherwise of the machine's token, as the machine's gateway does; and a caller
+  the machine invited. What a tool may hand its work to is each machine whose daemon of that
+  tool advertises the service on the swarm, and each machine declared in a `machine` block
+  (`PeerService.offers`); the words of `capability` describe a machine both in its listener's
+  handshake and in what its node advertises, so the two are described alike. Which of the
+  machines offered is used, the user's choice or the tool's, is each tool's own.
 
 ## Shared services
 
@@ -1070,7 +1081,12 @@ file, a fault with no place of its own at its parent's); the terminal `standardR
 `TerminalRenderer.print`, `Boards.reporter`, `Manner` and `Reports` (a report rich, terse or
 annotated, each block on its stream), `Invoker`/`GithubActions`, and `Medium`,
 `Frontends.console`, `Boards.board` and `Boards.showing` (a screen or a stream, and what is
-shown on each); the compiler `Classpaths`,
+shown on each); `PeerService` (a tool's listener for the same tool on other machines, made
+from its codec and what it does with a caller; where the service is offered; and a connection
+to it) with, in `pyrocosm-remote`, `Blobs.pack` and `Blobs.unpack` (files as one jar which is
+the same bytes whenever it is made, and back, beneath one directory and nowhere else) and
+`Blobs.supply` and `Blobs.gather` (blobs sent over a session in chunks, and received until
+the supply ends); the compiler `Classpaths`,
 `Notices.diagnostics`, `ScalacOptions` (the one list of the options every tool's compile passes
 the fork, in its parts: `repairs`, `reporting`, `language`, and `houseOptions`, which is all of
 them) and `CompilerSession` (a compiler held open on a thread of its own, for a REPL's lines

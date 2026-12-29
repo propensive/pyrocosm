@@ -59,7 +59,9 @@ object Tool:
     def declared: List[Setting of Text] = Nil
 
     // Whether the daemon runs the service whether or not a configuration asks for it: one
-    // which a tool's daemons offer each other, and which is of no use unless they all do.
+    // which serves this machine alone, as a tool's MCP server does. A listener for other
+    // machines is never one (`PeerService`): a machine takes the work of others only where
+    // its user has asked it to.
     def always: Boolean = false
 
     // The port the service is reached on, where it is not the one it was asked to serve on: a
@@ -322,6 +324,13 @@ object Tool:
       new Setting(t"swarmPort", Flag[Text](t"port", false, List('p'), description), Unset):
         type Topic = Text
 
+    // The words which describe this machine to another: what it is, or has, that a user of
+    // another machine may choose it for. A tool's listener for other machines says them to
+    // each caller (`PeerService`), and the daemon's node advertises them to the swarm.
+    val Capability: Setting of Text =
+      Setting[Text]
+        ( t"capability", t"words describing this machine to another machine, ':'-separated" )
+
     // Every standard subcommand a command line may begin with, in the order `usage` lists
     // them: the one list `usage` and `reserved` are made from. `Serve` is listed only for a
     // tool with a web front-end, and is reserved for every tool. Last here, after every
@@ -423,6 +432,10 @@ object Tool:
       if registry.defines(key) then false else
         registry(key) = value
         true
+
+  // The words of a `capability` setting as it is written, which is `:`-separated.
+  def capabilities(written: Optional[Text]): List[Text] =
+    written.lay(Nil: List[Text])(_.cut(t":").filter(_ != t""))
 
   // The services launched in this daemon, by tool name and keyword: at most one of each per
   // tool, for as long as the daemon lives, or until `quit`. The instances are pure, so the map
@@ -959,10 +972,19 @@ object Tool:
           Presence.shared.prefix() = t"/${tool.name}"
           pyrocosm.ensure(tool.name, tool.version)
 
+          // The node advertises the words of `capability`, as a listener of the tool's says
+          // them in its handshake: from its flag, where a service of the tool declares the
+          // setting, and from the configuration. They are the node's from when it starts.
+          val capability: Optional[Text] =
+            tool.serviceSettings.seek(_.name == Tool.ui.Capability.name)
+            . let { (setting: Setting of Text) => Tool.settingValue(setting) }
+            . or(configurator.read(Tool.ui.Capability.name))
+
           Swarm.start
             ( tool.name,
               tool.version,
               () => Tool.offered(tool),
+              Tool.capabilities(capability),
               revive = () => pyrocosm.ensure(tool.name, tool.version) )
 
           tool.allServices.each: (service: Service) =>
