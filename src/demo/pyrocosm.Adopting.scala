@@ -72,7 +72,7 @@ private[pyrocosm] object Adopting:
           async:
             try Out.println(t"working") finally stopped() = true
 
-          Attend.until(stopped())(())
+          Attend.until(stopped(), watch)(())
           watch.outcome(Exit.Ok: Exit)
 
       // A task captures the `Stdio` the body is given, and each of the others is pure.
