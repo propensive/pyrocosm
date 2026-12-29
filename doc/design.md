@@ -1064,8 +1064,11 @@ file, a fault with no place of its own at its parent's); the terminal `standardR
 `TerminalRenderer.print`, `Boards.reporter`, `Manner` and `Reports` (a report rich, terse or
 annotated, each block on its stream), `Invoker`/`GithubActions`, and `Medium`,
 `Frontends.console`, `Boards.board` and `Boards.showing` (a screen or a stream, and what is
-shown on each); the compiler `Classpaths` and
-`Notices.diagnostics`; the notes a byte-bodied `Recordable` and the operations a census needs.
+shown on each); the compiler `Classpaths`,
+`Notices.diagnostics`, `ScalacOptions` (the one list of the options every tool's compile passes
+the fork, in its parts: `repairs`, `reporting`, `language`, and `houseOptions`, which is all of
+them) and `CompilerSession` (a compiler held open on a thread of its own, for a REPL's lines
+or a document's fragments: `compile`, `probe`, `alive`, `retire`); the notes a byte-bodied `Recordable` and the operations a census needs.
 
 **Shares.** What one tool knows and another wants — Fuel's line about each entity of an API,
 which Flame shows beside a completion — is exchanged as a file, not a conversation: the

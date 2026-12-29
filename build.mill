@@ -150,7 +150,9 @@ object settings:
   def compilerDeps(soundness: String) = Seq(
     "harlequin-core", "delicious-core", "anthology-core", "kaleidoscope-core", "hellenism-core",
     "mandible-core",       // a method's Bytecode -> Block.Table
-    "hyperbole-tasty")     // a Tasty.Tree -> Block.Tree
+    "hyperbole-tasty",     // a Tasty.Tree -> Block.Tree
+    "anthology-scala",     // Scalac and its warm session, held open by `CompilerSession`
+    "parasite-core")       // Lane, the one thread a compiler's context is pinned to
   . map(component(soundness))
 
   // The instances for rich media: raster images (hallucination, every format it implements) and
