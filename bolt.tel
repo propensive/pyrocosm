@@ -162,12 +162,14 @@ project f pyrocosm
     error 5 unanticipated
       summary  Running a script throws what no exit status anticipates, a bug in Fever; it carries the throwable's own code, if it has one
       source src/core/fever_cli.scala
-    error 6 unimplemented
-      summary  A subcommand is not yet implemented
+    error 6 unimplemented retired
+      summary  Retired for ↯/f.14.2, which every tool reports what is not implemented with: a subcommand is not yet implemented
       source src/core/fever_cli.scala
-    error 7 usage
-      summary  The command line is not understood
+      successor /f.14.2
+    error 7 usage retired
+      summary  Retired for ↯/f.14.1, which every tool reports a command line it does not understand with: the command line is not understood
       source src/core/fever_cli.scala
+      successor /f.14.1
   subdivision 16 fever-launcher
 
   # flame
@@ -372,9 +374,10 @@ project f pyrocosm
     error 6 plugin-options
       summary  A profile cannot be used because the plugin rejects the options it amounts to; the code carries the plugin's `↯/f.21.3` variant
       source src/client/flare.Workspace.scala
-    error 7 selection
-      summary  The command line does not say what to check or assess
+    error 7 selection retired
+      summary  Retired for ↯/f.14.1, which every tool reports a command line it does not understand with: the command line does not say what to check or assess
       source src/client/flare_client.scala
+      successor /f.14.1
       variant 1 profile
         summary  the configuration defines several profiles and none is named
       variant 2 assessments
@@ -772,12 +775,14 @@ project f pyrocosm
       variant 11 no-section
         summary  no section of documents is configured
         source src/client/fuel_client.scala
-    error 4 daemon
-      summary  The daemon fails while carrying out a command; carries the code of the error which escaped, where it has one
+    error 4 daemon retired
+      summary  Retired for ↯/f.14.11, which every tool's backstop reports with: the daemon fails while carrying out a command; carries the code of the error which escaped, where it has one
       source src/client/fuel_client.scala
-    error 5 usage
-      summary  A command line is not understood
+      successor /f.14.11
+    error 5 usage retired
+      summary  Retired for ↯/f.14.1, which every tool reports a command line it does not understand with: a command line is not understood
       source src/client/fuel_client.scala
+      successor /f.14.1
       variant 1 present
         summary  `fuel present` is given no file
       variant 2 dry-run retired
@@ -896,9 +901,10 @@ project f pyrocosm
     error 11 identity
       summary  This machine's identity cannot be created for `fume listen`
       source src/client/fume_client.scala
-    error 12 unimplemented
-      summary  A subcommand is not yet implemented
+    error 12 unimplemented retired
+      summary  Retired for ↯/f.14.2, which every tool reports what is not implemented with: a subcommand is not yet implemented
       source src/client/fume_client.scala
+      successor /f.14.2
     error 13 uninvocable
       summary  A suite cannot be invoked in a JVM of its own
       source src/client/fume_client.scala
@@ -1019,9 +1025,10 @@ project f pyrocosm
     error 18 unnamed-module
       summary  No module is named to build
       source src/core/fury.Building.scala
-    error 19 misused-command
-      summary  A command of the build file is given a command line it does not take: an operand, an argument it does not declare, one without its value, or a case its option does not have
+    error 19 misused-command retired
+      summary  Retired for ↯/f.14.1, which every tool reports a command line it does not understand with: a command of the build file is given a command line it does not take: an operand, an argument it does not declare, one without its value, or a case its option does not have
       source src/core/fury.Commanding.scala
+      successor /f.14.1
     error 20 unfinished-command
       summary  A command has a `run` or an `extract`, which nothing carries out yet
       source src/core/fury.Commanding.scala
