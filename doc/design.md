@@ -477,6 +477,9 @@ in every tool:
   user's, and nothing is merged. The invocation writes the entries separated by `:`, and a
   file a field for each, so that only a file's entry can have a `:` in it. `Tool#list(setting)`
   reads one so, with where it was written, and `Tool#paths(setting, project)` resolves it.
+  Each of `list`, `paths` and `path` takes, as `sourced` does, the source of the values to
+  offer when the setting is completed (`values`, none unless given), since the one reading is
+  what registers the setting.
 - **A tool's directories are `Tool`'s.** `cacheDirectory` (`$XDG_CACHE_HOME/<name>`) for what
   can be made again, `stateDirectory` (`$XDG_STATE_HOME/<name>`) for what cannot, and
   `runtimeDirectory` for sockets and locks, with `cachePath`, `statePath` and `runtimePath`
@@ -1025,7 +1028,9 @@ kept until its file changes, and `Memo.document`, every configuration file read 
 (data one tool publishes for the others, below) and
 `Timing` (durations) — and `pyrocosm-harness` the plain-`java`
 runner of a tool's own suite. The `cli` module holds the rest: `ambient` (the execute wrapper
-every dispatch arm uses), `Tool.stdio` (the streams it prints through), `Tool.usage` (generated
+every dispatch arm uses, whose body has all that `execute`'s has: the invocation, the resident,
+the erased `Effectful`, and streams a task may capture), `Tool.stdio` (the streams it prints
+through), `Tool.usage` (generated
 from the subcommands), `Tool#misuse`, `unimplemented` and `complain` (a mistake or a failure, in
 one form, on standard error), `arguments.strays` (the options a command does not take),
 `Tool.reserved`, `Tool.columns`, `Tool.project` (root, resolution, entries, atoms),
@@ -1102,7 +1107,9 @@ The conventions the tools share, decided 2026-11-02:
   unless its output stream is a terminal and `NO_COLOR` is unset, or set to nothing, in the
   invocation's environment (`Medium.styled`). No tool asks: `ambient` gives every command's body
   streams which already are one or the other, the standard subcommands print through the same
-  (`Tool.stdio`), and a command with an `execute` of its own takes them from there. The error
+  (`Tool.stdio`), and a command with an `execute` of its own takes them from there; though no
+  command needs one, as `ambient`'s body is given the invocation, the resident and the erased
+  `Effectful` that `execute`'s is, and so may trap a signal or ask what is prospective. The error
   stream follows the output stream, because a `Stdio` has one termcap for both.
 - **Durations.** One grammar, `<number>[ms|s|m|h|d]`, decimals allowed, a bare number being
   seconds; one rendering, the coarsest unit first down to seconds (`1h 0m 5s`), or `420ms`.
