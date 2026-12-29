@@ -24,6 +24,7 @@ package pyrocosm
 
 import soundness.*
 
+import _root_.pyrocosm.Board
 import environments.emptyEnvironment
 import interpreters.posixInterpreter
 import proscenium.List
@@ -106,3 +107,48 @@ object CompletionTests extends Suite(m"Pyrocosm completion tests"):
         (offered + List(t"nonsense")).map(Swarming.level(_).toString.tt).join(t" ")
 
       . assert(_ == t"Fine Info Warn Fail Info")
+
+    suite(m"The options every tool has"):
+      test(m"`--terse` and `-t` ask for a terse report, and a line without them does not"):
+        def asked(words: Text*): Boolean = Tool.terse(using completion(List(words*)))
+
+        (asked(t"check", t"--terse", t""), asked(t"check", t"-t", t""), asked(t"check", t""))
+
+      . assert(_ == (true, true, false))
+
+    suite(m"A command which is interrupted"):
+      type Ending = Exit | Tool.Failed.type | Tool.Aborted.type
+
+      test(m"an interrupted command is aborted, whatever its work made of itself"):
+        val watch: Attend.Watch = Attend.watch()(using completion(List(t"")))
+        val before: Ending = watch.outcome(Tool.Failed)
+        watch.interrupt()
+        val after: Ending = watch.outcome(Tool.Failed)
+
+        (before == Tool.Failed, after == Tool.Aborted, watch.interrupted)
+
+      . assert(_ == (true, true, true))
+
+      test(m"what tells the work of an interrupt is not run until one comes"):
+        val told: Atomic[Boolean] = Atomic(false)
+        val watch: Attend.Watch = Attend.watch { () => told() = true } (using completion(List(t"")))
+
+        (told(), watch.interrupted)
+
+      . assert(_ == (false, false))
+
+      test(m"a command whose board was left is aborted, and one whose work ended is not"):
+        given Cli = completion(List(t""))
+        val left: Board = Board(t"left")
+        left.leave()
+
+        def ending(board: Optional[Board], result: Ending): Ending =
+          Attend.aborting(board): (watch: Attend.Watch) => result
+
+        val abandoned: Ending = ending(left, Exit.Ok)
+        val finished: Ending = ending(Board(t"kept"), Exit.Ok)
+        val unwatched: Ending = ending(Unset, Tool.Failed)
+
+        (abandoned == Tool.Aborted, finished == Exit.Ok, unwatched == Tool.Failed)
+
+      . assert(_ == (true, true, true))

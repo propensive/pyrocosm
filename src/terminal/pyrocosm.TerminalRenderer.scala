@@ -1134,12 +1134,13 @@ class TerminalRenderer
 
   // This renderer for a stream which takes no escape sequences, where a ribbon would be left
   // as its arrows alone.
-  private def suited(using stdio: Stdio): TerminalRenderer =
+  private[pyrocosm] def suited(using stdio: Stdio): TerminalRenderer =
     if !ribbons || stdio.termcap.ansi then this
     else TerminalRenderer(theme, justify, purview, editor, false)
 
-  // The blocks, printed: diagnostics and reports to the error stream, as every tool prints
-  // them, and output to the output stream.
+  // The blocks, printed on one stream: `print` on the error stream, for what is wrong, and
+  // `printOut` on the output stream, for what was asked for. A command's report, which may
+  // have both, is printed by `Reports.print`, which sends each block to its own.
   def print(blocks0: List[Block], width: Int)(using Stdio): Unit =
     suited.blocks(blocks0, width).each(Err.println(_))
 

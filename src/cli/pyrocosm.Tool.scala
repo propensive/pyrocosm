@@ -272,6 +272,11 @@ object Tool:
       Subcommand("upgrade", "replace this executable with the newest release", hidden = true)
 
     val Version = Flag[Unit]("version", false, List('v'), "show the version")
+
+    // `--terse`, or `-t`, asks for a report of one plain line for each finding, as a log, a
+    // pipe and an agent are given without asking (`Manner`). A command which prints a report
+    // reads it (`Tool.terse`) and prints with `Tool#report`.
+    val Terse = Flag[Unit]("terse", false, List('t'), "one plain line per finding, for logs and CI")
     val Force = Flag[Unit]("force", false, List('f'), "overwrite an installed manpage")
 
     // `help`, and `help` with the words of a subcommand, show what the manpage says of it;
@@ -474,6 +479,9 @@ object Tool:
   // `present`, which an inline body resolves to that same extension applied as a function.
   // Public, for a tool's own inline dispatch, which has the same need.
   def flagPresent(flag: Flag of Unit)(using Cli, Interpreter): Boolean = flag().present
+
+  // Whether the command line asks for a terse report: reads, and so registers, `--terse`.
+  def terse(using Cli, Interpreter): Boolean = flagPresent(ui.Terse)
 
   // Whether every argument is a flag: `serve --port 8080` is the daemon's `serve`, while
   // `serve repl` is the application's own.
@@ -1217,6 +1225,26 @@ object Tool:
     // said so, and never on standard output, which is for what a command was asked for.
     def complain(code: fulminate.Bolt, message: Text)(using Stdio): Unit =
       Err.println(t"${tool.name}: ${code.label} $message")
+
+    // A command's report, printed: rich at a terminal, a plain line for each diagnostic where
+    // `terse` was asked for, an agent ran the command or its output is not a terminal, and
+    // with annotations in a GitHub Actions workflow (`Manner.detect`); a diagnostic on
+    // standard error and every other block on standard output (`Reports.print`); at the width
+    // every tool prints at. `terse` is `Tool.terse`, read outside `execute`.
+    def report(blocks: List[Block], terse: Boolean = false)
+      ( using Stdio, Environment, Resident, Text is Measurable, Hyphenation, Table.Style, Gauging,
+              Gaugeable.Glyphs )
+    :   Unit =
+
+      tool.report(blocks, Manner.detect(terse), TerminalRenderer())
+
+    // The same, in a manner the command has already asked for, since its board and its
+    // reporter are made by it too, and through a renderer of its own where it has one.
+    def report(blocks: List[Block], manner: Manner, renderer: TerminalRenderer)
+      ( using Stdio, Environment )
+    :   Unit =
+
+      Reports.print(blocks, tool.columns, manner, renderer)
 
     // What ends an invocation which a failure escaped: an `Error`, such as the daemon running
     // out of memory, or an exception no command anticipated, which a silent backstop would end
