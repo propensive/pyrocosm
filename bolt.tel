@@ -263,6 +263,9 @@ project f pyrocosm
     error 6 terminal
       summary  The terminal could not be initialised; the failure carries the terminal error's code
       source src/client/flame_client.scala
+    error 7 configuration
+      summary  A configuration file exists and is not a TEL document
+      source src/client/flame_client.scala
   subdivision 20 flame-launcher
 
   # flare
