@@ -24,10 +24,10 @@ package pyrocosm
 
 import scala.caps
 
-// Excluded from the umbrella: `Control` (coaxial), `Language` (cosmopolite) and `Status`
-// (exoskeleton), which would outrank this package's own definitions, since a wildcard import beats
-// a package member declared in another file.
-import soundness.{Control as _, Language as _, Status as _, *}
+// Excluded from the umbrella: `Board` (profanity), `Control` (coaxial), `Language` (cosmopolite)
+// and `Status` (exoskeleton), which would outrank this package's own definitions, since a
+// wildcard import beats a package member declared in another file.
+import soundness.{Board as _, Control as _, Language as _, Status as _, *}
 
 import dysasymptotics.{linearAccess, linearSize}
 import interpreters.posixInterpreter
@@ -1179,6 +1179,77 @@ object GalleryWeb extends Tool.Web:
 
   def stop(): Unit = frontend.let(_.stop())
 
+// `gallery work [seconds]`: a command as a tool writes one which works behind a board and then
+// prints its report, kept as the check of that whole path through a real terminal, a real
+// daemon and a real launcher, which no suite reaches. It works for a few seconds (five, or as
+// many as it is told), finding a problem every second (or as many as it is told: a long report
+// is what shows two streams out of step), under `Attend.aborting`; then prints the problems
+// and, beneath them, a table of results, through `report`. Run at a terminal, it shows
+// that the board is left by Escape, by Ctrl+C and by an interrupt sent to the client, each
+// ending the command with `Tool.Aborted`, and that the report is printed in order; with either
+// stream redirected, that the problems are on standard error and the table on standard output.
+object Working:
+  val Work: Subcommand = Subcommand("work", "work behind a board, then print a report")
+
+  private type Worked = Exit | Tool.Aborted.type
+
+  def command(words: List[Text])(using Cli, Resident, Monitor, Environment, Interpreter)
+  :   Execution =
+
+    val terse: Boolean = Tool.terse
+    def number(ordinal: Ordinal, default: Int): Int =
+      words.at(ordinal).let { (word: Text) => safely(word.as[Int]) }.or(default)
+
+    val seconds: Int = number(Prim, 5)
+    val rate: Int = number(Sec, 1)
+
+    ambient(work(seconds, rate, terse))
+
+  private def problem(index: Int): Block =
+    Block.Diagnostic
+      ( if index%2 == 0 then Tone.Warning else Tone.Failure,
+        Block.Location(t"src/work.scala", index + 1, 7),
+        List(Block.paragraph(t"Step ${index + 1} of the work found something wrong.")),
+        List
+          ( Block.Code
+              ( Language.Scala,
+                List(Block.Line(List(Token.plain(t"val step: Int = ${index + 1}")))),
+                List(Block.Note(0, 4, 8, Block.Note.Style.Erroneous)),
+                index + 1 ) ) )
+
+  private def work(seconds: Int, rate: Int, terse: Boolean)
+    ( using Cli, Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
+  :   Worked =
+
+    val manner: Manner = Manner.detect(terse)
+    val renderer: TerminalRenderer = TerminalRenderer()
+    val board: Optional[Board] = Boards.board(t"gallery: work", manner)
+    val reporter: Boards.Reporter = Boards.reporter(board, Gallery.columns, manner)
+
+    Attend.aborting[Worked](board): (watch: Attend.Watch) =>
+      // A tenth of a second at a time, so that an interrupt is noticed promptly.
+      val ticks: Int = seconds*10
+      var tick: Int = 0
+
+      Boards.showing(board, 500L):
+        while tick < ticks && !watch.interrupted do
+          board.let(_.gauge(Status.Reckoning(tick.toLong, ticks.toLong), t"working"))
+          snooze(0.1*Second)
+          tick += 1
+
+          if tick%10 == 0 then (0 until rate).each: (index: Int) =>
+            reporter.report(problem((tick/10 - 1)*rate + index))
+
+      val found: List[Block] = if reporter.streamed then Nil else reporter.problems
+
+      if watch.interrupted then
+        Gallery.report(found, manner, renderer)
+        Err.println(t"gallery: the work was abandoned")
+      else
+        Gallery.report(found + List(Samples.results), manner, renderer)
+
+      Exit.Ok
+
 // `gallery` or `gallery terminal` runs the interface in the terminal — or, where its output is
 // not a terminal, prints its main panel plainly and ends (`Frontends.console`); `gallery serve` serves it
 // as a web page from the daemon (`Tool`'s, in the background, until `gallery serve stop`), and
@@ -1206,11 +1277,16 @@ object gallery uses surveillance.Watcher:
 
     cli:
       Gallery.standard:
-        // The block's parameters are bound by name: left to inference under the `cli` block's
-        // capture restriction, the invocation's root is created at the wrong level.
-        execute:
-          (erased effectful: Effectful) ?=> (invocation: Invocation) ?=>
-            command()(using invocation, summon[Resident])
+        arguments match
+          case Working.Work() :: rest =>
+            Working.command(rest.map(_()))
+
+          case _ =>
+            // The block's parameters are bound by name: left to inference under the `cli`
+            // block's capture restriction, the invocation's root is created at the wrong level.
+            execute:
+              (erased effectful: Effectful) ?=> (invocation: Invocation) ?=>
+                command()(using invocation, summon[Resident])
 
   private def command()(using invocation: Invocation, resident: Resident): Exit =
     // The invocation's capabilities are tracked; the frontend takes them as pure parameters,
