@@ -223,6 +223,18 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
       found:    Optional[Text],
       refused:  (Int, Int, Int) )
 
+  // What a tool with no server of its own was seen to do at the hub's origin.
+  private case class Passed
+    ( mounted: Boolean,
+      unbound: Boolean,
+      page:    Boolean,
+      script:  Int,
+      absent:  Int,
+      pong:    Optional[Text],
+      patched: Optional[Int],
+      called:  Optional[Text],
+      gone:    Int )
+
   // A tool's own MCP server, as it answers `/mcp` on its front-end or on a port of its own: one
   // tool, `hello`, which says who called it; a resource for any URI which has the tool's name
   // in it, each asking for one counted in `reads`; a session named by the header the protocol
@@ -1263,6 +1275,219 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
         served.refused
 
       . assert(_ == (400, 404, 404))
+
+    suite(m"The machine's one HTTP server"):
+      // A hub in this JVM which answers for its tools: a tool's front-end on port 0 binds no
+      // port, and is reached at `/<tool>/` on the origin all the same — its page, its socket
+      // and its MCP server — over the daemon's passage to the hub.
+      val passed: Passed = Filing.temporary: scratch =>
+        supervise:
+          val runtime: Text = subdirectory(scratch, t"passage")
+
+          given Environment = name =>
+            if name == t"XDG_RUNTIME_DIR" then runtime
+            else Optional(java.lang.System.getenv(name.s)).let(_.tt)
+
+          val port: Int = Port[Tcp]().number
+          val hub: Hub = Swarm.hub(t"0.1.0", Nil, port).or(panic(m"another process is the hub"))
+          val passages: Passageway = Passageway(hub)
+          passages.serve()
+          val portal: Portal = Portal(hub, Port[Tcp]().number, passages = passages)
+          val origin: Int = portal.serve().or(panic(m"the origin could not be bound"))
+          hub.web = origin
+
+          val content: Live[Sequence[Block]] = Live(Sequence(Block.paragraph(t"Gamma's page")))
+
+          val interface: Interface =
+            Interface
+              ( Inline.text(t"Gamma"),
+                List
+                  ( Panel
+                      ( Panel.Id(t"main"), Panel.Role.Primary, Unset, content,
+                        Panel.Priority.Essential ) ) )
+
+          val presence: Presence = Presence()
+          presence.prefix() = t"/gamma"
+          val reads: juc.atomic.AtomicInteger = juc.atomic.AtomicInteger(0)
+
+          val frontend: WebFrontend =
+            WebFrontend(0, fallback = mcpFake(t"gamma", reads)(_), presence = presence)
+
+          async(frontend.run(interface) { _ => () })
+          val gamma: Swarm = Swarm.start(t"gamma", t"0.1.0", () => Nil, Nil, port)
+          Passages.attend(gamma, presence)
+          await(50)(passages.mounted(t"gamma", Mount.served))
+          val mounted: Boolean = passages.mounted(t"gamma", Mount.served)
+
+          def fetch(path: Text): Http.Response =
+            t"http://127.0.0.1:${origin.show}$path".as[HttpUrl].fetch()
+
+          val page: Text = safely(fetch(t"/gamma/").receive[Text]).or(t"")
+          val script: Int = safely(fetch(t"/gamma/pyrocosm.js").receive[Text].length).or(0)
+          val absent: Int = safely(fetch(t"/gamma/favicon.ico").status.code).or(0)
+
+          val reply: Promise[Text] = Promise()
+          val url: Websocket.Url = t"ws://127.0.0.1:${origin.show}/gamma/socket".as[Websocket.Url]
+
+          val ping: Text =
+            t"""{"kind":"ping","id":"","text":"","caret":0,"index":0,"version":0,"label":""}"""
+
+          def answer(message: Message): coaxial.Control[Unit] =
+            message match
+              case Message.Binary(data) => reply.offer(data.utf8)
+              case Message.Text(text)   => reply.offer(text)
+
+            coaxial.Control.Terminate
+
+          async:
+            url.exchange(())[Message](answer(_)): transmitter =>
+              transmitter.send(Message.Text(ping))
+
+          val pong: Optional[Text] = safely(reply.await(5.0*Second))
+
+          // A patch of substance, pushed by the tool, reaches a browser's socket whole.
+          val whole: Promise[Int] = Promise()
+
+          async:
+            safely:
+              url.session: connection ?=>
+                val input = connection.messages
+                val demand = Credit(Websocket.Frame.maxPayload)
+                var reading: Boolean = true
+
+                while reading do input.refill(demand) match
+                  case count: Int =>
+                    if count > 0 then
+                      val data: Data =
+                        input.lend: region => range => region.materialize(range.capped(count))
+
+                      input.skip(count)
+                      val text: Text = data.utf8
+
+                      if text.contains(t"replace") then
+                        whole.offer(text.length)
+                        reading = false
+
+                  case _ => reading = false
+
+          snooze(1.0*Second)
+          content() = Sequence(Block.paragraph(Text("x".repeat(9000).nn)))
+          val patched: Optional[Int] = safely(whole.await(5.0*Second))
+
+          def mcp(session: Optional[Text], body: Text): Http.Response =
+            val json: Http.Header = Http.Header(t"content-type", t"application/json")
+            val accept: Http.Header = Http.Header(t"accept", t"application/json, text/event-stream")
+
+            val sessional: List[Http.Header] =
+              session.lay(Nil: List[Http.Header]): id => List(Http.Header(t"mcp-session-id", id))
+
+            val request =
+              Http.Request
+                ( Http.Post, 1.1, Loopback.loopback, t"/mcp", List(json, accept) + sessional,
+                  Loopback.spring(body.in[Data]) )
+
+            Loopback.exchange(origin, request).or(panic(m"the origin did not answer"))
+
+          val client: Text = t"""{"name":"test","version":"0"}"""
+
+          val params: Text =
+            t"""{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":$client}"""
+
+          val initialize: Text =
+            t"""{"jsonrpc":"2.0","id":1,"method":"initialize","params":$params}"""
+
+          val session: Optional[Text] =
+            safely(mcp(Unset, initialize))
+            . let(_.textHeaders.seek(_.key.lower == t"mcp-session-id").let(_.value))
+            . or(Unset)
+
+          val hello: Text = t"""{"name":"gamma_hello","arguments":{}}"""
+          val call: Text = t"""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":$hello}"""
+          val called: Optional[Text] = safely(mcp(session, call).receive[Text])
+          val unbound: Boolean = presence.web().absent
+
+          // The front-end stopping takes its mount away, and the origin no longer has its path.
+          frontend.stop()
+          await(25)(!passages.mounted(t"gamma", Mount.served))
+          val gone: Int = safely(fetch(t"/gamma/").status.code).or(0)
+
+          Swarm.stop(t"gamma")
+          portal.stop()
+          passages.stop()
+          hub.stop()
+
+          val meta: Text = t"""<meta name="pyro-prefix" content="/gamma">"""
+
+          Passed
+            ( mounted, unbound, page.contains(meta) && page.contains(t"Gamma's page"), script,
+              absent, pong, patched, called, gone )
+
+      test(m"a front-end on port 0 is mounted at the hub, and binds no port of its own"):
+        (passed.mounted, passed.unbound)
+
+      . assert(_ == (true, true))
+
+      test(m"its page and its script are served by the hub, under its path"):
+        (passed.page, passed.script > 1000)
+
+      . assert(_ == (true, true))
+
+      test(m"what it does not have is not found, as the tool says"):
+        passed.absent
+
+      . assert(_ == 404)
+
+      test(m"a browser's socket at the hub reaches the tool, and its answer comes back"):
+        passed.pong.let(_.contains(t"pong"))
+
+      . assert(_ == true)
+
+      test(m"a patch the tool pushes reaches the browser as one message"):
+        passed.patched.let(_ > 8192)
+
+      . assert(_ == true)
+
+      test(m"the tool's MCP server is called at the origin, over the same passage"):
+        passed.called.let(_.contains(t"hello from gamma: hello"))
+
+      . assert(_ == true)
+
+      test(m"a front-end which stops is no longer at the origin"):
+        passed.gone
+
+      . assert(_ == 404)
+
+      // A hub of an earlier build names no passage: the front-end is told, and serves on a port
+      // of its own, which is how such a hub finds it.
+      val fallen: (Boolean, Boolean) = Filing.temporary: scratch =>
+        supervise:
+          val runtime: Text = subdirectory(scratch, t"earlier")
+
+          given Environment = name =>
+            if name == t"XDG_RUNTIME_DIR" then runtime
+            else Optional(java.lang.System.getenv(name.s)).let(_.tt)
+
+          val port: Int = Port[Tcp]().number
+          val hub: Hub = Swarm.hub(t"0.1.0", Nil, port).or(panic(m"another process is the hub"))
+          val presence: Presence = Presence()
+          presence.prefix() = t"/delta"
+          val interface: Interface = Interface(Inline.text(t"Delta"), Nil)
+          val frontend: WebFrontend = WebFrontend(0, presence = presence)
+          async(frontend.run(interface) { _ => () })
+          val before: Boolean = presence.web().absent
+          val delta: Swarm = Swarm.start(t"delta", t"0.1.0", () => Nil, Nil, port)
+          Passages.attend(delta, presence)
+          await(50)(presence.web().present)
+          val after: Boolean = presence.web().present
+          frontend.stop()
+          Swarm.stop(t"delta")
+          hub.stop()
+          (before, after)
+
+      test(m"under a hub with no passage, a front-end takes a port of its own"):
+        fallen
+
+      . assert(_ == (true, true))
 
     suite(m"The journal"):
       test(m"entries are returned oldest first, after the one asked for"):

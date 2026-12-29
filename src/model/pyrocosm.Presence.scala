@@ -70,6 +70,33 @@ class Presence():
   // hub, which serves every tool's front-end under one origin; the tool's command line sets it.
   val prefix: Live[Optional[Text]] = Live(Unset)
 
+  // What this process serves at the machine's origin with no server of its own, by name:
+  // `serve` is its web front-end, and `mcp` its MCP server. The hub reaches each through the
+  // process's link to it. `mounts` names them, and wakes whoever advertises them.
+  val mounts: Live[List[Text]] = Live(Nil)
+
+  @caps.unsafe.untrackedCaptures
+  private var mounted0: List[(Text, Mount)] = Nil
+
+  // A mount lives until it is taken away, and is held here for whoever answers the hub; it is
+  // vouched pure, as a front-end the daemon serves is.
+  def mount(name: Text, mount: Mount^): Unit =
+    val held: Mount = caps.unsafe.unsafeAssumePure(mount)
+    synchronized { mounted0 = (name, held) :: mounted0.filter(_(0) != name) }
+    mounts() = synchronized(mounted0).map(_(0))
+
+  def unmount(name: Text): Unit =
+    synchronized { mounted0 = mounted0.filter(_(0) != name) }
+    mounts() = synchronized(mounted0).map(_(0))
+
+  def mounted(name: Text): Optional[Mount] =
+    synchronized(mounted0).seek(_(0) == name).let(_(1))
+
+  // Whether the machine's hub cannot reach a mount: one of an earlier build, which finds a
+  // tool's front-end by a port alone. Whatever is mounted then serves on a port of its own
+  // as well, as every front-end once did, for as long as the process lives.
+  val direct: Live[Boolean] = Live(false)
+
   @caps.unsafe.untrackedCaptures
   private var attached: List[Interface] = Nil
 

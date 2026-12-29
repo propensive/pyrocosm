@@ -659,21 +659,42 @@ page whose content had yet to change) and gone to when its page is confirmed; a 
 page already shown is the browser's own fragment navigation. A `Local` destination travels over
 the swarm as an external URL, as an internal one does.
 
-**One origin.** The hub serves the machine's one web origin, on 8090 (or a port of its own
-while that is taken, which it advertises either way): every tool's front-end under it at
-`/<tool>/`, reached by the port the tool's node advertises — a `WebFrontend` on port 0 takes a
-free port of its own and says so through the presence — a page at `/` naming the tools, and
-the stylesheet. A request for a tool's path is passed to the tool's server as it is, and the
-response back; a browser's socket is tunnelled to the tool's (`Portal`, in `src/hub`). Nothing
-is rendered at the hub: the tool's front-end knows its prefix (`Presence.prefix`, which the
-tool's command line sets to `/<tool>`; `WebFrontend(prefix = …)` otherwise) and names every
-path under it — `HtmlRenderer.href`, the script, the stylesheet, the wordmark, `/open` — while
-accepting a request with or without it, so a page reached through the hub and one reached
-directly on the tool's own port are the same page. The script treats only a same-origin path
-under the prefix as this application's own, and sends `locate` with the prefix stripped, so
-the application, its fallback and its purview see their own paths; the purview cookie is kept
-for the prefix's paths alone. A leaf advertises its front-end's URL as its path under the hub's
-origin, so an activity card anywhere links there.
+**One origin, and one server.** The hub serves the machine's one web origin, on 8090 (or a
+port of its own while that is taken, which it advertises either way): every tool's front-end
+under it at `/<tool>/`, a page at `/` naming the tools, and the stylesheet. It is also the
+machine's one HTTP server: a tool's daemon serves nothing itself. Its front-end, on port 0 (the
+default), is a MOUNT of the daemon (`Mount`, held by name in the process's `Presence`: `serve`
+for the front-end, `mcp` for its MCP server), and binds no port. The daemon keeps a PASSAGE to
+the hub, a link of its own beside the swarm's, to the port the hub's advert names as its
+`passage` service, and says over it what it has mounted (`Passages.attend`, which `Tool` starts
+with the node). For each request for a tool's path the hub asks the daemon, in a message of the
+passage's own (`Passage`: a method, a target, headers, then the body as raw bytes), and writes
+the daemon's answer (a status, headers, the body) to the browser; a browser's socket is opened
+at the mount, admitted or refused, and its messages passed each way as text until either end
+shuts it. None of it is HTTP: only the hub reads and writes that. Nothing is rendered at the
+hub either: the tool's front-end knows its prefix (`Presence.prefix`, which the tool's command
+line sets to `/<tool>`; `WebFrontend(prefix = …)` otherwise) and names every path under it —
+`HtmlRenderer.href`, the script, the stylesheet, the wordmark, `/open` — while accepting a
+request with or without it. The script treats only a same-origin path under the prefix as this
+application's own, and sends `locate` with the prefix stripped, so the application, its
+fallback and its purview see their own paths; the purview cookie is kept for the prefix's paths
+alone. A leaf advertises its front-end (as a `serve` service on port 0, while it is a mount)
+with its path under the hub's origin as its URL, so an activity card anywhere links there.
+
+Everything sent down a passage is written by one thread at each end, from a queue: a thread
+interrupted while it writes to a socket closes the socket, and a tab's pump is interrupted when
+its tab goes, which must not take every other tab and request with it. Each socket's messages
+are heard at the tool on a thread of that socket's own, in order, so that what one tab sets
+going delays neither the link nor another tab.
+
+A front-end given a port (`--port`, or `port` in a configuration) is served there, by a server
+of its own, as it always was, and so is one a command shows and takes away
+(`WebFrontend.transient`). And two builds may differ: a hub of an earlier build names no
+`passage`, or refuses the link, so the daemon tells its presence (`Presence#direct`), and
+whatever is mounted takes a free port as well, which its node advertises and that hub finds it
+by; a tool of an earlier build has no passage, so the hub passes a request for its path to the
+port its node advertises, as it is, and tunnels a browser's socket to it (`Portal.forward`,
+`Portal.tunnel`).
 
 **One MCP endpoint.** `/mcp` on the origin is every tool's at once (`Aggregator`): a client
 initialises one session there; `tools/list`, `prompts/list`, `resources/list` and
@@ -685,10 +706,12 @@ and otherwise from whichever tool answers for it; `DELETE` ends every session. T
 only which tool is which: a tool's tools are its own, and nothing of synesthesia is in the hub.
 
 A tool serves its MCP server by `McpService` (the `mcp` module, which alone depends on
-synesthesia): a service of its daemon which every daemon of the tool runs from its start, on a
-free port it says it has bound (`Tool.Service.bound`), and which its node advertises as `mcp`.
-So a tool's tools are at the origin for as long as its daemon lives, whether or not its
-front-end is served. The hub finds a tool by that service, and otherwise by its front-end, on
+synesthesia): a service of its daemon which every daemon of the tool runs from its start. On
+port 0 it binds none: it is the daemon's `mcp` mount, which the hub asks over the daemon's
+passage, as it asks the front-end; a tool which gives its server a port has it served there,
+and its node advertises that as `mcp`. So a tool's tools are at the origin for as long as its
+daemon lives, whether or not its front-end is served. The hub finds a tool's server by its
+`mcp` mount, then its front-end's mount, then its `mcp` port, then its front-end's port, on
 which an older tool mounts its server, and on which a tool still mounts it (`McpService.answer`,
 as the front-end's fallback) for an older hub, since the hub is whichever tool's daemon started
 it. A tool's own `/<tool>/mcp` is still proxied like any path.

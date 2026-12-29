@@ -96,6 +96,12 @@ object Aggregator:
   // The services a tool's MCP server is reached by: its own, then its front-end's.
   val services: List[Text] = List(t"mcp", t"serve")
 
+  // How a tool's MCP server is reached: at a mount of the tool's, over its passage to the hub,
+  // or on a port of the tool's own.
+  enum Reach:
+    case Port(number: Int)
+    case Mounted(tool: Text, name: Text)
+
   val ParseError: Int = -32700
   val InvalidRequest: Int = -32600
   val MethodNotFound: Int = -32601
@@ -103,25 +109,40 @@ object Aggregator:
 
   private val sessionHeader: Text = t"mcp-session-id"
 
-class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
+class Aggregator(hub: Hub, version: Text, passages: Optional[Passageway] = Unset)
+  ( using Monitor, Probate ):
+
   import Aggregator.*
 
   // Each client session's sessions with the tools, by the tool's name.
   private val sessions: TrieMap[Text, TrieMap[Text, Text]] = TrieMap()
 
-  // The tools on this machine which may serve MCP, and the port of each: a tool's own `mcp`
-  // service, or else its front-end. A tool with two nodes here is the first of them.
-  private def tools: List[(Text, Int)] =
-    def reached(advert: Advert, names: List[Text]): Optional[Int] = names match
+  // The tools on this machine which may serve MCP, and how each is reached: by its passage
+  // to this hub, where it has one, at its own `mcp` mount or else its front-end's; and
+  // otherwise by a port, its own `mcp` service's or else its front-end's. A tool with two
+  // nodes here is the first of them.
+  private def tools: List[(Text, Reach)] =
+    def served(advert: Advert, names: List[Text]): Optional[Reach] = names match
       case name :: rest =>
         advert.services.seek { service => service.name == name && service.port != 0 } match
-          case service: Service => service.port
-          case _                => reached(advert, rest)
+          case service: Service => Reach.Port(service.port)
+          case _                => served(advert, rest)
 
       case _ =>
         Unset
 
-    def distinct(found: List[(Text, Int)], kept: List[(Text, Int)]): List[(Text, Int)] =
+    def mounted(tool: Text, names: List[Text]): Optional[Reach] = names match
+      case name :: rest =>
+        if passages.lay(false)(_.mounted(tool, name)) then Reach.Mounted(tool, name)
+        else mounted(tool, rest)
+
+      case _ =>
+        Unset
+
+    def reached(advert: Advert, names: List[Text]): Optional[Reach] =
+      mounted(advert.node.tool, names).or(served(advert, names))
+
+    def distinct(found: List[(Text, Reach)], kept: List[(Text, Reach)]): List[(Text, Reach)] =
       found match
         case next :: rest =>
           distinct(rest, if kept.exists(_(0) == next(0)) then kept else next :: kept)
@@ -129,12 +150,12 @@ class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
         case _ =>
           kept.reverse
 
-    val found: List[(Text, Int)] =
+    val found: List[(Text, Reach)] =
       hub.nodes()
       . filter: advert => advert.node.shares(hub.node) && advert.node.tool != Wire.tool
       . to[List]
       . bind: advert =>
-          reached(advert, Aggregator.services).lay(Nil: List[(Text, Int)]): port =>
+          reached(advert, Aggregator.services).lay(Nil: List[(Text, Reach)]): port =>
             List((advert.node.tool, port))
 
     distinct(found, Nil)
@@ -261,7 +282,7 @@ class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
         case Named(name) =>
           name.cut(t"_", 2) match
             case List(tool, rest) if tools.exists(_(0) == tool) =>
-              val port: Int = tools.seek(_(0) == tool).let(_(1)).or(0)
+              val port: Reach = tools.seek(_(0) == tool).let(_(1)).or(Reach.Port(0))
               val params = rpc.params.let(_.updateDynamic("name")(rest))
               val renamed: Text = rpc.copy(params = params).in[Json].show
               val silent: Text = failure(rpc.id, InternalError, t"$tool did not answer")
@@ -282,14 +303,14 @@ class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
         rpc.params.let { params => safely(params.as[Addressed]) }.or(Unset).let: addressed =>
           addressed.uri.cut(t"://").head
 
-      val all: List[(Text, Int)] = tools
+      val all: List[(Text, Reach)] = tools
       val (named, others) = all.partition(_(0) == scheme)
 
       def ok(text: Text): Boolean = safely(text.read[Json].as[Outcome]) match
         case Outcome(error) => error.absent
         case _              => false
 
-      def read(candidates: List[(Text, Int)]): Optional[Text] = candidates match
+      def read(candidates: List[(Text, Reach)]): Optional[Text] = candidates match
         case (tool, port) :: rest =>
           call(session, tool, port, body) match
             case text: Text if ok(text) => text
@@ -324,7 +345,7 @@ class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
   // Posts `body` to the tool's `/mcp`, under this client's session with the tool, opened first
   // if there is none: the tool's answer, or nothing if the tool does not serve MCP, or the
   // client's session is not one opened here.
-  private def call(session: Optional[Text], tool: Text, port: Int, body: Text): Optional[Text] =
+  private def call(session: Optional[Text], tool: Text, port: Reach, body: Text): Optional[Text] =
     upstreams(session).let: upstreams =>
       val id: Optional[Text] =
         upstreams.get(tool).map(Optional(_)).getOrElse(initialise(port)).tap: id =>
@@ -333,7 +354,7 @@ class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
       id.let(send(port, Http.Post, _, body))
 
   // Opens a session with a tool: the id it gives, or nothing if it does not serve MCP.
-  private def initialise(port: Int): Optional[Text] =
+  private def initialise(port: Reach): Optional[Text] =
     val client: Text = t"""{"name":"pyrocosm","version":"$version"}"""
 
     val parameters: Text =
@@ -358,7 +379,7 @@ class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
 
   // One exchange with a tool's `/mcp`.
   private def exchange
-    ( port: Int, method: Http.Method, headers: List[Http.Header], body: Optional[Text] )
+    ( port: Reach, method: Http.Method, headers: List[Http.Header], body: Optional[Text] )
   :   Optional[Http.Response] =
 
     val data: Data = body.let(_.in[Data]).or(Data())
@@ -366,10 +387,15 @@ class Aggregator(hub: Hub, version: Text)(using Monitor, Probate):
     val request: Http.Request =
       Http.Request(method, 1.1, Loopback.loopback, t"/mcp", headers, Loopback.spring(data))
 
-    Loopback.exchange(port, request)
+    port match
+      case Reach.Port(number) =>
+        Loopback.exchange(number, request)
+
+      case Reach.Mounted(tool, name) =>
+        passages.let(_.ask(tool, name, Mounts.asked(request, data))).let(Mounts.answer(_))
 
   // One request to a tool's `/mcp` under a session: the body of its answer, or nothing.
-  private def send(port: Int, method: Http.Method, session: Text, body: Optional[Text])
+  private def send(port: Reach, method: Http.Method, session: Text, body: Optional[Text])
   :   Optional[Text] =
 
     exchange(port, method, headers(session), body).let(Loopback.text(_))

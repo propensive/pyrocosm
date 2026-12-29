@@ -990,12 +990,17 @@ object Tool:
             . let { (setting: Setting of Text) => Tool.settingValue(setting) }
             . or(configurator.read(Tool.ui.Capability.name))
 
-          Swarm.start
-            ( tool.name,
-              tool.version,
-              () => Tool.offered(tool),
-              Tool.capabilities(capability),
-              revive = () => pyrocosm.ensure(tool.name, tool.version) )
+          val swarm: Swarm =
+            Swarm.start
+              ( tool.name,
+                tool.version,
+                () => Tool.offered(tool),
+                Tool.capabilities(capability),
+                revive = () => pyrocosm.ensure(tool.name, tool.version) )
+
+          // The daemon's passage to the hub, which is the machine's one HTTP server: what
+          // this process has mounted (its web front-end, its MCP server) the hub answers for.
+          Passages.attend(swarm)
 
           tool.allServices.each: (service: Service) =>
             val wanted: Boolean = service.always || configurator.read(service.keyword).present

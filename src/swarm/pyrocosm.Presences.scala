@@ -40,6 +40,7 @@ object Presences:
     swarm.expose(portable)
 
     presence.web.bindWake: () => swarm.advertise()
+    presence.mounts.bindWake: () => swarm.advertise()
     swarm.activities.bindWake: () => presence.remote() = incoming(swarm, swarm.activities())
     swarm.nodes.bindWake: () => presence.peers() = origins(swarm, swarm.nodes())
 
@@ -72,7 +73,7 @@ object Presences:
 
       hub.let(_.services.filter(_.name == t"serve").head).or(Unset) match
         case origin: Service => t"http://$host:${origin.port.show}/${advert.node.tool}/"
-        case _               => located(host, service.port)
+        case _               => if service.port == 0 then Unset else located(host, service.port)
 
   private def located(host: Text, port: Int): Text = t"http://$host:${port.show}/"
 

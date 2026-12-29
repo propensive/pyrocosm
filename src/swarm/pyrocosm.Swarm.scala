@@ -351,6 +351,10 @@ extends Tether.Host, scala.caps.Pure:
   protected val registry: Registry = Registry(Registry.directory)
   protected val stopping: Atomic[Boolean] = Atomic(false)
 
+  // Whether the node has yet to be stopped: what keeps something for as long as the node lives
+  // looks here.
+  def live: Boolean = !stopping()
+
   val node: Node =
     Node
       ( Machine.Identity.local.hostname, fingerprint, tool, version, pid, started,
@@ -369,18 +373,24 @@ extends Tether.Host, scala.caps.Pure:
 
     // Named rather than a lambda around the interpolation (the 3.9.0 `wildApprox` crash).
     def located(service: Service): Service =
-      if service.name == t"serve" && service.url.absent
+      if service.name == t"serve" && service.url.absent && service.port != 0
       then service.copy(url = url(host, service.port))
       else service
 
     // A web front-end started outside the tool's services (`gallery serve <port>`) says so
-    // through the shared presence; so does one started on port 0, which took a port of its own.
+    // through the shared presence; so does one started on port 0, which has no port of its
+    // own while the machine's hub answers for it (a mount, advertised with port 0, whose URL
+    // is its path at the hub's origin), and has one where the hub cannot.
     val declared: List[Service] =
       services().filter: service => !(service.name == t"serve" && service.port == 0)
 
     val web: List[Service] =
       if declared.exists(_.name == t"serve") then Nil
-      else Presence.shared.web().lay(Nil: List[Service]): port => List(Service(t"serve", port))
+      else
+        val mounted: List[Service] =
+          if Presence.shared.mounts().has(Mount.served) then List(Service(t"serve", 0)) else Nil
+
+        Presence.shared.web().lay(mounted): port => List(Service(t"serve", port))
 
     val offered: List[Service] = (declared + web).map(located(_))
 

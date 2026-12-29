@@ -34,8 +34,9 @@ import webserverErrorPages.minimalErrorPage
 // A tool's MCP server as a service of its daemon, the way every tool serves one: over MCP's
 // streamable HTTP transport, at `/mcp`, on a port of its own which every daemon of the tool
 // serves from its start, so that the machine's hub finds it (`Aggregator`) whether or not the
-// tool's web front-end is being served. The port `0` is a free one, which the service says it
-// has bound; a tool which has always had a port of its own keeps it. A front-end mounts the
+// tool's web front-end is being served. On the port `0` it has no port: it is a mount of the
+// daemon (`Mount.mcp`), which the hub, the machine's one HTTP server, answers for; a tool
+// which has always had a port of its own keeps it. A front-end mounts the
 // same server by `answer`, as its fallback, for a hub which finds a tool by its front-end
 // alone.
 //
@@ -99,13 +100,35 @@ abstract class McpService() extends Tool.Service:
     import probates.cancelProbate
     unsafely(supervise(respond(request)))
 
+  // The server as the machine's hub reaches it, with no port of its own: a request for its
+  // path is answered as one read from a socket would be, and it opens no sockets. Vouched
+  // pure, as the service is for as long as it is served.
+  private val mount: Mount = scala.caps.unsafe.unsafeAssumePure:
+    new Mount:
+      def answer(request: Mount.Request): Mount.Response =
+        McpService.this.answer(Mounts.request(request))
+        . lay(Mount.Response(404, Nil, Data()))(Mounts.response(_))
+
+      def open(request: Mount.Request, socket: Mount.Socket): Optional[Mount.Listener] = Unset
+
+  // On the port `0` the server is a mount of the process, which the hub answers for over the
+  // daemon's passage to it; it takes a free port as well only where the hub is one which finds
+  // a tool by its ports alone (`Presence#direct`). On any other port it is served there.
   def serve(port: Int, settings: Text => Optional[Text])(using Monitor, Probate): Unit =
     val waiting: juc.CountDownLatch = juc.CountDownLatch(1)
     latch = waiting
 
-    safely:
-      val chosen: Int = if port == 0 then Port[Tcp]().number else port
+    if port != 0 then direct(port, waiting) else
+      val presence: Presence = Presence.shared
+      presence.mount(Mount.mcp, mount)
 
+      try
+        while !presence.direct() && !waiting.await(250L, juc.TimeUnit.MILLISECONDS) do ()
+        if waiting.getCount > 0L then direct(Port[Tcp]().number, waiting)
+      finally presence.unmount(Mount.mcp)
+
+  private def direct(chosen: Int, waiting: juc.CountDownLatch)(using Monitor, Probate): Unit =
+    safely:
       val running =
         SocketServer(chosen).handle:
           // The request is its connection's, and is answered before the handler returns: it

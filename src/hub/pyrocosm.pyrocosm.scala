@@ -144,11 +144,15 @@ object pyrocosm:
           // The web origin: on its port, or on one of its own while that is taken. Whichever
           // portal serves is the one stopped at the end: a listener left open is never done
           // accepting, and the hub, which waits for it, would never end.
-          val preferred: Portal = Portal(hub, port)
+          // The passages: the tools' daemons link here, so that the origin answers for them.
+          val passages: Passageway = Passageway(hub)
+          passages.serve()
+
+          val preferred: Portal = Portal(hub, port, passages = passages)
 
           val proxy: Portal = if preferred.serve().present then preferred else
             java.lang.System.err.nn.println(s"pyrocosm: port $port is taken")
-            val fallback: Portal = Portal(hub, Port[Tcp]().number)
+            val fallback: Portal = Portal(hub, Port[Tcp]().number, passages = passages)
             fallback.serve()
             fallback
 
@@ -158,6 +162,7 @@ object pyrocosm:
 
           linger(hub)
           proxy.stop()
+          passages.stop()
           hub.stop()
           java.lang.System.err.nn.println("pyrocosm: hub stopped")
 
