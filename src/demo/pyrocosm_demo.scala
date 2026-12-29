@@ -29,7 +29,6 @@ import scala.caps
 // a package member declared in another file.
 import soundness.{Control as _, Language as _, Status as _, *}
 
-import backstops.silentBackstop
 import dysasymptotics.{linearAccess, linearSize}
 import interpreters.posixInterpreter
 import palettes.solarizedDarkGaugePalette
@@ -1195,6 +1194,10 @@ object GalleryWeb extends Tool.Web:
 // supervised sessions) were failing under, where a method's are typed on their own.
 object gallery uses surveillance.Watcher:
   def main(args: Array[String]): Unit =
+    // A failure which escapes a command is reported, with its code, and not passed over: the
+    // executive below takes this as its backstop.
+    given Backstop = Gallery.backstop
+
     // The completions executive supervises under the global `threads`, a capability it declares
     // it uses; `cli` takes a pure executive, so it is vouched pure here, as the invocation's
     // capabilities are in `command`.
@@ -1215,8 +1218,8 @@ object gallery uses surveillance.Watcher:
     given Console = caps.unsafe.unsafeAssumePure(summon[Console])
     given Environment = caps.unsafe.unsafeAssumePure(invocation.environment)
 
-    // Plain, with no escape sequences, where the output is not a terminal.
-    given Stdio = Medium.stdio(caps.unsafe.unsafeAssumePure(invocation.stdio))
+    // Plain, with no escape sequences, where the output is not a terminal, or `NO_COLOR` is set.
+    given Stdio = caps.unsafe.unsafeAssumePure(Tool.stdio)
 
     val words: List[Text] = invocation.arguments.map: (argument: Argument) => argument()
 

@@ -47,12 +47,19 @@ object Tool:
   // called from another thread. `settings` reads any other setting the service needs, by its
   // camelCase name, through the same cascade a `Setting` uses. The web front-end is one such
   // service (`Web`); a listener for other machines (fume's remote worker) is another.
+  //
+  // A setting the service reads may be `declared`, as the `Setting` it is: its port's, or any
+  // other. A declared setting has a flag, is completed, and is in the manpage, as a tool's own
+  // settings are (`standard` registers it), and the flag is honoured by `settings`, ahead of
+  // the rest of the cascade. One which is not declared is read from the cascade alone, by its
+  // name, as before.
   trait Service:
     def keyword: Text
     def portKeyword: Text
     def port: Int
     def serve(port: Int, settings: Text => Optional[Text])(using Monitor, Probate): Unit
     def stop(): Unit
+    def declared: List[Setting of Text] = Nil
 
     // Whether the daemon runs the service whether or not a configuration asks for it: one
     // which a tool's daemons offer each other, and which is of no use unless they all do.
@@ -85,31 +92,62 @@ object Tool:
   object RemoteFailed extends Status(12, t"the connection to another machine could not be made")
   object Unimplemented extends Status(15, t"this feature is not implemented yet")
   object NoCredential extends Status(16, t"no credential of that name is configured")
+  object Aborted extends Status(130, t"the command was interrupted")
+
+  // The conditions every tool has, each with one number whichever tool reports it: the work was
+  // done and found failures (tests which failed, violations, a build which did not succeed);
+  // what was to be worked on is missing (no project, no configuration, no such file); the
+  // configuration was read and is not valid; and a failure which nothing anticipated escaped the
+  // command, which is the backstop's to report.
+  object Failed extends Status(1, t"the work found failures")
+  object Missing extends Status(3, t"there was nothing to work on")
+  object Misconfigured extends Status(17, t"the configuration is not valid")
+  object Crashed extends Status(18, t"the command failed unexpectedly")
+
+  // Every status which is Pyrocosm's, and so the same in every tool.
+  val statuses: List[Status] =
+    List
+      ( Failed, UsageError, Missing, InstallFailed, NoUpgrade, UpgradeFailed, NoMachine,
+        RemoteFailed, NoWeb, NotServing, Unimplemented, NoCredential, Misconfigured, Crashed,
+        Aborted )
 
   // A project a command runs in: the nearest `.pyrocosm/<name>/config.tel` at or above the
   // working directory names it, and its root is three levels up from the file — the directory
   // holding `.pyrocosm/`. Without one, the working directory is the root and there is no
   // configuration. Every path a configuration names is resolved against the root: absolute if
   // it starts with `/`, and under the root otherwise.
-  case class Project(root: Path on Linux, file: Optional[Path on Linux], config: Optional[Tel]):
-    // An entry is written by hand, so it may name the root itself (`.`), a directory above it
-    // (`../shared`), or end in a `/`: its `.`s and empty names are dropped and each `..` takes
-    // the name before it, as far as `/`, since a path is not decoded from a text which has them.
-    def resolve(entry: Text): Path on Linux =
-      val written: Text = if entry.starts(t"/") then entry else root.encode + t"/" + entry
+  //
+  // A path which is not from a configuration file is not the project's but the invocation's: a
+  // flag, a system property or an environment variable is written by whoever ran the command,
+  // where they ran it, so a relative path from one of those is resolved against `directory`,
+  // the invocation's working directory. `Tool#sourced` and `Tool#list` say which a setting's
+  // value is, and `resolve` and `paths` take what they say. A project made without a
+  // `directory` resolves everything against its root.
+  case class Project
+    ( root:      Path on Linux,
+      file:      Optional[Path on Linux],
+      config:    Optional[Tel],
+      directory: Optional[Path on Linux] = Unset ):
 
-      def recur(names: List[Text], done: List[Text]): List[Text] = names match
-        case name :: more =>
-          if name == t"" || name == t"." then recur(more, done)
-          else if name == t".." then recur(more, done.skip(1))
-          else recur(more, name :: done)
+    // A path a configuration file names, against the root.
+    def resolve(entry: Text): Path on Linux = Tool.absolute(root.encode, entry)
 
-        case _ =>
-          done.reverse
+    // A path by where it was written: against the working directory if the invocation gave it,
+    // and against the root if a configuration file did, the project's or the user's.
+    def resolve(entry: Text, origin: Origin): Path on Linux = origin match
+      case Origin.Invocation => Tool.absolute(directory.or(root).encode, entry)
+      case _                 => resolve(entry)
 
-      unsafely((t"/" + recur(written.cut(t"/"), Nil).join(t"/")).as[Path on Linux])
+    def resolve(sourced: Sourced[Text]): Path on Linux = resolve(sourced.value, sourced.origin)
 
-    // The paths a `:`-separated setting names, resolved; nothing for an unset one.
+    // The paths a list-valued setting names (`Tool#list`), each resolved by where the list was
+    // written; nothing for an unset one.
+    def paths(listed: Optional[Sourced[List[Text]]]): List[Path on Linux] =
+      listed.lay(Nil: List[Path on Linux]): (listed: Sourced[List[Text]]) =>
+        listed.value.map(resolve(_, listed.origin))
+
+    // The paths a `:`-separated setting names, resolved against the root; nothing for an unset
+    // one.
     def entries(setting: Optional[Text]): List[Path on Linux] =
       setting.lay(Nil: List[Text])(_.cut(t":")).filter(_ != t"").map(resolve(_))
 
@@ -126,12 +164,87 @@ object Tool:
     document.lay(Nil: List[Text]): tel =>
       tel.fields(keyword).to[List].map(_.primaryAtom).filter(_ != t"")
 
-  // The exit statuses: `2` and `8` to `31` are Pyrocosm's, for the statuses above and those to
-  // come; a tool's own are `32` to `99`, so that no tool's collides with the standard ones;
-  // `130` is a command the user interrupted, as a shell reports one.
+  // An entry as an absolute path: itself if it starts with `/`, and under `base` otherwise. It
+  // is written by hand, so it may name the base itself (`.`), a directory above it
+  // (`../shared`), or end in a `/`: its `.`s and empty names are dropped and each `..` takes
+  // the name before it, as far as `/`, since a path is not decoded from a text which has them.
+  def absolute(base: Text, entry: Text): Path on Linux =
+    val written: Text = if entry.starts(t"/") then entry else base + t"/" + entry
+
+    def recur(names: List[Text], done: List[Text]): List[Text] = names match
+      case name :: more =>
+        if name == t"" || name == t"." then recur(more, done)
+        else if name == t".." then recur(more, done.skip(1))
+        else recur(more, name :: done)
+
+      case _ =>
+        done.reverse
+
+    unsafely((t"/" + recur(written.cut(t"/"), Nil).join(t"/")).as[Path on Linux])
+
+  // Where a setting's value was written: on the invocation, which is its flag, a system
+  // property or an environment variable; in the project's configuration file; or in one of the
+  // user's, their file for the tool or the one they share between the tools. The `Setting`
+  // cascade gives a value and not its source, and a relative path means a different place by
+  // which it is (`Project.resolve`), so `Tool#sourced` and `Tool#list` give both.
+  enum Origin:
+    case Invocation, Project, User
+
+  case class Sourced[value](value: value, origin: Origin)
+
+  // The first of a setting's sources to give a value, with which it was. The invocation's is
+  // ahead of the project's file, and that ahead of the user's, as in the cascade.
+  def sourced[value]
+    ( invoked: Optional[value], project: => Optional[value], user: => Optional[value] )
+  :   Optional[Sourced[value]] =
+
+    invoked.let(Sourced(_, Origin.Invocation)).or:
+      project.let(Sourced(_, Origin.Project)).or(user.let(Sourced(_, Origin.User)))
+
+  // A list-valued setting as the invocation writes one, its entries separated by `:`.
+  def separated(value: Text): List[Text] = value.cut(t":").filter(_ != t"")
+
+  // A list-valued setting as a document writes one, a field for each entry: the entries, where
+  // the document has any field of the setting's keyword, and `Unset` where it has none. A field
+  // with children is a block, and no entry.
+  def listed(document: Optional[Tel], name: Text): Optional[List[Text]] =
+    document.let: tel =>
+      val matches: List[Tel] =
+        tel.fields(name.uncamel.kebab).to[List].filter(_.childCompounds.length == 0)
+
+      if matches.nil then Unset else matches.map(_.primaryAtom).filter(_ != t"")
+
+  // A setting which is a port, with the port it is when nothing says: `Tool.port` makes one,
+  // and `Tool#port` reads it.
+  case class PortSetting(setting: Setting of Text, default: Int)
+
+  def port
+    ( name: Text, default: Int, description: Text, aliases: List[Text | Char] = Nil )
+  :   PortSetting =
+
+    PortSetting(Setting[Text](name, description, aliases), default)
+
+  // A port setting as it was read: what was written for it, and where, if anything was. Its
+  // `number` is the default where nothing was written, and `Unset` where what was written is
+  // not a port (`Ports.parse`), which whoever read it reports (`Tool#misported`) in place of
+  // going on with a port nobody chose.
+  case class Ported(setting: Setting of Text, default: Int, written: Optional[Sourced[Text]]):
+    def number: Optional[Int] =
+      written.lay[Optional[Int]](default): (written: Sourced[Text]) => Ports.parse(written.value)
+
+    def valid: Boolean = number.present
+
+  // What is said of a value which was to be a port, and is not one.
+  private[pyrocosm] def notPort(subject: Text, written: Text): Text =
+    t"$subject must be a port, a whole number from 0 to 65535, and not `$written`"
+
+  // The exit statuses: `1`, `2`, `3` and `8` to `31` are Pyrocosm's, for the statuses above and
+  // those to come; a tool's own are `32` to `99`, so that no tool's collides with the standard
+  // ones, and `Harness.statuses` is the check a tool's suite makes of that; `130` is a command
+  // the user interrupted, as a shell reports one, and is `Aborted`, above, for every tool. `4` to
+  // `7` are nobody's, and no tool ends with one.
   val firstToolStatus: Int = 32
   val lastToolStatus: Int = 99
-  val abortExit: Int = 130
 
   // The standard subcommands and flags, in an object so that `Install` does not shadow
   // `exoskeleton.Install`, the error type, for the rest of this one.
@@ -161,6 +274,11 @@ object Tool:
     val Version = Flag[Unit]("version", false, List('v'), "show the version")
     val Force = Flag[Unit]("force", false, List('f'), "overwrite an installed manpage")
 
+    // `help`, and `help` with the words of a subcommand, show what the manpage says of it;
+    // `--help` or `-h`, first on the line or straight after those words, shows the same.
+    val Help = Subcommand("help", "show how this tool, or one of its subcommands, is used")
+    val HelpFlag = Flag[Unit]("help", false, List('h'), "show how this tool is used")
+
     // The swarm every tool's daemon is a node of (`Swarm`), and the subcommands of `swarm`.
     val Swarm =
       Subcommand("swarm", "see the other Pyrocosm tools running, here and on other machines")
@@ -180,8 +298,8 @@ object Tool:
     val Disconnect =
       Subcommand("disconnect", "stop keeping a link to a machine, or stop accepting other machines")
 
-    // How long an invitation may be accepted for: `--expires 30m`, `2h`, `1d`; an hour unless
-    // said otherwise.
+    // How long an invitation may be accepted for: `--invite-expiry 30m`, `2h`, `1d`; an hour
+    // unless said otherwise.
     val Expires =
       Setting[Text]
         ( t"inviteExpiry", t"how long the invitation may be accepted for, as 30m, 2h or 1d" )
@@ -202,19 +320,90 @@ object Tool:
       new Setting(t"swarmPort", Flag[Text](t"port", false, List('p'), description), Unset):
         type Topic = Text
 
-  // Because a tool runs as a daemon, parsed configurations are cached across invocations and
-  // invalidated whenever the file's modification time or size changes — so an edit is
-  // honoured by the very next command with no daemon restart. A file that fails to parse is
-  // treated (and cached) as absent rather than aborting the command; no tool requires a
-  // configuration file to exist. Reads and parses the file in two separately-scoped `safely`
-  // regions — one `Tactic` for the filesystem read, another for the TEL parse — rather than one
-  // region with a union `Tactic`: a single tactic would be captured by both the path-reader
-  // given and the TEL aggregator, which separation checking rejects as overlapping hidden
-  // capabilities.
-  private val documents: Memo[Tel] = Memo: file =>
-    safely(file.read[Data]).let: data => safely(data.read[Tel])
+    // Every standard subcommand a command line may begin with, in the order `usage` lists
+    // them: the one list `usage` and `reserved` are made from. `Serve` is listed only for a
+    // tool with a web front-end, and is reserved for every tool. Last here, after every
+    // subcommand it names has been made.
+    val standard: List[Subcommand] = List(Help, About, Install, Quit, Upgrade, Swarm, Serve)
 
-  private def document(file: Path on Linux): Optional[Tel] = documents(file)
+  // The first words which are every tool's, by name: `about`, `help`, `install`, `quit`,
+  // `serve`, `swarm` and `upgrade`. A tool which lets its users name things of their own that
+  // a command line may begin with (a profile, a command of a build) refuses these names.
+  val reserved: Set[Text] = ui.standard.map(_.name).to[Set]
+
+  // Where a command line asks for help with a flag: the words before its first flag, if that
+  // flag is `--help` or `-h`. `fever --help` asks about `fever` and `fever run -h` about
+  // `fever run`; `fever --force -h` does not ask, and neither does a line with no flag.
+  // Whether the words are a subcommand, and the flag so the tool's rather than an operand's
+  // (`fever script.scala --help` is the script's), is for whoever has the help to say.
+  private[pyrocosm] def helpFlagged(words: List[Text]): Optional[List[Text]] =
+    def recur(words: List[Text], before: List[Text]): Optional[List[Text]] = words match
+      case word :: more =>
+        if word == t"--help" || word == t"-h" then before.reverse
+        else if word.starts(t"-") then Unset
+        else recur(more, word :: before)
+
+      case _ =>
+        Unset
+
+    recur(words, Nil)
+
+  // The view of a help tree from the subcommand at `path`. Where there is no such subcommand
+  // and the path begins with a standard one, it is the view from as far along the path as
+  // there is one, so that `upgrade --help` and `swarm ping farm -h` are answered with help, and
+  // never by upgrading or pinging: a standard subcommand may be hidden, and so not in the tree
+  // (`upgrade` while no release is newer), or be followed by an operand.
+  private[pyrocosm] def helpView(tree: Help, path: List[Text]): Optional[Help] =
+    def recur(path: List[Text]): Optional[Help] =
+      tree.local(path).or:
+        path match
+          case head :: _ if reserved.has(head) => recur(path.reverse.skip(1).reverse)
+          case _                               => Unset
+
+    recur(path)
+
+  // Whether a failure is the heap's exhaustion, or was caused by it.
+  private[pyrocosm] def exhausted(error: Throwable | Null): Boolean = error match
+    case null                    => false
+    case error: OutOfMemoryError => true
+    case error: Throwable        => error.getCause != error && exhausted(error.getCause)
+
+  // What a backstop says of a failure: the JVM's own description of it, its class and its
+  // message, since a `Throwable` has no other; and where it was thrown, the first `count`
+  // frames of its stack, innermost first, each as its class, its method, and its file and line.
+  private[pyrocosm] def crash(error: Throwable, count: Int): (Text, List[Text]) =
+    val frames: List[Text] = StackTrace(error).frames.keep(count).map: frame =>
+      val line: Text = frame.line.let(_.show).or(t"?")
+      t"${frame.method.className}.${frame.method.method}(${frame.file}:$line)"
+
+    (error.toString.tt, frames)
+
+  // Stops the daemon a moment from now, once the command which failed has said so and ended.
+  // A thread of the JVM's own, since a backstop has no monitor to run a task under, and a
+  // halt, since a daemon out of memory cannot be relied on to shut down in order.
+  private def retire(): Unit =
+    val halt: Runnable = () =>
+      try Thread.sleep(500L) catch case _: InterruptedException => ()
+      java.lang.Runtime.getRuntime.nn.halt(Crashed.code)
+
+    val thread: Thread = Thread(null, halt, "pyrocosm-retire", 0L)
+    thread.setDaemon(true)
+    thread.start()
+
+  // A path beneath a directory, by its names from there.
+  private def beneath(directory: Optional[Path on Linux], names: List[Text])
+  :   Optional[Path on Linux] =
+
+    names match
+      case name :: more =>
+        beneath(directory.let { directory => safely(directory / Name[Linux](name)) }, more)
+
+      case _ =>
+        directory
+
+  // A configuration file's document, kept until the file changes (`Memo.document`), so that an
+  // edit is honoured by the very next command with no daemon restart.
+  private def document(file: Path on Linux): Optional[Tel] = Memo.document(file)
 
   // The services launched in this daemon, by tool name and keyword: at most one of each per
   // tool, for as long as the daemon lives, or until `quit`. The instances are pure, so the map
@@ -241,16 +430,14 @@ object Tool:
   private val checkInterval: Duration = 24.0*60.0*60.0*Second
 
   // A configuration source for the `Setting` cascade over one document: keyed by the setting's
-  // canonical camelCase name, translated to its kebab-case TEL keyword, and applying the three
-  // value rules above. The document is already resolved, so the configurator captures nothing.
+  // canonical camelCase name, translated to its kebab-case TEL keyword, and applying the four
+  // value rules below. A field with children is a block, and no setting's value: a `machine` or
+  // a `credential` declared in a tool's file would otherwise also be that tool's setting of the
+  // same name. The document is already resolved, so the configurator captures nothing.
   private def configurator(document: Optional[Tel]): Configurator =
     name =>
-      document.let: tel =>
-        val matches: List[Tel] = tel.fields(name.uncamel.kebab).to[List]
-
-        if matches.nil then Unset else
-          val atoms = matches.map(_.primaryAtom).filter(_ != t"")
-          if atoms.nil then t"true" else atoms.join(t":")
+      listed(document, name).let: (atoms: List[Text]) =>
+        if atoms.nil then t"true" else atoms.join(t":")
 
   // What the user says once for every tool: `$XDG_CONFIG_HOME/pyrocosm/config.tel`, whether or
   // not it exists; `Unset` if the environment names no configuration home.
@@ -272,13 +459,21 @@ object Tool:
     val all: Configurator = configurator(sharedFile.let(document(_)))
     name => if sharedSettings.has(name) then all.read(name) else Unset
 
+  // The streams a command prints through: the invocation's, plain where its output is not a
+  // terminal or its environment has `NO_COLOR` (`Medium.stdio`). Every standard subcommand
+  // prints through these, and so does every command a tool runs with `ambient`; a command with
+  // an `execute` of its own takes them from here, so that the rule is asked in one place.
+  def stdio(using invocation: Invocation, resident: Resident): Stdio =
+    Medium.stdio(invocation.stdio, invocation.environment)
+
   // Reads (and so registers) a flag, and says whether it is present. NOT inline, and not
   // written at its use in `standard`: a `Flag`'s `apply()` is a transparent inline whose result
   // narrows to a `Prospective` only once it is expanded, and inside an inline method it is not
   // expanded when `.present` is resolved — which then finds `Optional`'s `present` on the
   // declared union, true for every handle, so every flag would read as present. Nor named
   // `present`, which an inline body resolves to that same extension applied as a function.
-  private def flagPresent(flag: Flag of Unit)(using Cli, Interpreter): Boolean = flag().present
+  // Public, for a tool's own inline dispatch, which has the same need.
+  def flagPresent(flag: Flag of Unit)(using Cli, Interpreter): Boolean = flag().present
 
   // Whether every argument is a flag: `serve --port 8080` is the daemon's `serve`, while
   // `serve repl` is the application's own.
@@ -305,8 +500,9 @@ object Tool:
         Serving.Neither
 
   // Reads (and so registers) a setting, for the same reason. The values it may be given are
-  // offered for it, after it or after its `=`, as a command line is completed.
-  private def settingValue
+  // offered for it, after it or after its `=`, as a command line is completed. Public, as
+  // `flagPresent` is.
+  def settingValue
     ( setting:  Setting of Text,
       values:   Text is Discoverable = Discoverable.noSuggestions[Text] )
     ( using Cli, Interpreter, Configurator )
@@ -517,6 +713,12 @@ object Tool:
     // being attached to every subcommand. An application with a flag-first arm of its own still
     // sees
     // its invocation, since only a present `--version` is consumed here.
+    //
+    // HELP is answered before anything else: `<name> help [subcommand...]`, and `--help` or `-h`
+    // first on the line or straight after the words of a subcommand, print what the manpage
+    // says of it, from the same tree, on standard output, and end with status 0. A `--help`
+    // after anything which is not a subcommand is not taken: it is an operand's, or the
+    // application's to refuse.
     // `inline`, so that `dispatch` is expanded in place: as a closure it would capture the
     // `Cli` and `Resident` that are also passed here, which separation checking (on in
     // the tools' builds) rejects. The flags are read through `present`, below, and never here.
@@ -543,17 +745,35 @@ object Tool:
       // the cursor takes precedence over the flag list, so trying them at `<name> --ver<TAB>`
       // would hide the flags. An empty head (the word being completed, or the help tree's probe
       // of the root) registers the flag too, for the manpage, but is never a present flag.
+      // `--help` is registered in the same places, and read by where it stands, before any of
+      // this (`flaggedHelp`): a flag is present wherever on the line it is, and a `--help`
+      // after an operand is not the tool's. The settings the tool's services declare are
+      // registered there too (`declare`): they are the daemon's, and no one subcommand's.
+      val help: Optional[Help] = tool.flaggedHelp
+
       arguments match
+        case _ if help.present =>
+          execute(tool.explain(help))
+
         case Argument(head) :: _ if head.starts(t"-") =>
+          Tool.flagPresent(Tool.ui.HelpFlag)
+          tool.declare()
           val version: Boolean = Tool.flagPresent(Tool.ui.Version)
           if version then execute(tool.showVersion()) else dispatch
 
         case Argument(head) :: rest =>
-          if head == t"" then Tool.ui.Version()
+          if head == t"" then
+            Tool.ui.Version()
+            Tool.ui.HelpFlag()
+            tool.declare()
 
           arguments match
             case Tool.ui.About() :: _ =>
               execute(tool.about(directory))
+
+            case Tool.ui.Help() :: rest =>
+              val words: List[Text] = rest.map: (argument: Argument) => argument()
+              execute(tool.describe(words))
 
             case Tool.ui.Install() :: _ =>
               val force: Boolean = Tool.flagPresent(Tool.ui.Force)
@@ -570,25 +790,27 @@ object Tool:
             case Tool.ui.Swarm() :: following =>
               following match
                 case Tool.ui.Invite() :: _ =>
-                  val port: Int =
-                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                    . or(Wire.port)
+                  val port: Tool.Ported = tool.port(Tool.ui.SwarmPort, Wire.port)
 
                   val token: Optional[Text] = configurator.read(t"swarmToken")
                   val expires: Optional[Text] = Tool.settingValue(Tool.ui.Expires)
-                  execute(tool.swarmInvite(port, token, expires))
+
+                  port.number match
+                    case number: Int => execute(tool.swarmInvite(number, token, expires))
+                    case _           => execute(tool.misported(port))
 
                 case Tool.ui.Join() :: rest =>
                   val words: List[Text] = rest.map: (argument: Argument) => argument()
                   execute(tool.swarmJoin(words))
 
                 case Tool.ui.Listen() :: _ =>
-                  val port: Int =
-                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                    . or(Wire.port)
+                  val port: Tool.Ported = tool.port(Tool.ui.SwarmPort, Wire.port)
 
                   val token: Optional[Text] = configurator.read(t"swarmToken")
-                  execute(tool.swarmListen(port, token))
+
+                  port.number match
+                    case number: Int => execute(tool.swarmListen(number, token))
+                    case _           => execute(tool.misported(port))
 
                 case Tool.ui.Connect() :: rest =>
                   val known: List[Machine] = Swarming.machines(tool, directory)
@@ -609,11 +831,11 @@ object Tool:
                   execute(tool.swarmPing(words, known))
 
                 case Tool.ui.Identity() :: _ =>
-                  val port: Int =
-                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                    . or(Wire.port)
+                  val port: Tool.Ported = tool.port(Tool.ui.SwarmPort, Wire.port)
 
-                  execute(tool.swarmIdentity(port))
+                  port.number match
+                    case number: Int => execute(tool.swarmIdentity(number))
+                    case _           => execute(tool.misported(port))
 
                 case Tool.ui.Peers() :: _ =>
                   execute(tool.swarmPeers())
@@ -643,10 +865,17 @@ object Tool:
               // and is left to its dispatch. Which it is, is asked once (`Tool.serving`).
               Tool.serving(serve, arguments) match
                 case Tool.Serving.Start =>
-                  val port: Optional[Int] =
-                    Tool.settingValue(Tool.ui.Port).let: text => safely(text.as[Int])
+                  // The front-end's own port, or the one configured under a keyword of its
+                  // own, is `startServing`'s to find where nothing is written for `port`.
+                  val port: Tool.Ported = tool.port(Tool.ui.Port, 0)
+                  val written: Boolean = port.written.present
 
-                  execute(tool.startServing(port))
+                  port.number match
+                    case number: Int =>
+                      execute(tool.startServing(if written then number else Unset))
+
+                    case _ =>
+                      execute(tool.misported(port))
 
                 case Tool.Serving.Stop =>
                   execute(tool.stopServing())
@@ -679,12 +908,21 @@ object Tool:
     // only for a real invocation: never for a tab-completion or the help tree's probe. The
     // task runs under the daemon's own monitor, which the `cli` block supplies, so it outlives
     // the client that happened to start it.
+    //
+    // A service whose port is written as something which is not a port is not started, and the
+    // invocation is told so, on standard error, for as long as it is so written: a port nobody
+    // chose is not taken in its place.
     private def launch()
-      ( using cli: Cli, monitor: Monitor, configurator: Configurator, environment: Environment )
+      ( using cli:          Cli,
+              resident:     Resident,
+              monitor:      Monitor,
+              configurator: Configurator,
+              environment:  Environment,
+              interpreter:  Interpreter )
     :   Unit =
 
       cli match
-        case _: Invocation =>
+        case invocation: Invocation =>
           tool.check()
 
           // The machine's hub, started if this daemon finds none, and the daemon's node on the
@@ -703,32 +941,42 @@ object Tool:
             val wanted: Boolean = service.always || configurator.read(service.keyword).present
             val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
 
-            if wanted && Tool.serving.putIfAbsent(key, service) == null
-            then
-              val port: Int =
-                configurator.read(service.portKeyword).let: text => safely(text.as[Int])
-                . or(service.port)
+            if wanted && !Tool.serving.containsKey(key) then
+              val settings: Text -> Optional[Text] = tool.reader(service)
+              val written: Optional[Text] = settings(service.portKeyword)
 
-              // The task outlives the invocation whose configurator this reads through, and a
-              // task may retain only what is durable, so the reader is vouched pure here: a
-              // setting is read from the daemon's configuration, which outlives every client.
-              val settings: Text -> Optional[Text] =
-                scala.caps.unsafe.unsafeAssumePure: (name: Text) => configurator.read(name)
+              written.lay[Optional[Int]](service.port)(Ports.parse(_)) match
+                case port: Int =>
+                  if Tool.serving.putIfAbsent(key, service) == null then
+                    Tool.ports.put(key, port)
+                    async(service.serve(port, settings))
 
-              Tool.ports.put(key, port)
-              async(service.serve(port, settings))
+                case _ =>
+                  given Stdio = Tool.stdio(using invocation, resident)
+                  val subject: Text = t"`${service.portKeyword.uncamel.kebab}`"
+                  val reason: Text = Tool.notPort(subject, written.or(t""))
+                  val unstarted: Text = t"`${service.keyword}` was not started"
+                  tool.complain(CliBolts(CliBolts.notPort), t"$unstarted: $reason")
 
         case _ =>
           ()
 
     // Runs `service` interactively from an invocation (`<tool> serve`, `<tool> listen`), unless
     // the daemon already runs it, in which case nothing more is needed; returns when it stops.
+    // Its settings are read from the cascade alone; given `settings`, which is `reader`'s to
+    // make before the `execute` block this is called in, the flags of those it declares are
+    // read too.
     def run(service: Service, port: Int)
       ( using monitor: Monitor, probate: Probate, configurator: Configurator )
     :   Unit =
 
+      tool.run(service, port, configurator.read(_))
+
+    def run(service: Service, port: Int, settings: Text => Optional[Text])
+      ( using monitor: Monitor, probate: Probate )
+    :   Unit =
+
       val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
-      val settings: Text => Optional[Text] = configurator.read(_)
 
       if Tool.serving.putIfAbsent(key, service) == null then
         Tool.ports.put(key, port)
@@ -771,6 +1019,134 @@ object Tool:
 
     def projectCache(root: Text)(using Environment): Optional[Path on Linux] =
       Shares.cache(tool.name, root)
+
+    // What the tool keeps for a project which cannot be made again (its history, say), under
+    // the tool's state directory, named as the project's cache is: so that it is not in the
+    // repository, and two checkouts of one project never share it.
+    def projectState(root: Text)(using Environment): Optional[Path on Linux] =
+      Shares.state(tool.name, root)
+
+    // A file or a directory beneath one of the tool's directories, by its names from there:
+    // `Fume.statePath(t"runs")`, `Fury.cachePath(t"store", t"pending")`. `Unset` where the
+    // environment names no home for it, or a name cannot be a file's.
+    def cachePath(names: Text*)(using Environment): Optional[Path on Linux] =
+      Tool.beneath(tool.cacheDirectory, List(names*))
+
+    def statePath(names: Text*)(using Environment): Optional[Path on Linux] =
+      Tool.beneath(tool.stateDirectory, List(names*))
+
+    def runtimePath(names: Text*)(using Environment): Optional[Path on Linux] =
+      Tool.beneath(tool.runtimeDirectory, List(names*))
+
+    // The sources of the `Setting` cascade which are the invocation's own, and no file's: the
+    // `<name>.*` system property, then the `<NAME>_*` environment variable. A setting's flag,
+    // which is ahead of both, is read by the setting itself.
+    private def invoked(using Environment): Configurator =
+      given prefix: Configurator.Prefix = Configurator.Prefix(tool.name)
+      Configurator.properties ++ Configurator.environment
+
+    // A setting's value with where it was written (`Tool.Origin`), which the cascade does not
+    // say: the invocation's sources are asked first, and then each configuration file, in the
+    // cascade's order. This reads, and so registers, the setting, as reading it does; and like
+    // that it is done outside `execute`.
+    def sourced
+      ( setting: Setting of Text,
+        values:  Text is Discoverable = Discoverable.noSuggestions[Text] )
+      ( using cli: Cli, interpreter: Interpreter, environment: Environment )
+    :   Optional[Tool.Sourced[Text]] =
+
+      val directory: Text = cli.workingDirectory.directory()
+
+      val direct: Optional[Text] =
+        Tool.settingValue(setting, values)(using cli, interpreter, invoked)
+
+      Tool.sourced
+        ( direct,
+          Tool.configurator(tool.repoConfig(directory)).read(setting.name),
+          (Tool.configurator(tool.userConfig) ++ Tool.shared).read(setting.name) )
+
+    // A list-valued setting, with where it was written. ONE source gives the whole list, the
+    // first in the cascade to say anything: a flag replaces the list a file configures, and
+    // the project's file the user's, and nothing is merged. The invocation writes the entries
+    // separated by `:`, as `--classpath a.jar:b.jar`, and a file writes a field for each, so
+    // an entry of a file may have a `:` in it. `Unset` where no source says anything.
+    def list(setting: Setting of Text)
+      ( using cli: Cli, interpreter: Interpreter, environment: Environment )
+    :   Optional[Tool.Sourced[List[Text]]] =
+
+      val directory: Text = cli.workingDirectory.directory()
+      val direct: Optional[Text] = Tool.settingValue(setting)(using cli, interpreter, invoked)
+      val name: Text = setting.name
+
+      def shared: Optional[List[Text]] =
+        if !Tool.sharedSettings.has(name) then Unset
+        else Tool.listed(Tool.sharedFile.let(Tool.document(_)), name)
+
+      Tool.sourced
+        ( direct.let(Tool.separated(_)),
+          Tool.listed(tool.repoConfig(directory), name),
+          Tool.listed(tool.userConfig, name).or(shared) )
+
+    // The path a setting names, and the paths a list-valued one does, each resolved by where
+    // it was written (`Project.resolve`).
+    def path(setting: Setting of Text, project: Project)
+      ( using Cli, Interpreter, Environment )
+    :   Optional[Path on Linux] =
+
+      tool.sourced(setting).let(project.resolve(_))
+
+    def paths(setting: Setting of Text, project: Project)
+      ( using Cli, Interpreter, Environment )
+    :   List[Path on Linux] =
+
+      project.paths(tool.list(setting))
+
+    // A port setting as it is written, to be read outside `execute` as any setting is; inside,
+    // its `number` is the port, or is `Unset` and `misported` says why.
+    def port(setting: Setting of Text, default: Int)
+      ( using Cli, Interpreter, Environment )
+    :   Tool.Ported =
+
+      Tool.Ported(setting, default, tool.sourced(setting))
+
+    def port(port: Tool.PortSetting)(using Cli, Interpreter, Environment): Tool.Ported =
+      tool.port(port.setting, port.default)
+
+    // A port which is not one, `↯/f.14.12`: named by its flag if the invocation wrote it, which
+    // is a command line not understood, and by its keyword if a configuration file did, which
+    // is a configuration which is not valid.
+    def misported(port: Tool.Ported)(using Stdio): Tool.UsageError.type | Tool.Misconfigured.type =
+      val written: Text = port.written.let(_.value).or(t"")
+      val filed: Boolean = port.written.lay(false)(_.origin != Tool.Origin.Invocation)
+
+      val subject: Text =
+        if filed then t"`${port.setting.name.uncamel.kebab}`"
+        else Flag.serialize(port.setting.flag.name)
+
+      tool.complain(CliBolts(CliBolts.notPort), Tool.notPort(subject, written))
+      if filed then Tool.Misconfigured else Tool.UsageError
+
+    // Reads, and so registers, every setting the tool's services declare, where a flag of the
+    // tool itself can stand: so each has a flag, is completed, and is in the manpage.
+    def declare()(using Cli, Interpreter, Configurator): Unit =
+      tool.serviceSettings.each: (setting: Setting of Text) => Tool.settingValue(setting)
+
+    // What a service reads its settings through: one it declares from its flag, then the rest
+    // of the cascade; any other from the cascade, by its name. The declared ones are read now,
+    // while the invocation's command line is there to read, and the reader holds what they
+    // were. It outlives the invocation whose configurator it reads through, and a task may
+    // retain only what is durable, so it is vouched pure here: a setting is read from the
+    // daemon's configuration, which outlives every client.
+    def reader(service: Service)
+      ( using cli: Cli, interpreter: Interpreter, configurator: Configurator )
+    :   Text -> Optional[Text] =
+
+      val flagged: List[(Text, Text)] = service.declared.bind: (setting: Setting of Text) =>
+        Tool.settingValue(setting).lay(Nil: List[(Text, Text)]): (value: Text) =>
+          List((setting.name, value))
+
+      scala.caps.unsafe.unsafeAssumePure: (name: Text) =>
+        flagged.filter(_(0) == name).head.let(_(1)).or(configurator.read(name))
 
     // The cached manifest, `$XDG_CACHE_HOME/<name>/upgrade.tsv`, so that a daemon restarted
     // within a day of the last check does not fetch again.
@@ -834,14 +1210,86 @@ object Tool:
       val root: Path on Linux =
         file.let(_.parent).let(_.parent).let(_.parent).or(unsafely(directory.as[Path on Linux]))
 
-      Project(root, file, file.let(Tool.document(_)))
+      Project(root, file, file.let(Tool.document(_)), safely(directory.as[Path on Linux]))
 
-    // The usage a tool prints when its command line is not understood: its own subcommands,
-    // then the standard ones, each with its description, as `--help` would list them.
+    // How every tool says that something is wrong: on standard error, the tool's name, the
+    // code of what is wrong, and a sentence. Usage errors, failures and diagnostics alike are
+    // said so, and never on standard output, which is for what a command was asked for.
+    def complain(code: fulminate.Bolt, message: Text)(using Stdio): Unit =
+      Err.println(t"${tool.name}: ${code.label} $message")
+
+    // What ends an invocation which a failure escaped: an `Error`, such as the daemon running
+    // out of memory, or an exception no command anticipated, which a silent backstop would end
+    // with status 1 or 2 and no word, as though tests had failed or the command line were
+    // wrong. It is reported on standard error after its code, `↯/f.14.11`, which carries the
+    // code of what escaped where that has one, with where it was thrown; and the invocation
+    // ends with `Tool.Crashed`. A tool makes it the backstop of its `cli` block:
+    // `given Backstop = Fume.backstop`, in place of `import backstops.silentBackstop`.
+    //
+    // A daemon which has run out of memory is not one to keep: what it holds is whatever was
+    // half-made when it failed, and the next command would fail as this one did, or wait for
+    // ever on a thread which died. It says how its heap is set, and then stops, so that the
+    // next command starts another.
+    def backstop: Backstop = new Backstop:
+      def handle(error: Throwable)(using Stdio): Exit =
+        safely:
+          val cause: fulminate.Bolt = error match
+            case error: fulminate.Error => error.bolt
+            case _                      => fulminate.Bolt.Uncoded
+
+          val (description, frames) = Tool.crash(error, 8)
+          val code: fulminate.Bolt = CliBolts(CliBolts.crashed).carrying(cause)
+          tool.complain(code, t"${Tool.Crashed.description}: $description")
+          frames.each: frame => Err.println(t"    at $frame")
+
+          if Tool.exhausted(error) then
+            val megabytes: Long = java.lang.Runtime.getRuntime.nn.maxMemory/(1024L*1024L)
+            val variable: Text = t"${tool.name.upper}_JAVA_OPTIONS"
+
+            val heap: Text = t"the daemon's heap of ${megabytes.show} MB is exhausted"
+            val remedy: Text = t"A larger one is set with $variable, as $variable=-Xmx12g"
+            val stopped: Text = t"$heap, and it has stopped"
+            Err.println(t"${tool.name}: $stopped. $remedy, and is the next daemon's")
+
+            Tool.retire()
+
+        Tool.Crashed.exit
+
+    // A command line which was not understood, `↯/f.14.1`: an unknown subcommand, an operand
+    // which is missing or one too many, or options the command does not take (`strays`, as
+    // `arguments.strays` finds them), which are named before the `synopsis` of how the command
+    // is written, `fever run <file> [arguments...]`.
+    def misuse(synopsis: Text, strays: List[Text] = Nil)(using Stdio): Tool.UsageError.type =
+      val unknown: Text = strays match
+        case _ :: _ :: _ => t"unknown options ${strays.join(t", ")}; "
+        case stray :: _  => t"unknown option $stray; "
+        case _           => t""
+
+      tool.complain(CliBolts(CliBolts.usage), t"${unknown}usage: $synopsis")
+      Tool.UsageError
+
+    // A subcommand or a feature which is not implemented yet, `↯/f.14.2`: `what` is the subject
+    // of the sentence, as `fever compile` is.
+    def unimplemented(what: Text)(using Stdio): Tool.Unimplemented.type =
+      tool.complain(CliBolts(CliBolts.unimplemented), t"$what is not implemented yet")
+      Tool.Unimplemented
+
+    // A machine a command names which no configuration declares, `↯/f.14.5`.
+    def unconfigured(name: Text)(using Stdio): Tool.NoMachine.type =
+      tool.complain(CliBolts(CliBolts.noMachine), t"no machine named $name is configured")
+      Tool.NoMachine
+
+    // A credential a command needs and `credential` did not yield, `↯/f.14.6`.
+    def uncredentialed(name: Text)(using Stdio): Tool.NoCredential.type =
+      tool.complain(CliBolts(CliBolts.noCredential), t"no credential named $name is configured")
+      Tool.NoCredential
+
+    // The usage a tool prints when its command line is not understood, as a misuse of it: its
+    // own subcommands, then the standard ones (`Tool.ui.standard`), each with its description.
+    // `<name> help` lists the same, with their options, and is not an error.
     def usage(own: List[Subcommand])(using Stdio): Tool.UsageError.type =
-      val standard: List[Subcommand] =
-        List(Tool.ui.About, Tool.ui.Install, Tool.ui.Quit, Tool.ui.Upgrade, Tool.ui.Swarm) +
-          (if tool.web.present then List(Tool.ui.Serve) else Nil)
+      val standard: List[Subcommand] = Tool.ui.standard.filter: subcommand =>
+        subcommand != Tool.ui.Serve || tool.web.present
 
       val all: List[Subcommand] = own + standard
       val width: Int = all.map(_.name.length).fold(0)(_.max(_))
@@ -853,23 +1301,69 @@ object Tool:
 
       import textMetrics.uniformMetric
 
-      Out.println(t"Usage: ${tool.name} <subcommand>")
-      Out.println(t"")
+      tool.misuse(t"${tool.name} <subcommand>")
+      Err.println(t"")
 
       all.each: subcommand =>
         val line: Text = t"  ${subcommand.name.pad(width + 4)}${description(subcommand)}"
-        Out.println(line)
+        Err.println(line)
 
       Tool.UsageError
 
-    // The width to render at: the terminal's, from `COLUMNS` in the invocation's environment
-    // when it is set, else 100 where nothing says; and never more than 160, past which a line
-    // of prose is hard to read.
-    def columns(using Environment): Int =
-      val declared: Optional[Int] =
-        safely(Environment.columns[Text].as[Int]).let: width => if width > 0 then width else Unset
+    // The help a command line asks for with `--help` or `-h`: the tool's own, or that of the
+    // subcommand whose words the flag follows. `Unset` where the line does not ask, or where
+    // what is before the flag is not a subcommand, when the flag is left to the application.
+    // Only an invocation is answered: the help tree is made by running the dispatch again as a
+    // completion, for each subcommand, and those runs must not ask for it in turn.
+    private def flaggedHelp(using cli: Cli, resident: Resident): Optional[Help] =
+      cli match
+        case _: Invocation =>
+          val words: List[Text] = cli.arguments.map: (argument: Argument) => argument()
+          Tool.helpFlagged(words).let(tool.help(_))
 
-      declared.or(100).min(160)
+        case _ =>
+          Unset
+
+    // The help tree, which is the manpage's, as seen from the subcommand at `path`
+    // (`Tool.helpView`); the tool's own opens with its prose, as its manpage does. A
+    // subcommand's view has the options of what is above it, and `--version` is left out of
+    // it: it is read first on the line and nowhere else.
+    private def help(path: List[Text])(using resident: Resident): Optional[Help] =
+      val tree: Help = resident.help().copy(description = tool.prose)
+      val version: Text = Flag.serialize(Tool.ui.Version.name)
+
+      Tool.helpView(tree, path).let: view =>
+        if view.command == tree.command then view
+        else view.copy(parameters = view.parameters.filter(_.name != version))
+
+    // Prints help, on standard output, at the width everything else is printed at. The help is
+    // always there, since `standard` asks for this only when it is, in a guard which cannot
+    // bind it.
+    private def explain(help: Optional[Help])
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
+    :   Exit =
+
+      given Stdio = Tool.stdio
+      val width: Int = Medium.columns(invocation.termcap)
+      help.let: help => Out.println(help.teletype(width))
+      Exit.Ok
+
+    // `<name> help [subcommand...]`: the help of the tool, or of the subcommand the words
+    // name. Words which name none are a misuse.
+    private def describe(words: List[Text])
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
+    :   Exit | Tool.UsageError.type =
+
+      given Stdio = Tool.stdio
+
+      tool.help(words.filter(!_.starts(t"-"))) match
+        case help: Help => tool.explain(help)
+        case _          => tool.misuse(t"${tool.name} help [subcommand...]")
+
+    // The width to render at: the terminal's, from `COLUMNS` in the invocation's environment
+    // when it is set, else 100 where nothing says; and never more than 160 (`Medium.columns`,
+    // where the rule is written).
+    def columns(using Environment): Int = Medium.columns
 
     // Where the web front-end on `port` is found: under the machine's hub for a port of 0,
     // which the hub holds, and at the port itself otherwise.
@@ -882,13 +1376,16 @@ object Tool:
     // once, and the front-end runs until `serve stop` or `quit`. The task runs under the
     // daemon's monitor, which outlives the invocation, as a configured `serve` does.
     private def startServing(port: Optional[Int])
-      ( using invocation: Invocation, monitor: Monitor, configurator: Configurator )
+      ( using invocation:   Invocation,
+              resident:     Resident,
+              monitor:      Monitor,
+              configurator: Configurator )
     :   Tool.NoWeb.type | Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       def noWeb: Tool.NoWeb.type =
-        Out.println(t"${tool.name}: ${Tool.NoWeb.description}")
+        tool.complain(CliBolts(CliBolts.noWeb), Tool.NoWeb.description)
         Tool.NoWeb
 
       tool.web.lay[Tool.NoWeb.type | Exit](noWeb): (web: Web) =>
@@ -896,7 +1393,7 @@ object Tool:
 
         val chosen: Int =
           port.or:
-            configurator.read(web.portKeyword).let { text => safely(text.as[Int]) }.or(web.port)
+            configurator.read(web.portKeyword).let(Ports.parse(_)).or(web.port)
 
         if Tool.serving.putIfAbsent(key, web) != null then
           val running: Int = Optional(Tool.ports.get(key)).or(chosen)
@@ -913,13 +1410,13 @@ object Tool:
         Exit.Ok
 
     // Stops the web front-end the daemon serves, leaving the daemon running.
-    private def stopServing()(using invocation: Invocation)
+    private def stopServing()(using invocation: Invocation, resident: Resident)
     :   Tool.NotServing.type | Exit | Tool.NoWeb.type =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       def notServing: Tool.NotServing.type =
-        Out.println(t"${tool.name}: ${Tool.NotServing.description}")
+        tool.complain(CliBolts(CliBolts.notServing), Tool.NotServing.description)
         Tool.NotServing
 
       tool.web match
@@ -934,16 +1431,16 @@ object Tool:
               Exit.Ok
 
         case _ =>
-          Out.println(t"${tool.name}: ${Tool.NoWeb.description}")
+          tool.complain(CliBolts(CliBolts.noWeb), Tool.NoWeb.description)
           Tool.NoWeb
 
     // Reports, once and on standard error, what the launcher did with a staged upgrade: this
     // invocation's launcher checked `.pending` before it connected, so its verdict is already on
     // disk. Nothing is printed for a tab-completion or the help tree's probe.
-    private def report()(using cli: Cli, environment: Environment): Unit =
+    private def report()(using cli: Cli, resident: Resident, environment: Environment): Unit =
       cli match
         case invocation: Invocation =>
-          given Stdio = invocation.stdio
+          given Stdio = Tool.stdio(using invocation)
 
           Upgrade.outcome.let: outcome =>
             outcome.result match
@@ -952,7 +1449,8 @@ object Tool:
 
               case result =>
                 val reason: Message = result.communicate
-                Err.println(t"${tool.name}: the staged upgrade was not applied: $reason")
+                val code: fulminate.Bolt = CliBolts(CliBolts.upgradeFailed, 5)
+                tool.complain(code, t"the staged upgrade was not applied: $reason")
 
             Upgrade.acknowledge()
 
@@ -961,48 +1459,54 @@ object Tool:
 
     // `upgrade` when nothing newer is known: the manifest has just been fetched afresh by
     // `standard`, so this is the newest release, or the check could not reach it.
-    private def noUpgrade()(using invocation: Invocation): Tool.NoUpgrade.type =
-      given Stdio = invocation.stdio
-      Out.println(t"No release newer than ${tool.name} ${tool.version} is known")
+    private def noUpgrade()(using invocation: Invocation, resident: Resident)
+    :   Tool.NoUpgrade.type =
+
+      given Stdio = Tool.stdio
+      val newest: Text = t"no release newer than ${tool.name} ${tool.version} is known"
+      tool.complain(CliBolts(CliBolts.noUpgrade), newest)
       Tool.NoUpgrade
 
     // `upgrade` when `release` is newer: downloads its executable for this platform, checks the
     // digest, and stages it for the launcher to verify and apply. An executable built without a
     // key cannot be upgraded in place, and is told how to reinstall instead.
-    private def stage(release: Release)(using invocation: Invocation, environment: Environment)
+    private def stage(release: Release)
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
     :   Tool.UpgradeFailed.type | Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       if Upgrade.pending then
         Out.println(t"An upgrade is already staged, and takes effect when ${tool.name} next runs")
         Exit.Ok
       else if !Upgrade.enabled then
         val name: Text = tool.name
-        Out.println(t"$name ${release.version} is available, but this executable has no key.")
-        Out.println(t"Reinstall it with: curl -fsSL https://propensive.dev/${tool.name} | sh")
+        val unkeyed: Text = t"$name ${release.version} is available, but this executable has no key"
+        tool.complain(CliBolts(CliBolts.upgradeFailed, 1), unkeyed)
+        Err.println(t"Reinstall it with: curl -fsSL https://propensive.dev/${tool.name} | sh")
         Tool.UpgradeFailed
       else
         val platform: Optional[Text] = Release.platform
         val executable: Optional[Release.Executable] = platform.let(release.executable(_))
 
-        def failed(message: Text): Tool.UpgradeFailed.type =
-          Out.println(message)
+        def failed(variant: Int, message: Text): Tool.UpgradeFailed.type =
+          tool.complain(CliBolts(CliBolts.upgradeFailed, variant), message)
           Tool.UpgradeFailed
 
         val missing: Text = t"${tool.name} ${release.version} has no executable for this platform"
 
-        executable.lay[Tool.UpgradeFailed.type | Exit](failed(missing)): executable =>
-          Out.println(t"Downloading ${tool.name} ${release.version} for ${platform.or(t"?")}...")
+        executable.lay[Tool.UpgradeFailed.type | Exit](failed(2, missing)): executable =>
+          Err.println(t"Downloading ${tool.name} ${release.version} for ${platform.or(t"?")}...")
 
           val corrupt: Text =
-            t"The download failed, or did not have the digest the release promised"
+            t"the download failed, or did not have the digest the release promised"
 
-          Release.download(executable).lay[Tool.UpgradeFailed.type | Exit](failed(corrupt)): data =>
+          val download: Optional[Data] = Release.download(executable)
+
+          download.lay[Tool.UpgradeFailed.type | Exit](failed(3, corrupt)): data =>
             recover:
               case error: Upgrade.Error =>
-                Out.println(t"The upgrade could not be staged: ${error.message}")
-                Tool.UpgradeFailed
+                failed(4, t"the upgrade could not be staged: ${error.message}")
 
             . protect:
                 Upgrade.stage(data)
@@ -1011,8 +1515,8 @@ object Tool:
                 Out.println(t"$name $version is staged, and takes effect when $name next runs")
                 Exit.Ok
 
-    private def showVersion()(using invocation: Invocation): Exit =
-      given Stdio = invocation.stdio
+    private def showVersion()(using invocation: Invocation, resident: Resident): Exit =
+      given Stdio = Tool.stdio
       Out.println(tool.version)
       Exit.Ok
 
@@ -1023,14 +1527,14 @@ object Tool:
               monitor:     Monitor )
     :   Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       val repo: Text = tool.repoFile(directory).let(_.encode).or(t"none")
 
-      val user: Text = tool.userFile.let: file =>
-        if file.existent() then file.encode else t"${file.encode} (absent)"
-
-      . or(t"unknown")
+      // A file which may be there, as `about` names it: its path, and whether it is absent.
+      def named(file: Optional[Path on Linux]): Text =
+        file.lay(t"unknown"): file =>
+          if file.existent() then file.encode else t"${file.encode} (absent)"
 
       val upgrade: Optional[Text] = tool.available.let: release =>
         t"${release.version} is available; run `${tool.name} upgrade`"
@@ -1075,29 +1579,43 @@ object Tool:
       val gateway: Optional[Text] = swarm.let: swarm =>
         swarm.listening.lay(t"no"): port => t"accepting other machines on port ${port.show}"
 
+      // The hub's version is Pyrocosm's own, and its record says which tool started it. A hub
+      // of an earlier Pyrocosm names no starter, and gave that tool's version as its own.
       val hub: Optional[Text] = swarm.let: swarm =>
         swarm.hub.lay(t"not linked"): node =>
-          t"pid ${node.pid.show}, started by version ${node.version}"
+          val record: Optional[_root_.pyrocosm.Registry.Record] =
+            _root_.pyrocosm.Registry(_root_.pyrocosm.Registry.directory).hub()
 
+          val starter: Optional[Text] = record.let: record =>
+            if record.pid == node.pid then record.starter else Unset
+
+          starter.lay(t"pid ${node.pid.show}, started by version ${node.version}"): starter =>
+            t"pid ${node.pid.show}, version ${node.version}, started by $starter"
+
+      // After the user's own file, the three every tool shares, under
+      // `$XDG_CONFIG_HOME/pyrocosm/`: each is named whether or not it is there.
       val details: List[Tool.Fact] =
         Tool.facts
-          ( t"PID"         -> java.lang.ProcessHandle.current.nn.pid.show,
-            t"Uptime"      -> Tool.uptime(service.startTime),
-            t"Memory"      -> memory,
-            t"Threads"     -> java.lang.Thread.activeCount.show,
-            t"Java"        -> Optional(java.lang.System.getProperty("java.version")).let(_.tt),
-            t"Executable"  -> service.executable.encode,
-            t"User config" -> user,
-            t"Machine"     -> swarm.let(_.node.machine).or(absent),
-            t"Hub"         -> hub.or(absent),
-            t"Swarm nodes" -> nodes.or(absent),
-            t"Gateway"     -> gateway.or(absent),
-            t"Links"       -> links.or(absent),
-            t"Linked from" -> swarm.let(_.visitors.size.show).or(absent) )
+          ( t"PID"           -> java.lang.ProcessHandle.current.nn.pid.show,
+            t"Uptime"        -> Tool.uptime(service.startTime),
+            t"Memory"        -> memory,
+            t"Threads"       -> java.lang.Thread.activeCount.show,
+            t"Java"          -> Optional(java.lang.System.getProperty("java.version")).let(_.tt),
+            t"Executable"    -> service.executable.encode,
+            t"User config"   -> named(tool.userFile),
+            t"Shared config" -> named(Tool.sharedFile),
+            t"Credentials"   -> named(Credential.sharedFile),
+            t"Machines"      -> named(Machine.sharedFile),
+            t"Machine"       -> swarm.let(_.node.machine).or(absent),
+            t"Hub"           -> hub.or(absent),
+            t"Swarm nodes"   -> nodes.or(absent),
+            t"Gateway"       -> gateway.or(absent),
+            t"Links"         -> links.or(absent),
+            t"Linked from"   -> swarm.let(_.visitors.size.show).or(absent) )
 
       // What depends on where the tool was invoked, apart from the tool and the machine.
       val here: List[Tool.Fact] = Tool.facts(t"Directory" -> directory, t"Repo config" -> repo)
-      val width: Int = invocation.termcap.width.min(120)
+      val width: Int = Medium.columns(invocation.termcap)
 
       Banner.lines(tool.name).each(Out.println(_))
 
@@ -1121,7 +1639,7 @@ object Tool:
       ( using erased permit: Effectful )
     :   Tool.InstallFailed.type | Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       // The `Resident` extends `Entrypoint`, and `Completions.ensure` accepts a TRACKED
       // `Entrypoint^`, so the service is passed on with its capture intact, without laundering.
@@ -1131,7 +1649,8 @@ object Tool:
       recover:
         // `exoskeleton.Install`, qualified: the bare name `Install` is the subcommand in `Tool.ui`.
         case error: exoskeleton.Install.Error =>
-          Out.println(t"Could not install the tab-completions or manpage")
+          val code: fulminate.Bolt = CliBolts(CliBolts.installFailed).carrying(error.bolt)
+          tool.complain(code, Tool.InstallFailed.description)
           Tool.InstallFailed
 
       . protect:
@@ -1145,51 +1664,61 @@ object Tool:
               Out.println(t"A manpage is already installed at $path; use --force to overwrite it")
 
             case Manpages.InstallResult.NoWritableLocation =>
-              Out.println(t"No writable location was found for the manpage")
+              val unwritable: Text = t"no writable location was found for the manpage"
+              tool.complain(CliBolts(CliBolts.installFailed, 1), unwritable)
 
           Exit.Ok
 
     // The `swarm` subcommands, each a thin wrapper around `Swarming` with the invocation's
     // standard streams in scope.
     private def swarmInvite(port: Int, token: Optional[Text], expires: Optional[Text])
-      ( using invocation: Invocation, monitor: Monitor, environment: Environment )
+      ( using invocation:  Invocation,
+              resident:    Resident,
+              monitor:     Monitor,
+              environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       val lifetime: Optional[Duration] = expires.let(Swarming.lifetime(_))
 
       if expires.present && lifetime.absent then
-        Out.println(t"an expiry is a whole number and a unit: 30m, 2h, 1d")
+        val form: Text = t"an expiry is a whole number and a unit: 30m, 2h, 1d"
+        tool.complain(CliBolts(CliBolts.usage), form)
         Tool.UsageError
       else
         Swarming.invite(tool, port, token, lifetime.or(3600.0*Second))
 
     private def swarmJoin(words: List[Text])
-      ( using invocation: Invocation, monitor: Monitor, environment: Environment )
+      ( using invocation:  Invocation,
+              resident:    Resident,
+              monitor:     Monitor,
+              environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case word :: name :: _ => Swarming.join(tool, word, name)
         case word :: _         => Swarming.join(tool, word, Unset)
 
         case _ =>
-          Out.println(t"Usage: ${tool.name} swarm join <invitation> [name]")
-          Tool.UsageError
+          tool.misuse(t"${tool.name} swarm join <invitation> [name]")
 
     private def swarmListen(port: Int, token: Optional[Text])
-      ( using invocation: Invocation, monitor: Monitor, environment: Environment )
+      ( using invocation:  Invocation,
+              resident:    Resident,
+              monitor:     Monitor,
+              environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       Swarming.listen(tool, port, token)
 
     private def swarmConnect(words: List[Text], known: List[Machine])
-      ( using invocation: Invocation, monitor: Monitor )
+      ( using invocation: Invocation, resident: Resident, monitor: Monitor )
     :   Swarming.Connected =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case name :: _ =>
@@ -1197,27 +1726,26 @@ object Tool:
             case machine: Machine => Swarming.connect(tool, machine)
 
             case _ =>
-              Out.println(t"no machine named $name is configured")
-              Tool.NoMachine
+              tool.unconfigured(name)
 
         case _ =>
-          Out.println(t"Usage: ${tool.name} swarm connect <machine>")
-          Tool.UsageError
+          tool.misuse(t"${tool.name} swarm connect <machine>")
 
-    private def swarmDisconnect(words: List[Text])(using invocation: Invocation, monitor: Monitor)
+    private def swarmDisconnect(words: List[Text])
+      ( using invocation: Invocation, resident: Resident, monitor: Monitor )
     :   Swarming.Connected =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case name :: _ => Swarming.disconnect(tool, name)
         case _         => Swarming.deafen(tool)
 
     private def swarmPing(words: List[Text], known: List[Machine])
-      ( using invocation: Invocation, monitor: Monitor )
+      ( using invocation: Invocation, resident: Resident, monitor: Monitor )
     :   Exit | Tool.RemoteFailed.type | Tool.NoMachine.type | Tool.UsageError.type =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case name :: note =>
@@ -1225,54 +1753,55 @@ object Tool:
             case machine: Machine => Swarming.ping(tool, machine, note.join(t" "))
 
             case _ =>
-              Out.println(t"no machine named $name is configured")
-              Tool.NoMachine
+              tool.unconfigured(name)
 
         case _ =>
-          Out.println(t"Usage: ${tool.name} swarm ping <machine> [note]")
-          Tool.UsageError
+          tool.misuse(t"${tool.name} swarm ping <machine> [note]")
 
-    private def swarmIdentity(port: Int)(using invocation: Invocation, environment: Environment)
+    private def swarmIdentity(port: Int)
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
     :   Swarming.Pinged =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       Swarming.identity(tool, port)
 
-    private def swarmPeers()(using invocation: Invocation, environment: Environment)
+    private def swarmPeers()
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       Swarming.peers(tool)
 
     private def swarmRevoke(words: List[Text])
-      ( using invocation: Invocation, environment: Environment )
+      ( using invocation: Invocation, resident: Resident, environment: Environment )
     :   Swarming.Swarmed =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       words match
         case name :: _ => Swarming.revoke(tool, name)
 
         case _ =>
-          Out.println(t"Usage: ${tool.name} swarm revoke <name>")
-          Tool.UsageError
+          tool.misuse(t"${tool.name} swarm revoke <name>")
 
     private def swarmLog(follow: Boolean, level: Log.Level)
       ( using invocation: Invocation, resident: Resident, monitor: Monitor )
     :   Exit =
 
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
       Swarming.log(follow, level)
 
-    private def swarmStatus()(using invocation: Invocation, monitor: Monitor): Swarming.Connected =
-      given Stdio = invocation.stdio
+    private def swarmStatus()(using invocation: Invocation, resident: Resident, monitor: Monitor)
+    :   Swarming.Connected =
+
+      given Stdio = Tool.stdio
       Swarming.status(tool)
 
     // Stops the front-end this daemon serves, if any, then the daemon itself. The shutdown is
     // deferred until this invocation's exit status has been delivered, so the client returns
     // cleanly.
     private def quit()(using invocation: Invocation, service: Resident, monitor: Monitor): Exit =
-      given Stdio = invocation.stdio
+      given Stdio = Tool.stdio
 
       tool.allServices.each: (service: Service) =>
         val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
@@ -1300,12 +1829,15 @@ object Tool:
 // variable and a `<name>.`-prefixed system property.
 //
 // The SCHEMA of a `config.tel` is the settings themselves: each `Setting`'s camelCase name
-// maps to a kebab-case TEL keyword (the same derivation as its `--flag`). Three value rules:
+// maps to a kebab-case TEL keyword (the same derivation as its `--flag`). Four value rules:
 //
 //   classpath out/tests.jar     # a keyword with an atom: the setting's value is that atom
 //   fail-fast                   # a bare keyword (a TEL flag): reads as `true`
 //   classpath out/util.jar      # a REPEATED keyword: the atoms join with ':', so a multi-entry
 //                               # classpath is written one entry per line
+//   machine farm                # a keyword with CHILDREN is a block, which Pyrocosm or the tool
+//     port 8421                 # reads for itself (`Machine`, `Credential`), and never the
+//                               # value of a setting, even one of the same name
 //
 // Two keywords are read by `Tool` itself, for a tool with a `web` front-end: `port` is the
 // port it serves on, and a bare `serve` asks for the front-end to be launched when the daemon
@@ -1335,3 +1867,7 @@ case class Tool
   // swarm's own two, which every tool has.
   def allServices: List[Tool.Service] =
     web.lay(services) { web => web :: services } + Tool.swarmServices(this)
+
+  // Every setting those services declare: what a tool adds to the options a command of its own
+  // takes (`arguments.strays`, `arguments.operands`) where it reads one of them itself.
+  def serviceSettings: List[Setting of Text] = allServices.bind(_.declared)

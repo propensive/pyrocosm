@@ -61,7 +61,7 @@ object Swarming:
   def admitted(tool: Tool)(using Environment): List[Text] =
     Swarm.of(tool.name).lay(List[Text]())(_.peers)
 
-  // A length of time as `--expires` takes it: a number and a unit, `s`, `m`, `h` or `d`.
+  // A length of time as `--invite-expiry` takes it: a number and a unit, `s`, `m`, `h` or `d`.
   def lifetime(text: Text): Optional[Duration] = Timing.parse(text)
 
   // The machines declared to this invocation: the repository's configuration, then the user's,
@@ -69,12 +69,15 @@ object Swarming:
   def machines(tool: Tool, directory: Text)(using Environment): List[Machine] =
     Machine.resolve(List(tool.repoConfig(directory), tool.userConfig, Machine.shared))
 
-  private def usage(form: Text)(using Stdio): Tool.UsageError.type =
-    Out.println(t"Usage: $form")
-    Tool.UsageError
+  // A failure is said as every tool's is (`Tool#complain`), on standard error after its code:
+  // the error's own, where an error is what failed.
+  private def noNode(tool: Tool)(using Stdio): Tool.RemoteFailed.type =
+    val message: Text = t"this daemon has no node on the swarm; is `keytool` there?"
+    tool.complain(CliBolts(CliBolts.noNode), message)
+    Tool.RemoteFailed
 
-  private def noNode()(using Stdio): Tool.RemoteFailed.type =
-    Out.println(t"this daemon has no node on the swarm; is `keytool` there?")
+  private def failed(tool: Tool, error: fulminate.Error)(using Stdio): Tool.RemoteFailed.type =
+    tool.complain(error.bolt, error.message.text)
     Tool.RemoteFailed
 
   // `<tool> swarm listen [--port]`: asks the node to be the machine's gateway, waits long enough
@@ -84,7 +87,7 @@ object Swarming:
     ( using Stdio, Monitor, Environment )
   :   Swarmed =
 
-    Swarm.of(tool.name).lay[Swarmed](noNode()): swarm =>
+    Swarm.of(tool.name).lay[Swarmed](noNode(tool)): swarm =>
       val mark: Long = Journal.daemon.latest
 
       def already(port: Int): Swarmed =
@@ -111,20 +114,16 @@ object Swarming:
 
       . apply(already(_))
 
-  // `<tool> swarm invite [--expires] [--port]`: starts the gateway, if this machine has none,
-  // and prints the one word another machine joins with, and how to use it.
+  // `<tool> swarm invite [--invite-expiry] [--port]`: starts the gateway, if this machine has
+  // none, and prints the one word another machine joins with, and how to use it.
   def invite(tool: Tool, port: Int, token: Optional[Text], lifetime: Duration)
     ( using Stdio, Monitor, Environment )
   :   Swarmed =
 
-    Swarm.of(tool.name).lay[Swarmed](noNode()): swarm =>
-      def failed(error: Peer.Error): Swarmed =
-        Out.println(error.message.text)
-        Tool.RemoteFailed
-
+    Swarm.of(tool.name).lay[Swarmed](noNode(tool)): swarm =>
       def issued(port: Int): Swarmed =
         recover:
-          case error: Peer.Error => failed(error)
+          case error: Peer.Error => failed(tool, error)
 
         . protect:
             val invitation: Invitation = swarm.invite(port, lifetime)
@@ -150,23 +149,15 @@ object Swarming:
   def join(tool: Tool, word: Text, name: Optional[Text])(using Stdio, Monitor, Environment)
   :   Swarmed =
 
-    Swarm.of(tool.name).lay[Swarmed](noNode()): swarm =>
-      def refused(error: Invitation.Error): Swarmed =
-        Out.println(error.message.text)
-        Tool.RemoteFailed
-
-      def unreached(error: Peer.Error): Swarmed =
-        Out.println(error.message.text)
-        Tool.RemoteFailed
-
+    Swarm.of(tool.name).lay[Swarmed](noNode(tool)): swarm =>
       def joined(machine: Machine): Swarmed =
         Out.println(t"joined ${machine.name}, at ${machine.hosts.join(t", ")}")
         connect(tool, machine)
         Exit.Ok
 
       recover:
-        case error: Invitation.Error => refused(error)
-        case error: Peer.Error       => unreached(error)
+        case error: Invitation.Error => failed(tool, error)
+        case error: Peer.Error       => failed(tool, error)
 
       . protect:
           val invitation: Invitation = Invitation.parse(word)
@@ -182,7 +173,7 @@ object Swarming:
 
   // `<tool> swarm peers`: the machines this one has admitted by invitation.
   def peers(tool: Tool)(using Stdio, Environment): Swarmed =
-    Swarm.of(tool.name).lay[Swarmed](noNode()): swarm =>
+    Swarm.of(tool.name).lay[Swarmed](noNode(tool)): swarm =>
       val admitted: List[Text] = swarm.peers
 
       if admitted.nil then Out.println(t"no machine has joined this one by invitation")
@@ -192,7 +183,7 @@ object Swarming:
 
   // `<tool> swarm revoke <name>`.
   def revoke(tool: Tool, name: Text)(using Stdio, Environment): Swarmed =
-    Swarm.of(tool.name).lay[Swarmed](noNode()): swarm =>
+    Swarm.of(tool.name).lay[Swarmed](noNode(tool)): swarm =>
       val count: Int = swarm.revoke(name)
 
       if count == 0 then Out.println(t"$name was not admitted by invitation") else
@@ -315,11 +306,7 @@ object Swarming:
 
   // `<tool> swarm ping`, once the machine is known: says what answered, or why nothing did.
   def ping(tool: Tool, machine: Machine, note: Text)(using Stdio, Monitor): Pinged =
-    Swarm.of(tool.name).lay[Pinged](Tool.RemoteFailed): swarm =>
-      def failed(error: Swarm.Error): Pinged =
-        Out.println(error.message.text)
-        Tool.RemoteFailed
-
+    Swarm.of(tool.name).lay[Pinged](noNode(tool)): swarm =>
       def answered(reply: Swarm.Reply): Pinged =
         val release: Text = reply.version.lay(t"an unknown version"): version => t"version $version"
         val elapsed: Int = (reply.elapsed.value*1000.0).toInt
@@ -327,7 +314,7 @@ object Swarming:
         Exit.Ok
 
       recover:
-        case error: Swarm.Error => failed(error)
+        case error: Swarm.Error => failed(tool, error)
 
       . protect:
           val reply: Swarm.Reply = swarm.ping(machine, note)
@@ -354,7 +341,8 @@ object Swarming:
         Exit.Ok
 
       case _ =>
-        Out.println(t"this machine's identity could not be created; is `keytool` there?")
+        val message: Text = t"this machine's identity could not be created; is `keytool` there?"
+        tool.complain(Bolts(Bolts.remote, 1, 7), message)
         Tool.RemoteFailed
 
   // `<tool> swarm log [--follow] [--log-level]`: what this node has been doing, oldest first:

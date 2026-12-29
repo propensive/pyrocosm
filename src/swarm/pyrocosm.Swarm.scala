@@ -202,13 +202,19 @@ object Swarm:
   // Starts this machine's hub in this JVM, if no process is the hub already: it takes the
   // hub's lock, listens for the machine's leaves, and takes the gateway port when asked to.
   // Absent if another process holds the lock. A hub is not among `instances`: it is the
-  // `pyrocosm` process's own, or a test's, and is stopped by whoever started it.
-  def hub(version: Text, capabilities: List[Text] = Nil, swarmPort: Int = Wire.port)
+  // `pyrocosm` process's own, or a test's, and is stopped by whoever started it. `version` is
+  // the hub's own, which is Pyrocosm's, and `starter` the tool whose daemon started it, with
+  // that tool's version, which the hub's record keeps (`Registry.Record`).
+  def hub
+    ( version:      Text,
+      capabilities: List[Text]     = Nil,
+      swarmPort:    Int            = Wire.port,
+      starter:      Optional[Text] = Unset )
     ( using backend: Discovery.Backend^{} = discovery )
     ( using Monitor, Probate, Environment )
   :   Optional[Hub] =
 
-    val hub: Hub = Hub(version, capabilities, swarmPort, backend)
+    val hub: Hub = Hub(version, capabilities, swarmPort, backend, starter)
     if hub.start() then hub else Unset
 
   def of(tool: Text): Optional[Swarm] = instances.get(tool).getOrElse(Unset)

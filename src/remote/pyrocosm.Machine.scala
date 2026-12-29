@@ -59,12 +59,9 @@ object Machine:
   def sharedFile(using Environment): Optional[Path on Linux] =
     safely(Directories.configHome[Path on Linux] / "pyrocosm" / "machines.tel")
 
-  // The shared declarations, parsed afresh: the file is small, and a tool's own configuration
-  // (cached by `Tool`) comes first anyway. `Unset` when absent or unreadable.
-  def shared(using Environment): Optional[Tel] =
-    sharedFile.let: file =>
-      if !file.existent() then Unset
-      else safely(file.read[Data]).let: data => safely(data.read[Tel])
+  // The shared declarations, kept until the file changes, as a tool's own configuration is
+  // (`Memo.document`). `Unset` when absent or unreadable.
+  def shared(using Environment): Optional[Tel] = sharedFile.let(Memo.document(_))
 
   // How near an address is likely to be, for trying the nearest first: an address on a private
   // network (RFC 1918 IPv4, IPv6 unique-local) or a name resolved by multicast DNS (`.local`)
@@ -204,13 +201,7 @@ object Machine:
   // The shared secret a `token` value names: the trimmed content of the file it names, when
   // one exists, or the value itself.
   def secret(token: Text): Text =
-    val expanded: Text =
-      if token.starts(t"~/")
-      then Optional(java.lang.System.getProperty("user.home")).lay(token): home =>
-        t"$home${token.s.substring(1).nn}"
-      else token
-
-    safely(expanded.as[Path on Linux]).let: path =>
+    safely(Filing.expand(token).as[Path on Linux]).let: path =>
       if path.existent() then safely(path.read[Text]).let(_.s.trim.nn.tt) else Unset
 
   . or(token)

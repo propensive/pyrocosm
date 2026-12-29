@@ -1,0 +1,17 @@
+tel 1.0
+
+# The schema the tests of `Tels` check documents against: a project with a name it must have,
+# and any number of modules, each with a name it must have and, perhaps, a port.
+
+name tels-test
+
+scalar Port
+  pattern [0-9]+
+
+record Module
+  field name String
+  field port Port optional
+
+document
+  field name String
+  field module Module optional repeatable

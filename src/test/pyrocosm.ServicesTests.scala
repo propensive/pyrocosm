@@ -203,20 +203,16 @@ object ServicesTests extends Suite(m"Pyrocosm services tests"):
       . assert(_ == 1.0)
 
     suite(m"Statuses"):
-      val standard: List[Int] =
-        List
-          ( Tool.UsageError, Tool.InstallFailed, Tool.NoUpgrade, Tool.UpgradeFailed, Tool.NoMachine,
-            Tool.RemoteFailed, Tool.NoWeb, Tool.NotServing, Tool.Unimplemented, Tool.NoCredential )
-
-        . map(_.code)
+      // Every status but the one a shell gives a command which was interrupted.
+      val standard: List[Int] = Tool.statuses.map(_.code).filter(_ != Tool.Aborted.code)
 
       test(m"the standard statuses are distinct"):
         standard.stdlib.toSet.size == standard.stdlib.length
 
       . assert(_ == true)
 
-      test(m"the standard statuses are 2 or 8 to 31"):
-        standard.stdlib.forall: code => code == 2 || (code >= 8 && code <= 31)
+      test(m"the standard statuses are 1, 2, 3 or 8 to 31"):
+        standard.stdlib.forall: code => (code >= 1 && code <= 3) || (code >= 8 && code <= 31)
 
       . assert(_ == true)
 
@@ -290,6 +286,26 @@ object ServicesTests extends Suite(m"Pyrocosm services tests"):
           (one == Digests.tree(directory), one.length)
 
       . assert(_ == (false, 64))
+
+      test(m"a leading ~/ is the user's home, and any other path is itself"):
+        val home: Text = Optional(java.lang.System.getProperty("user.home")).let(_.tt).or(t"~")
+        (Filing.expand(t"~/a/b") == t"$home/a/b", Filing.expand(t"/a/~/b"), Filing.expand(t"~a"))
+
+      . assert(_ == (true, t"/a/~/b", t"~a"))
+
+    suite(m"Memo"):
+      test(m"a document is read again once its file has changed, and is unset once it has gone"):
+        Filing.temporary: directory =>
+          val file: Path on Linux = unsafely(directory / "config.tel")
+          val absent: Boolean = Memo.document(file).absent
+          Filing.replace(file, t"tel 1.0\nport 1\n")
+          val first: Optional[Text] = Memo.document(file).let(_.field(t"port")).let(_.primaryAtom)
+          Filing.replace(file, t"tel 1.0\nport 2000\n")
+          val second: Optional[Text] = Memo.document(file).let(_.field(t"port")).let(_.primaryAtom)
+          Filing.wipe(file)
+          (absent, first, second, Memo.document(file).absent)
+
+      . assert(_ == (true, t"1", t"2000", true))
 
     suite(m"Shared"):
       val first: Lines = Lines(List(Line(t"alpha", t"First letter"), Line(t"beta", t"Second")))

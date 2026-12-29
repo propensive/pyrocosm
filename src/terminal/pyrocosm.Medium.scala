@@ -42,12 +42,34 @@ object Medium:
 
   def detect(using resident: Resident): Medium = Medium(resident.cliInput, resident.cliOutput)
 
-  // The streams to print through: as they are when the output is a terminal, and otherwise
-  // with a termcap of no escape sequences, so that styled text is printed as its characters
-  // alone. (The daemon's termcap says every client is a terminal.) The termcap is one for both
-  // streams, so the error stream of a command whose output is piped is plain too.
+  // Whether a command's output is styled: only where its output stream is a terminal and
+  // `NO_COLOR` is not set to anything in its environment (https://no-color.org/, by which a
+  // variable set to nothing is as good as unset). It is plain otherwise, which is its
+  // characters alone, with no escape sequences.
+  def styled(output: Terminus, noColor: Optional[Text]): Boolean =
+    output == Terminus.Terminal && noColor.or(t"") == t""
+
+  def styled(output: Terminus, environment: Environment): Boolean =
+    styled(output, environment.variable(t"NO_COLOR"))
+
+  // The streams to print through: as they are where the output is styled, and otherwise with a
+  // termcap of no escape sequences, so that styled text is printed as its characters alone.
+  // (The daemon's termcap says every client is a terminal.) A `Stdio` has one termcap for both
+  // of its streams, so it is the output stream which decides for the error stream too: the
+  // errors of a command whose output is piped are plain though they go to a terminal, and those
+  // of a command whose errors alone are redirected (`2> file`) are styled like its output. The
+  // launcher does say what the error stream is (`Resident.cliError`); a `Stdio` has nowhere to
+  // put the answer.
+  //
+  // `environment` is the invocation's, never the daemon's own, which was fixed when the daemon
+  // started, by whoever started it. `ambient` and the standard subcommands print through these
+  // streams already, so only a command with an `execute` of its own need ask for them.
+  def stdio(stdio: Stdio, environment: Environment)(using resident: Resident): Stdio =
+    if styled(resident.cliOutput, environment) then stdio else plain(stdio)
+
+  // The same, for a caller with no environment to ask: by the output stream alone.
   def stdio(stdio: Stdio)(using resident: Resident): Stdio =
-    if resident.cliOutput == Terminus.Terminal then stdio else plain(stdio)
+    if styled(resident.cliOutput, Unset) then stdio else plain(stdio)
 
   def plain(stdio: Stdio): Stdio =
     val termcap0: Termcap = stdio.termcap
@@ -60,10 +82,18 @@ object Medium:
 
     Stdio(stdio.out, stdio.err, stdio.in, termcap)
 
-  // The width to print at where there is no terminal to ask: `COLUMNS`, when the environment
-  // has it, else 100; and never more than 160, as `Tool.columns` has it.
-  def columns(using Environment): Int =
+  // The width to print at: `COLUMNS`, when the invocation's environment has it; else what the
+  // terminal says of itself, where there is one to ask and its termcap has a width (one with
+  // none is unbounded); else 100; and never more than 160, past which a line of prose is hard
+  // to read. The one place the rule is written: `Tool#columns` is this.
+  def columns(termcap: Optional[Termcap])(using Environment): Int =
     val declared: Optional[Int] =
       safely(Environment.columns[Text].as[Int]).let: width => if width > 0 then width else Unset
 
-    declared.or(100).min(160)
+    val reported: Optional[Int] =
+      termcap.let(_.width).let: width => if width > 0 && width < Int.MaxValue then width else Unset
+
+    declared.or(reported).or(100).min(160)
+
+  // The same, where there is no terminal to ask.
+  def columns(using Environment): Int = columns(Unset)

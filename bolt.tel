@@ -84,6 +84,54 @@ project f pyrocosm
   subdivision 12 web
   subdivision 13 hub
   subdivision 14 cli
+    error 1 usage
+      summary  The command line is not understood: an unknown subcommand or option, or an operand which is missing or is one too many
+      source src/cli/pyrocosm.Tool.scala
+    error 2 unimplemented
+      summary  A subcommand or a feature is not implemented yet
+      source src/cli/pyrocosm.Tool.scala
+    error 3 no-web
+      summary  The tool has no web front-end to serve
+      source src/cli/pyrocosm.Tool.scala
+    error 4 not-serving
+      summary  The web front-end which was to be stopped is not being served
+      source src/cli/pyrocosm.Tool.scala
+    error 5 no-machine
+      summary  No machine of the name given is configured
+      source src/cli/pyrocosm.Tool.scala
+    error 6 no-credential
+      summary  No credential of the name given is configured, or none of its sources gives a value
+      source src/cli/pyrocosm.Tool.scala
+    error 7 install-failed
+      summary  The tab-completions or the manpage cannot be installed; a failure on account of a coded error carries that error's code
+      source src/cli/pyrocosm.Tool.scala
+      variant 1 unwritable
+        summary  no writable location is found for the manpage
+    error 8 upgrade-failed
+      summary  A newer release cannot be put in place of the running executable
+      source src/cli/pyrocosm.Tool.scala
+      variant 1 unkeyed
+        summary  the executable has no key to verify a release with, and can only be reinstalled
+      variant 2 no-executable
+        summary  the release has no executable for this platform
+      variant 3 corrupt
+        summary  the download fails, or does not have the digest the release promises
+      variant 4 unstaged
+        summary  the downloaded executable cannot be staged for the launcher
+      variant 5 unapplied
+        summary  the launcher does not apply the staged executable
+    error 9 no-upgrade
+      summary  No release newer than the running one is known
+      source src/cli/pyrocosm.Tool.scala
+    error 10 no-node
+      summary  The daemon has no node on the swarm
+      source src/cli/pyrocosm.Swarming.scala
+    error 11 crashed
+      summary  A failure which no command anticipated escapes to the backstop, a bug in the tool or a daemon out of memory; it carries the code of what escaped, where that has one
+      source src/cli/pyrocosm.Tool.scala
+    error 12 not-port
+      summary  A port is written as something which is not one: it is a whole number from 0 to 65535
+      source src/cli/pyrocosm.Tool.scala
 
   # fever
   subdivision 15 fever-core
@@ -114,12 +162,14 @@ project f pyrocosm
     error 5 unanticipated
       summary  Running a script throws what no exit status anticipates, a bug in Fever; it carries the throwable's own code, if it has one
       source src/core/fever_cli.scala
-    error 6 unimplemented
-      summary  A subcommand is not yet implemented
+    error 6 unimplemented retired
+      summary  Retired for ↯/f.14.2, which every tool reports what is not implemented with: a subcommand is not yet implemented
       source src/core/fever_cli.scala
-    error 7 usage
-      summary  The command line is not understood
+      successor /f.14.2
+    error 7 usage retired
+      summary  Retired for ↯/f.14.1, which every tool reports a command line it does not understand with: the command line is not understood
       source src/core/fever_cli.scala
+      successor /f.14.1
   subdivision 16 fever-launcher
 
   # flame
@@ -324,9 +374,10 @@ project f pyrocosm
     error 6 plugin-options
       summary  A profile cannot be used because the plugin rejects the options it amounts to; the code carries the plugin's `↯/f.21.3` variant
       source src/client/flare.Workspace.scala
-    error 7 selection
-      summary  The command line does not say what to check or assess
+    error 7 selection retired
+      summary  Retired for ↯/f.14.1, which every tool reports a command line it does not understand with: the command line does not say what to check or assess
       source src/client/flare_client.scala
+      successor /f.14.1
       variant 1 profile
         summary  the configuration defines several profiles and none is named
       variant 2 assessments
@@ -724,12 +775,14 @@ project f pyrocosm
       variant 11 no-section
         summary  no section of documents is configured
         source src/client/fuel_client.scala
-    error 4 daemon
-      summary  The daemon fails while carrying out a command; carries the code of the error which escaped, where it has one
+    error 4 daemon retired
+      summary  Retired for ↯/f.14.11, which every tool's backstop reports with: the daemon fails while carrying out a command; carries the code of the error which escaped, where it has one
       source src/client/fuel_client.scala
-    error 5 usage
-      summary  A command line is not understood
+      successor /f.14.11
+    error 5 usage retired
+      summary  Retired for ↯/f.14.1, which every tool reports a command line it does not understand with: a command line is not understood
       source src/client/fuel_client.scala
+      successor /f.14.1
       variant 1 present
         summary  `fuel present` is given no file
       variant 2 dry-run retired
@@ -848,9 +901,10 @@ project f pyrocosm
     error 11 identity
       summary  This machine's identity cannot be created for `fume listen`
       source src/client/fume_client.scala
-    error 12 unimplemented
-      summary  A subcommand is not yet implemented
+    error 12 unimplemented retired
+      summary  Retired for ↯/f.14.2, which every tool reports what is not implemented with: a subcommand is not yet implemented
       source src/client/fume_client.scala
+      successor /f.14.2
     error 13 uninvocable
       summary  A suite cannot be invoked in a JVM of its own
       source src/client/fume_client.scala
@@ -971,9 +1025,10 @@ project f pyrocosm
     error 18 unnamed-module
       summary  No module is named to build
       source src/core/fury.Building.scala
-    error 19 misused-command
-      summary  A command of the build file is given a command line it does not take: an operand, an argument it does not declare, one without its value, or a case its option does not have
+    error 19 misused-command retired
+      summary  Retired for ↯/f.14.1, which every tool reports a command line it does not understand with: a command of the build file is given a command line it does not take: an operand, an argument it does not declare, one without its value, or a case its option does not have
       source src/core/fury.Commanding.scala
+      successor /f.14.1
     error 20 unfinished-command
       summary  A command has a `run` or an `extract`, which nothing carries out yet
       source src/core/fury.Commanding.scala

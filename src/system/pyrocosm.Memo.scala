@@ -28,6 +28,23 @@ import soundness.*
 
 import filesystemBackends.javaBaseFilesystem
 
+object Memo:
+  // Because a tool runs as a daemon, parsed configurations are cached across invocations and
+  // invalidated whenever the file's modification time or size changes — so an edit is
+  // honoured by the very next command with no daemon restart. A file that fails to parse is
+  // treated (and cached) as absent rather than aborting the command; no tool requires a
+  // configuration file to exist. Reads and parses the file in two separately-scoped `safely`
+  // regions — one `Tactic` for the filesystem read, another for the TEL parse — rather than one
+  // region with a union `Tactic`: a single tactic would be captured by both the path-reader
+  // given and the TEL aggregator, which separation checking rejects as overlapping hidden
+  // capabilities.
+  private val documents: Memo[Tel] = Memo: file =>
+    safely(file.read[Data]).let: data => safely(data.read[Tel])
+
+  // The TEL document in `file`, parsed once for each time the file changes: a tool's own
+  // configuration, and the files every tool shares (`Tool`, `Machine`, `Credential`).
+  def document(file: Path on Linux): Optional[Tel] = documents(file)
+
 // A value loaded from a file and kept until the file changes: the file is stat-checked on
 // every call — one `stat` yields both the modification time and the size, so the check costs
 // one filesystem operation — and `load` is called again only when either differs. A daemon

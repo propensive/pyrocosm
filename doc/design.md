@@ -368,8 +368,14 @@ serve, if any. The tool's own subcommands, flags and tab-completions are defined
 before; `Tool.standard` wraps the dispatch and handles the standard subcommands first, falling
 through to the tool's `arguments match` otherwise:
 
+- `<name> help` prints how the tool is used: its subcommands and their options, and the exit
+  statuses it can end with. `<name> help <subcommand…>` prints the same of one subcommand, and
+  so does `--help` or `-h` straight after its words (`<name> swarm ping --help`), or first on
+  the line for the tool itself. It is the tree the manpage is written from, as a terminal shows
+  it (exoskeleton's `Help.teletype`), so the two cannot disagree.
 - `<name> about` prints the name and version, the executable, the daemon's pid and uptime, and
-  the configuration files consulted; `<name> --version` (or `-v`) prints the version alone.
+  the configuration files consulted, the user's own and the three every tool shares, each
+  marked absent when it is; `<name> --version` (or `-v`) prints the version alone.
 - `<name> install` installs the shell tab-completions and the manpage (`--force` overwrites an
   installed manpage). The manpage is generated from the same help tree the completions
   register, so it lists the standard subcommands too.
@@ -382,7 +388,35 @@ through to the tool's `arguments match` otherwise:
 
 Matching a `Subcommand` also suggests it, so the standard subcommands are tab-completed
 alongside the tool's own. `--version` is read only when the first argument is a flag, so it is
-offered for `<name> -<TAB>` without being attached to every subcommand.
+offered for `<name> -<TAB>` without being attached to every subcommand. The first words which
+are every tool's are `Tool.reserved`, made from the same list (`Tool.ui.standard`) `Tool#usage`
+prints, for a tool which lets its users name things a command line may begin with.
+
+What a command line means, and where a command prints, is the same in every tool:
+
+- **Help is not an error.** `help`, `--help` and `-h` print on standard output and end with
+  status `0`. A `--help` is the tool's only first on the line or straight after the words of a
+  subcommand: after an operand it is the operand's, so `fever script.scala --help` gives the
+  flag to the script.
+- **A mistake is a usage error.** An unknown subcommand, an option the command does not take,
+  and an operand which is missing or one too many each end with `Tool.UsageError` (`2`), said
+  on standard error in one form, `<name>: ↯/f.14.1 usage: <synopsis>`, by `Tool#misuse`; an
+  option which is not taken is named before the synopsis. Nothing is silently dropped: a
+  command gives the options it takes to `arguments.strays`, and misuses what that finds.
+- **Nothing fails silently.** A failure which escapes a command, a bug in the tool or a daemon
+  out of memory, reaches the tool's backstop, `Tool#backstop`, which every tool gives its `cli`
+  block: it is said on standard error as `<name>: ↯/f.14.11 the command failed unexpectedly:
+  <what>`, the code carrying that of the error which escaped where it has one, with the first
+  frames of where it was thrown, and the command ends with `Tool.Crashed` (`18`). A daemon
+  whose heap is exhausted says how a larger one is set (`<NAME>_JAVA_OPTIONS`) and stops, so
+  that the next command starts another.
+- **Standard output is for results.** What a command was asked for goes to standard output;
+  diagnostics, progress, usage errors and failures go to standard error, each failure after
+  the tool's name and its code (`Tool#complain`), so that a pipeline reads only results.
+- **A tool keeps its bare action.** What a tool does with no arguments is its own: Flame opens
+  a REPL, Flare checks, Fume runs the tests, and the others print their usage. A flag first on
+  the line belongs to that action, so `fume -c x.jar` is `fume run -c x.jar`; only `--version`,
+  `--help` and their short forms are every tool's there.
 
 Configuration comes from two TEL files, and `Tool` locates, parses and stat-caches both across
 daemon invocations, so an edit is honoured by the next command: the repository's
@@ -391,17 +425,98 @@ daemon invocations, so an edit is honoured by the next command: the repository's
 (`~/.config/<name>/config.tel`). Both feed the `Configurator` cascade a `Setting` reads — flag,
 then `<name>.*` property, `<NAME>_*` variable, repository file, user file — under the rules fume
 established: a setting's camelCase name is a kebab-case keyword, a bare keyword reads as
-`true`, and a repeated keyword's atoms join with `:`. Two keywords `Tool` reads itself, for a
-tool with a web front-end: `port`, and a bare `serve`, which launches the front-end when the
-daemon starts (that is, on the first real invocation, under the daemon's own monitor, so it
-outlives the client that happened to start it) and keeps it until `quit`. Two settings are the
-user's rather than a tool's, and are read last of all from
+`true`, a repeated keyword's atoms join with `:`, and a keyword with children is a block (a
+`machine`, a `credential`) and no setting's value, even a setting of the same name. Two
+keywords `Tool` reads itself, for a tool with a web front-end: `port`, and a bare `serve`, which
+launches the front-end when the daemon starts (that is, on the first real invocation, under the
+daemon's own monitor, so it outlives the client that happened to start it) and keeps it until
+`quit`. Two settings are the user's rather than a tool's, and are read last of all from
 `$XDG_CONFIG_HOME/pyrocosm/config.tel`, which every tool shares: `language`, the language the
 user reads in; and `editor-link`, the URL a place in a file is linked by (`Editor`), which a
 diagnostic's line number in a terminal is a link to. It is a template with `{path}`, `{line}`
 and `{column}` in it: `file://{path}#{line}:{column}` unless the file says otherwise, and
 `zed://file{path}:{line}:{column}` or `vscode://file{path}:{line}:{column}` for an editor with
 a scheme of its own.
+
+What a tool makes of its settings follows rules which are Pyrocosm's, so that one answer holds
+in every tool:
+
+- **A relative path is relative to where it was written.** A value from a configuration file
+  resolves against the root of the project the command runs in, whether the file is the
+  project's or the user's, so that a configuration means the same from every directory beneath
+  the root. A value from a flag, a system property or an environment variable resolves against
+  the invocation's working directory, as anything else typed there does. The cascade gives a
+  value and not its source, so `Tool#sourced(setting)` gives both (`Tool.Sourced`, with a
+  `Tool.Origin` of `Invocation`, `Project` or `User`), by asking the invocation's sources
+  apart from the files'; and `Project.resolve` takes what it gives. `Tool#path(setting,
+  project)` is the two together.
+- **A list has one source.** A list-valued setting is the list of the first source to say
+  anything of it: a flag replaces the configured list, the project's file replaces the
+  user's, and nothing is merged. The invocation writes the entries separated by `:`, and a
+  file a field for each, so that only a file's entry can have a `:` in it. `Tool#list(setting)`
+  reads one so, with where it was written, and `Tool#paths(setting, project)` resolves it.
+- **A tool's directories are `Tool`'s.** `cacheDirectory` (`$XDG_CACHE_HOME/<name>`) for what
+  can be made again, `stateDirectory` (`$XDG_STATE_HOME/<name>`) for what cannot, and
+  `runtimeDirectory` for sockets and locks, with `cachePath`, `statePath` and `runtimePath`
+  for a path beneath each; and, for a project, `projectCache(root)` and `projectState(root)`,
+  each a directory under the tool's named by the digest of the project's root. No tool
+  builds an `Xdg` path of its own, reads the user's home, or keeps what changes in the
+  repository.
+- **A service declares its settings.** A `Tool.Service` lists the `Setting`s it reads as
+  `declared`, and `standard` registers them where a flag of the tool itself can stand, so
+  each has a flag, is completed, and is in the manpage; `Tool#reader(service)` is what the
+  service reads them through, a declared one from its flag first. A setting it does not
+  declare is still read from the cascade by its name.
+- **A port is a number, or the tool says so.** `Tool.port(name, default, description)` makes a
+  port's setting and `Tool#port` reads it: what is written must be a whole number from 0 to
+  65535 (`Ports.parse`), and anything else is reported with `↯/f.14.12` (`Tool#misported`),
+  as a command line not understood if the invocation wrote it and as a configuration which is
+  not valid if a file did. A daemon's service whose port is so written is not started, and
+  every invocation says so until it is put right; no port is taken which nobody chose.
+- **The fixed ports are one table**, `Ports`, where each is defined once:
+
+  | Port | `Ports` | What listens there |
+  |---|---|---|
+  | `4319` | `flameRepl` | Flame's REPL |
+  | `8061` | `fuelPresent` | `fuel present` |
+  | `8090` | `hub` | the machine's web origin, served by the hub |
+  | `8091` | `fumeListener` | Fume's listener for other machines' runs |
+  | `8092` | `fumeMcp` | Fume's MCP server |
+  | `8093` | `gateway` | the machine's gateway onto the swarm |
+  | `8094` | `furyWork` | Fury's listener for other machines' work |
+
+  A listener for other machines' work is started only where a configuration asks for it.
+
+A command ends with an exit status which means the same in every tool. Pyrocosm owns `1`, `2`,
+`3` and `8`–`31`, each a `Status` object in `Tool`, so that the manpage's EXIT STATUS section
+lists whichever a command can end with; a tool's own are `32`–`99`, numbered from `32` in the
+order it declares them; and `130` is what a shell reports for a command which was interrupted.
+`4`–`7` are nobody's.
+
+| Status | Name | When |
+|---|---|---|
+| `0` | `Exit.Ok` | the command did what was asked |
+| `1` | `Tool.Failed` | the work found failures: tests failed, violations were found, a build did not succeed |
+| `2` | `Tool.UsageError` | the command line was not understood |
+| `3` | `Tool.Missing` | there was nothing to work on: no project, no configuration, no such file |
+| `8` | `Tool.InstallFailed` | the tab-completions or manpage could not be installed |
+| `9` | `Tool.NoUpgrade` | no newer release is available |
+| `10` | `Tool.UpgradeFailed` | the newer release could not be downloaded or staged |
+| `11` | `Tool.NoMachine` | no machine of that name is configured |
+| `12` | `Tool.RemoteFailed` | the connection to another machine could not be made |
+| `13` | `Tool.NoWeb` | the tool has no web front-end to serve |
+| `14` | `Tool.NotServing` | the web front-end was not being served |
+| `15` | `Tool.Unimplemented` | the feature is not implemented yet |
+| `16` | `Tool.NoCredential` | no credential of that name is configured |
+| `17` | `Tool.Misconfigured` | the configuration is not valid |
+| `18` | `Tool.Crashed` | the command failed unexpectedly |
+| `19`–`31` | | Pyrocosm's, for statuses to come |
+| `32`–`99` | | the tool's own |
+| `130` | `Tool.Aborted` | the command was interrupted |
+
+A tool does not declare a status for a condition which has one above, and its suite asserts
+that `Harness.statuses`, given every `Status` object the tool declares, finds nothing wrong:
+that each is within `32`–`99` and no two share a number.
 
 The version is not a constant in the code, where it drifts, but a `META-INF/pyrocosm/<name>/
 version` resource the tool's build writes: the version a release or snapshot is published as,
@@ -423,16 +538,19 @@ process, which the first tool's daemon to find none starts from its own classpat
 which ends half a minute after its last leaf has gone. The hub takes a lock beside the registry
 (`$XDG_RUNTIME_DIR/pyrocosm/swarm/hub.lock`), so two daemons starting one at once leave one, and
 registers itself in `hub.tel` (its pid, start, the port of its loopback listener, the machine's
-certificate fingerprint, and the gateway port when it holds one), written whole and moved into
-place. A leaf reads the record, links to the hub over loopback (TLS to the machine's own
-certificate, the machine's own token), and links again, after a pause which grows with each
-failure, whenever the link ends — starting a hub again if the record names none. Everything a
-leaf knows of other nodes it knows through that link, so it forgets them all when the link
-goes; and a hub passes on what a new link's snapshot teaches it, since its leaves and the
-machines linked to it learn of nodes beyond that link only through the hub. The hub's version is
-the version of the tool which started it: it has no release of its own, and the acceptances
-each end sends when a link is made are what let two builds talk. What it does is logged to
-`hub.log` beside the registry, since no invocation reaches its journal.
+certificate fingerprint, the gateway port when it holds one, and the tool which started it),
+written whole and moved into place. A leaf reads the record, links to the hub over loopback (TLS
+to the machine's own certificate, the machine's own token), and links again, after a pause which
+grows with each failure, whenever the link ends — starting a hub again if the record names none.
+Everything a leaf knows of other nodes it knows through that link, so it forgets them all when
+the link goes; and a hub passes on what a new link's snapshot teaches it, since its leaves and
+the machines linked to it learn of nodes beyond that link only through the hub. The hub's
+version is Pyrocosm's own, that of the Pyrocosm the tool which started it was built against,
+which Pyrocosm's build writes into the hub's jar as a tool's build writes the tool's
+(`META-INF/pyrocosm/pyrocosm/version`); which tool that was, and its version, is in the hub's
+record, and `<tool> about` shows both. Neither decides anything: the acceptances each end sends
+when a link is made are what let two builds talk. What it does is logged to `hub.log` beside the
+registry, since no invocation reaches its journal.
 
 **Between machines**, the hub is the machine's GATEWAY: on the machine's swarm port — 8093 by
 default; `swarm`, `swarm-port` and `swarm-token` in any tool's config, or `<tool> swarm listen`
@@ -837,25 +955,43 @@ candidate can be tried in Fume or Flame before anything is tagged. Both overwrit
   `perihelion.Channel`, `clavichord.Keypress`, whose re-export widens its cases) is imported by
   name, with the reason stated where it is not obvious.
 - `Presentable` / `exhibit`; `portray` is the fallback verb.
+- Help is asked for with `help`, `--help` or `-h`, is printed on standard output, and ends with
+  status `0`; an unknown subcommand or option is a usage error, on standard error, with status
+  `2`. Results go to standard output, and diagnostics, progress, usage errors and failures to
+  standard error. A tool keeps what it does with no arguments, and a flag first on the line
+  belongs to that.
+- A condition every tool has ends a command with one exit status, which is Pyrocosm's, in every
+  tool: the work found failures (`1`), the command line was not understood (`2`), there was
+  nothing to work on (`3`), the configuration is not valid (`17`), the command failed
+  unexpectedly (`18`). What only one tool can report is that tool's own, in `32`–`99`.
 
 ## Shared services
 
 Every tool does the same things the same way, because each is done once, in Pyrocosm, and a
 tool calls it rather than writing its own. Two modules carry what the others do not:
 `pyrocosm-system` (checked, beneath `remote`, `notes`, `swarm`, `hub` and `cli`) holds the JVM
-services — `Filing` (a file replaced whole, a scratch directory, a canonical path), `Digests`
+services — `Filing` (a file replaced whole, a scratch directory, a canonical path, a `~/`
+expanded), `Digests`
 (Blake3, of bytes, parts, trees and classpaths), `ObjectStore` (content-addressed blobs),
 `Frames` (length-prefixed records), `Runtimes` (the process's classpath under Burdock),
 `Processes` (a detached process), `Diversions` (per-thread `System.out`), `Memo` (a value
-kept until its file changes), `Shares` (data one tool publishes for the others, below) and
+kept until its file changes, and `Memo.document`, every configuration file read so), `Shares`
+(data one tool publishes for the others, below) and
 `Timing` (durations) — and `pyrocosm-harness` the plain-`java`
 runner of a tool's own suite. The `cli` module holds the rest: `ambient` (the execute wrapper
-every dispatch arm uses), `Tool.usage` (generated from the subcommands), `Tool.columns`,
-`Tool.project` (root, resolution, entries, atoms), `Tool.cacheDirectory`/`stateDirectory`/
-`runtimeDirectory`/`projectCache`, `Resources`, `Attend.until` (the wait for Ctrl+C),
+every dispatch arm uses), `Tool.stdio` (the streams it prints through), `Tool.usage` (generated
+from the subcommands), `Tool#misuse`, `unimplemented` and `complain` (a mistake or a failure, in
+one form, on standard error), `arguments.strays` (the options a command does not take),
+`Tool.reserved`, `Tool.columns`, `Tool.project` (root, resolution, entries, atoms),
+`Tool.cacheDirectory`/`stateDirectory`/`runtimeDirectory`/`projectCache`/`projectState`,
+`Tool#sourced`, `list` and `port` (a setting with where it was written), `Resources`,
+`Attend.until` (the wait for Ctrl+C),
 `Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves, with its ticker),
 and the `decodables`/`interpretables` givens. The model has `Markdowns` (the one Markdown
-conversion, with hooks), `Progress` and `Tels.headed`; the terminal `standardRendering`,
+conversion, with hooks), `Progress`, `Tels.headed` and the check of a TEL document against a
+schema the tool ships (`Tels.schema` reads the schema from the tool's resources, `Tels.faults`
+finds every fault rather than the first, and `Tels.diagnostics` says each at its line of the
+file, a fault with no place of its own at its parent's); the terminal `standardRendering`,
 `TerminalRenderer.print`, `Boards.reporter`, and `Medium`, `Frontends.console` and
 `Boards.board` (a screen or a stream, and what is shown on each); the compiler `Classpaths` and
 `Notices.diagnostics`; the notes a byte-bodied `Recordable` and the operations a census needs.
@@ -879,10 +1015,11 @@ what is small and momentary; a peer connection for what is asked of a running to
 
 The conventions the tools share, decided 2026-11-02:
 
-- **Exit statuses.** `2` and `8`–`31` are Pyrocosm's (`Tool.UsageError`, `InstallFailed`,
-  `NoUpgrade`, `UpgradeFailed`, `NoMachine`, `RemoteFailed`, `NoWeb`, `NotServing`,
-  `Unimplemented`, `NoCredential`); a tool's own are `32`–`99`; `130` is a command the user
-  interrupted.
+- **Exit statuses.** `1`, `2`, `3` and `8`–`31` are Pyrocosm's, the conditions every tool has
+  among them (`Tool.Failed`, `UsageError`, `Missing`, `Misconfigured`, `Crashed`); a tool's own
+  are `32`–`99`; `130` is a command the user interrupted (`Tool.Aborted`). The table is in "The
+  command line", above, and `Harness.statuses` is the check a tool's suite makes of its own.
+  (`1` and `3` became Pyrocosm's on 2026-12-28, when every tool's own moved into `32`–`99`.)
 - **Error codes.** Every error and diagnostic is named by a bolt code, the scheme of all of
   Propensive's projects: `↯/f.<subdivision>.<error>[.<variant>]` for Pyrocosm's and its tools',
   where each module of Pyrocosm (`Bolts.harness` 1 to `Bolts.cli` 14), then of each tool, is a
@@ -894,7 +1031,13 @@ The conventions the tools share, decided 2026-11-02:
   on account of it: a failed ping, `↯/f.10.1/f.8.1.3`. The record of what every code means is
   `bolt.tel`, at the root of this repository, which the index in propensive/bolt names.
 - **Width.** `COLUMNS` in the invocation's environment, else the terminal's own report, else
-  100; never more than 160.
+  100; never more than 160. `Medium.columns` is the rule, and `Tool#columns` is it.
+- **Plain output.** A command's output is plain, its characters alone with no escape sequences,
+  unless its output stream is a terminal and `NO_COLOR` is unset, or set to nothing, in the
+  invocation's environment (`Medium.styled`). No tool asks: `ambient` gives every command's body
+  streams which already are one or the other, the standard subcommands print through the same
+  (`Tool.stdio`), and a command with an `execute` of its own takes them from there. The error
+  stream follows the output stream, because a `Stdio` has one termcap for both.
 - **Durations.** One grammar, `<number>[ms|s|m|h|d]`, decimals allowed, a bare number being
   seconds; one rendering, the coarsest unit first down to seconds (`1h 0m 5s`), or `420ms`.
 - **Content addressing.** Blake3, as lower-case hex, everywhere: a tool's caches, `Blobs`'
@@ -907,6 +1050,6 @@ The conventions the tools share, decided 2026-11-02:
 
 Each of `Filing.canonical`, `Digests.tree`, `ObjectStore`, `Frames.split`,
 `Runtimes.classpath`, `Processes.detach`, `Diversions`, `Timing`, `Tool.atoms`,
-`Classpaths.entry`/`path`, `decodables.boolean`, `interpretables.int`/`repeated` and `Harness`
+`Classpaths.entry`/`path`, `decodables.boolean`, `interpretables.int`, `Repeated`, `arguments.operands` and `Harness`
 is the one place a Soundness-shaped operation is awaited; each has an issue in
 propensive/soundness, and goes when the operation lands.

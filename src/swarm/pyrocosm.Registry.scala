@@ -36,7 +36,9 @@ import systems.javaBaseSystem
 // the hub, and deletes it if the process it names is gone. The file is written whole and moved
 // into place, so a reader never sees half of one.
 object Registry:
-  // The hub's record.
+  // The hub's record. `version` is Pyrocosm's own, the version of the hub, and `starter` the
+  // tool whose daemon started it, with that tool's version (`fume 0.21.0`). A hub of an earlier
+  // Pyrocosm names no starter, and gave the version of the tool which started it as its own.
   case class Record
     ( tool:     Text,
       version:  Text,
@@ -44,7 +46,8 @@ object Registry:
       started:  Long,
       port:     Int,
       identity: Text,
-      gateway:  Optional[Int] ):
+      gateway:  Optional[Int],
+      starter:  Optional[Text] = Unset ):
 
     // Whether the process the record describes is still running: by its pid, and by its
     // start — a pid reused by a later process has a later start than the record says.
@@ -61,16 +64,18 @@ object Registry:
   private val lockName: String = "hub.lock"
 
   private def gatewayLine(port: Int): Text = t"\ngateway ${port.show}"
+  private def starterLine(starter: Text): Text = t"\nstarter $starter"
 
   private def line(record: Record): Text =
     val gateway: Text = record.gateway.lay(t"")(gatewayLine(_))
+    val starter: Text = record.starter.lay(t"")(starterLine(_))
 
     t"""tool ${record.tool}
 version ${record.version}
 pid ${record.pid.show}
 started ${record.started.show}
 port ${record.port.show}
-identity ${record.identity}$gateway
+identity ${record.identity}$gateway$starter
 """
 
   // Whether the process `pid` is running, and began no later than a minute after `started`.
@@ -101,7 +106,8 @@ identity ${record.identity}$gateway
           number(t"port").let: port =>
             Record
               ( tool, field(lines, t"version").or(t"unknown"), pid, started, port.toInt,
-                field(lines, t"identity").or(t""), number(t"gateway").let(_.toInt) )
+                field(lines, t"identity").or(t""), number(t"gateway").let(_.toInt),
+                field(lines, t"starter") )
 
   private def path(directory: Path on Linux): jnf.Path = jnf.Path.of(directory.encode.s).nn
 
