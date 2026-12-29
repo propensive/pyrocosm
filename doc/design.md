@@ -438,6 +438,55 @@ and `{column}` in it: `file://{path}#{line}:{column}` unless the file says other
 `zed://file{path}:{line}:{column}` or `vscode://file{path}:{line}:{column}` for an editor with
 a scheme of its own.
 
+What a tool makes of its settings follows rules which are Pyrocosm's, so that one answer holds
+in every tool:
+
+- **A relative path is relative to where it was written.** A value from a configuration file
+  resolves against the root of the project the command runs in, whether the file is the
+  project's or the user's, so that a configuration means the same from every directory beneath
+  the root. A value from a flag, a system property or an environment variable resolves against
+  the invocation's working directory, as anything else typed there does. The cascade gives a
+  value and not its source, so `Tool#sourced(setting)` gives both (`Tool.Sourced`, with a
+  `Tool.Origin` of `Invocation`, `Project` or `User`), by asking the invocation's sources
+  apart from the files'; and `Project.resolve` takes what it gives. `Tool#path(setting,
+  project)` is the two together.
+- **A list has one source.** A list-valued setting is the list of the first source to say
+  anything of it: a flag replaces the configured list, the project's file replaces the
+  user's, and nothing is merged. The invocation writes the entries separated by `:`, and a
+  file a field for each, so that only a file's entry can have a `:` in it. `Tool#list(setting)`
+  reads one so, with where it was written, and `Tool#paths(setting, project)` resolves it.
+- **A tool's directories are `Tool`'s.** `cacheDirectory` (`$XDG_CACHE_HOME/<name>`) for what
+  can be made again, `stateDirectory` (`$XDG_STATE_HOME/<name>`) for what cannot, and
+  `runtimeDirectory` for sockets and locks, with `cachePath`, `statePath` and `runtimePath`
+  for a path beneath each; and, for a project, `projectCache(root)` and `projectState(root)`,
+  each a directory under the tool's named by the digest of the project's root. No tool
+  builds an `Xdg` path of its own, reads the user's home, or keeps what changes in the
+  repository.
+- **A service declares its settings.** A `Tool.Service` lists the `Setting`s it reads as
+  `declared`, and `standard` registers them where a flag of the tool itself can stand, so
+  each has a flag, is completed, and is in the manpage; `Tool#reader(service)` is what the
+  service reads them through, a declared one from its flag first. A setting it does not
+  declare is still read from the cascade by its name.
+- **A port is a number, or the tool says so.** `Tool.port(name, default, description)` makes a
+  port's setting and `Tool#port` reads it: what is written must be a whole number from 0 to
+  65535 (`Ports.parse`), and anything else is reported with `↯/f.14.12` (`Tool#misported`),
+  as a command line not understood if the invocation wrote it and as a configuration which is
+  not valid if a file did. A daemon's service whose port is so written is not started, and
+  every invocation says so until it is put right; no port is taken which nobody chose.
+- **The fixed ports are one table**, `Ports`, where each is defined once:
+
+  | Port | `Ports` | What listens there |
+  |---|---|---|
+  | `4319` | `flameRepl` | Flame's REPL |
+  | `8061` | `fuelPresent` | `fuel present` |
+  | `8090` | `hub` | the machine's web origin, served by the hub |
+  | `8091` | `fumeListener` | Fume's listener for other machines' runs |
+  | `8092` | `fumeMcp` | Fume's MCP server |
+  | `8093` | `gateway` | the machine's gateway onto the swarm |
+  | `8094` | `furyWork` | Fury's listener for other machines' work |
+
+  A listener for other machines' work is started only where a configuration asks for it.
+
 A command ends with an exit status which means the same in every tool. Pyrocosm owns `1`, `2`,
 `3` and `8`–`31`, each a `Status` object in `Tool`, so that the manpage's EXIT STATUS section
 lists whichever a command can end with; a tool's own are `32`–`99`, numbered from `32` in the
@@ -934,7 +983,8 @@ every dispatch arm uses), `Tool.stdio` (the streams it prints through), `Tool.us
 from the subcommands), `Tool#misuse`, `unimplemented` and `complain` (a mistake or a failure, in
 one form, on standard error), `arguments.strays` (the options a command does not take),
 `Tool.reserved`, `Tool.columns`, `Tool.project` (root, resolution, entries, atoms),
-`Tool.cacheDirectory`/`stateDirectory`/`runtimeDirectory`/`projectCache`, `Resources`,
+`Tool.cacheDirectory`/`stateDirectory`/`runtimeDirectory`/`projectCache`/`projectState`,
+`Tool#sourced`, `list` and `port` (a setting with where it was written), `Resources`,
 `Attend.until` (the wait for Ctrl+C),
 `Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves, with its ticker),
 and the `decodables`/`interpretables` givens. The model has `Markdowns` (the one Markdown

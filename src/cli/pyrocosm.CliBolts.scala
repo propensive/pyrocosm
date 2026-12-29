@@ -34,8 +34,9 @@ object CliBolts:
   // implemented yet; a tool with no web front-end asked to serve one, or to stop serving one
   // it was not serving; a machine or a credential which is not configured; completions, a
   // manpage or a newer release which could not be put in place; no newer release to put there;
-  // a daemon with no node on the swarm; and a failure nothing anticipated, which escaped a
-  // command to the backstop (`Tool#backstop`).
+  // a daemon with no node on the swarm; a failure nothing anticipated, which escaped a
+  // command to the backstop (`Tool#backstop`); and a port which is written as something which
+  // is not one (`Tool#misported`).
   final val usage         = 1
   final val unimplemented = 2
   final val noWeb         = 3
@@ -47,3 +48,4 @@ object CliBolts:
   final val noUpgrade     = 9
   final val noNode        = 10
   final val crashed       = 11
+  final val notPort       = 12

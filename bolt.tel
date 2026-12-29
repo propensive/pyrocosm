@@ -129,6 +129,9 @@ project f pyrocosm
     error 11 crashed
       summary  A failure which no command anticipated escapes to the backstop, a bug in the tool or a daemon out of memory; it carries the code of what escaped, where that has one
       source src/cli/pyrocosm.Tool.scala
+    error 12 not-port
+      summary  A port is written as something which is not one: it is a whole number from 0 to 65535
+      source src/cli/pyrocosm.Tool.scala
 
   # fever
   subdivision 15 fever-core

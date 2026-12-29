@@ -357,3 +357,189 @@ object CommandTests extends Suite(m"Pyrocosm command-line tests"):
         Harness.statuses(Tool.statuses).map(_.cut(t" ").head).join(t" ")
 
       . assert(_ == Tool.statuses.map(_.code.show).join(t" "))
+
+    suite(m"Where a path was written"):
+      val root: Path on Linux = unsafely(t"/work/project".as[Path on Linux])
+      val directory: Path on Linux = unsafely(t"/work/project/src/main".as[Path on Linux])
+      val project: Tool.Project = Tool.Project(root, Unset, Unset, directory)
+
+      test(m"a path from a configuration file is under the project's root, whoever's file"):
+        ( project.resolve(Tool.Sourced(t"lib/a.jar", Tool.Origin.Project)).encode,
+          project.resolve(Tool.Sourced(t"lib/a.jar", Tool.Origin.User)).encode )
+
+      . assert(_ == (t"/work/project/lib/a.jar", t"/work/project/lib/a.jar"))
+
+      test(m"a path from the invocation is under its working directory"):
+        ( project.resolve(Tool.Sourced(t"lib/a.jar", Tool.Origin.Invocation)).encode,
+          project.resolve(Tool.Sourced(t"../a.jar", Tool.Origin.Invocation)).encode )
+
+      . assert(_ == (t"/work/project/src/main/lib/a.jar", t"/work/project/src/a.jar"))
+
+      test(m"an absolute path is itself, wherever it was written"):
+        List(Tool.Origin.Invocation, Tool.Origin.Project, Tool.Origin.User).map: origin =>
+          project.resolve(t"/opt/a.jar", origin).encode
+
+      . assert(_ == List(t"/opt/a.jar", t"/opt/a.jar", t"/opt/a.jar"))
+
+      test(m"a project with no working directory resolves everything against its root"):
+        val rootless: Tool.Project = Tool.Project(root, Unset, Unset)
+        rootless.resolve(t"a.jar", Tool.Origin.Invocation).encode
+
+      . assert(_ == t"/work/project/a.jar")
+
+      test(m"the invocation is asked before the project's file, and that before the user's"):
+        ( Tool.sourced[Text](t"a", t"b", t"c"), Tool.sourced[Text](Unset, t"b", t"c"),
+          Tool.sourced[Text](Unset, Unset, t"c"), Tool.sourced[Text](Unset, Unset, Unset) )
+
+      . assert:
+          _ == ( Tool.Sourced(t"a", Tool.Origin.Invocation),
+                 Tool.Sourced(t"b", Tool.Origin.Project), Tool.Sourced(t"c", Tool.Origin.User),
+                 Unset )
+
+    suite(m"Lists"):
+      import codepages.utf8Codepage
+
+      val entries: Text = t"classpath lib/a.jar\nclasspath http://host:8080/b.jar"
+      val text: Text = t"tel 1.0\n\n$entries\nmachine farm\n  host x\n"
+
+      val document: Tel = unsafely(text.read[Tel])
+      val root: Path on Linux = unsafely(t"/work/project".as[Path on Linux])
+      val directory: Path on Linux = unsafely(t"/work/project/src".as[Path on Linux])
+      val project: Tool.Project = Tool.Project(root, Unset, document, directory)
+
+      test(m"a file writes a field for each entry, which may have a colon in it"):
+        Tool.listed(document, t"classpath")
+
+      . assert(_ == List(t"lib/a.jar", t"http://host:8080/b.jar"))
+
+      test(m"a setting the file does not have is unset, and a block is no entry"):
+        (Tool.listed(document, t"sourcePath"), Tool.listed(document, t"machine"))
+
+      . assert(_ == (Unset, Unset))
+
+      test(m"the invocation separates its entries with colons"):
+        Tool.separated(t"x.jar::lib/y.jar:")
+
+      . assert(_ == List(t"x.jar", t"lib/y.jar"))
+
+      test(m"a flag replaces the configured list, and nothing is merged"):
+        Tool.sourced[List[Text]]
+          ( Tool.separated(t"x.jar"), Tool.listed(document, t"classpath"), Unset )
+
+      . assert(_ == Tool.Sourced(List(t"x.jar"), Tool.Origin.Invocation))
+
+      test(m"without a flag the list is the file's"):
+        Tool.sourced[List[Text]](Unset, Tool.listed(document, t"classpath"), List(t"z.jar"))
+        . let(_.origin)
+
+      . assert(_ == Tool.Origin.Project)
+
+      test(m"a list's paths are resolved by where the list was written"):
+        val flagged: Tool.Sourced[List[Text]] =
+          Tool.Sourced(List(t"x.jar", t"/opt/y.jar"), Tool.Origin.Invocation)
+
+        val filed: Tool.Sourced[List[Text]] = Tool.Sourced(List(t"lib/a.jar"), Tool.Origin.Project)
+
+        ( project.paths(flagged).map(_.encode), project.paths(filed).map(_.encode),
+          project.paths(Unset) )
+
+      . assert:
+          _ == ( List(t"/work/project/src/x.jar", t"/opt/y.jar"), List(t"/work/project/lib/a.jar"),
+                 Nil )
+
+    suite(m"Ports"):
+      import dysasymptotics.linearSize
+
+      val Listen: Tool.PortSetting =
+        Tool.port(t"listenPort", Ports.fumeListener, t"the port to listen on")
+
+      def ported(written: Optional[Text], origin: Tool.Origin): Tool.Ported =
+        Tool.Ported(Listen.setting, Listen.default, written.let(Tool.Sourced(_, origin)))
+
+      test(m"a port is a whole number from 0 to 65535"):
+        List(t"0", t"80", t"8091", t"65535").map(Ports.parse(_))
+
+      . assert(_ == List(0, 80, 8091, 65535))
+
+      test(m"anything else is not a port"):
+        List(t"", t"65536", t"-1", t"80a", t" 80", t"8e3", t"99999999999").map(Ports.parse(_))
+
+      . assert(_ == List(Unset, Unset, Unset, Unset, Unset, Unset, Unset))
+
+      test(m"no two fixed ports are one number, and Pyrocosm's own are the table's"):
+        ( Ports.all.map(_(1)).to[Set].size == Ports.all.size, Wire.port == Ports.gateway,
+          _root_.pyrocosm.pyrocosm.port == Ports.hub )
+
+      . assert(_ == (true, true, true))
+
+      test(m"a port setting has a flag of its name, and its default"):
+        (Listen.setting.name, Flag.serialize(Listen.setting.flag.name), Listen.default)
+
+      . assert(_ == (t"listenPort", t"--listen-port", 8091))
+
+      test(m"a port nothing is written for is its default, and one written is that"):
+        ( ported(Unset, Tool.Origin.Invocation).number,
+          ported(t"9000", Tool.Origin.Project).number )
+
+      . assert(_ == (8091, 9000))
+
+      test(m"a port written as something else is none, and is not the default"):
+        (ported(t"soon", Tool.Origin.Invocation).number, ported(t"soon", Tool.Origin.User).valid)
+
+      . assert(_ == (Unset, false))
+
+      test(m"a flag which is not a port is a command line not understood, named by its flag"):
+        var status: Optional[Status] = Unset
+        val lines = printed { status = demo.misported(ported(t"soon", Tool.Origin.Invocation)) }
+        (lines, status)
+
+      . assert: found =>
+          val reason: Text = t"must be a port, a whole number from 0 to 65535, and not `soon`"
+          found == ((Nil, List(t"demo: ↯/f.14.12 --listen-port $reason")), Tool.UsageError)
+
+      test(m"a file's which is not a port is a configuration not valid, named by its keyword"):
+        var status: Optional[Status] = Unset
+        val lines = printed { status = demo.misported(ported(t"80a", Tool.Origin.Project)) }
+        (lines, status)
+
+      . assert: found =>
+          val reason: Text = t"must be a port, a whole number from 0 to 65535, and not `80a`"
+          found == ((Nil, List(t"demo: ↯/f.14.12 `listen-port` $reason")), Tool.Misconfigured)
+
+    suite(m"A service's settings"):
+      val Token: Setting of Text = Setting[Text](t"listenToken", t"the secret callers present")
+
+      val listener: Tool.Service = new Tool.Service:
+        def keyword: Text = t"listen"
+        def portKeyword: Text = t"listenPort"
+        def port: Int = Ports.fumeListener
+        def serve(port: Int, settings: Text => Optional[Text])(using Monitor, Probate): Unit = ()
+        def stop(): Unit = ()
+        override def declared: List[Setting of Text] = List(Token)
+
+      test(m"a tool has the settings its services declare, and a service declares none unasked"):
+        val tool: Tool = Tool(t"demo", prose = t"A tool.", services = List(listener))
+        (tool.serviceSettings.map(_.name), demo.serviceSettings.map(_.name))
+
+      . assert(_ == (List(t"listenToken"), Nil))
+
+    suite(m"Directories"):
+      import environments.javaBaseEnvironment
+
+      test(m"a project's state is under the tool's state directory, one for each project"):
+        val one: Optional[Text] = demo.projectState(t"/work/one").let(_.encode)
+        val two: Optional[Text] = demo.projectState(t"/work/two").let(_.encode)
+        val state: Text = demo.stateDirectory.let(_.encode).or(t"")
+        (one != two, one.lay(false)(_.starts(t"$state/")), one != demo.projectCache(t"/work/one"))
+
+      . assert(_ == (true, true, true))
+
+      test(m"a path beneath one of the tool's directories is named from there"):
+        val state: Text = demo.stateDirectory.let(_.encode).or(t"")
+        val cache: Text = demo.cacheDirectory.let(_.encode).or(t"")
+
+        ( demo.statePath(t"runs").let(_.encode) == t"$state/runs",
+          demo.cachePath(t"store", t"pending").let(_.encode) == t"$cache/store/pending",
+          demo.cachePath().let(_.encode) == cache )
+
+      . assert(_ == (true, true, true))

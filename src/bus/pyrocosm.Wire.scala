@@ -260,10 +260,10 @@ object Wire:
     Channel.Codec(t"pyrocosm", Tels.Axiom.acceptance, data => data, data => data)
 
   // The tool every node presents itself as, whatever tool it is, and which the machine's hub
-  // is; and the port a machine's gateway accepts other machines on by default. 8090 to 8092
-  // are fume's.
+  // is; and the port a machine's gateway accepts other machines on by default, from the table
+  // of the fixed ports (`Ports`).
   val tool: Text = t"pyrocosm"
-  val port: Int = 8093
+  val port: Int = Ports.gateway
 
 // What one node says to another over a link. A `beat` each second is how each end of a link
 // knows the other is still there, and says how loaded it is; a `ping` is answered by a `pong`,

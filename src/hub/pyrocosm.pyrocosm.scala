@@ -44,8 +44,8 @@ object pyrocosm:
   // How long the hub outlives its last leaf, which also covers its start, before any has linked.
   val grace: Duration = 30.0*Second
 
-  // The port of the machine's web origin.
-  val port: Int = 8090
+  // The port of the machine's web origin, from the table of the fixed ports.
+  val port: Int = Ports.hub
 
   // How long a hub started by a daemon is given to register itself before another is started.
   val patience: Duration = 10.0*Second

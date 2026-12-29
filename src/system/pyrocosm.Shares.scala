@@ -60,6 +60,12 @@ object Shares:
     safely:
       Xdg.cacheHome[Path on Linux] / Name[Linux](tool) / Name[Linux](Digests.of(root).keep(12))
 
+  // What a tool keeps for the project at `root` which cannot be made again:
+  // `$XDG_STATE_HOME/<tool>/<digest>`, named as its cache is.
+  def state(tool: Text, root: Text)(using Environment): Optional[Path on Linux] =
+    safely:
+      Xdg.stateHome[Path on Linux] / Name[Linux](tool) / Name[Linux](Digests.of(root).keep(12))
+
   // The file a share is published in.
   def path(tool: Text, root: Text, name: Text)(using Environment): Optional[Path on Linux] =
     cache(tool, root).let: directory =>

@@ -47,12 +47,19 @@ object Tool:
   // called from another thread. `settings` reads any other setting the service needs, by its
   // camelCase name, through the same cascade a `Setting` uses. The web front-end is one such
   // service (`Web`); a listener for other machines (fume's remote worker) is another.
+  //
+  // A setting the service reads may be `declared`, as the `Setting` it is: its port's, or any
+  // other. A declared setting has a flag, is completed, and is in the manpage, as a tool's own
+  // settings are (`standard` registers it), and the flag is honoured by `settings`, ahead of
+  // the rest of the cascade. One which is not declared is read from the cascade alone, by its
+  // name, as before.
   trait Service:
     def keyword: Text
     def portKeyword: Text
     def port: Int
     def serve(port: Int, settings: Text => Optional[Text])(using Monitor, Probate): Unit
     def stop(): Unit
+    def declared: List[Setting of Text] = Nil
 
     // Whether the daemon runs the service whether or not a configuration asks for it: one
     // which a tool's daemons offer each other, and which is of no use unless they all do.
@@ -109,25 +116,38 @@ object Tool:
   // holding `.pyrocosm/`. Without one, the working directory is the root and there is no
   // configuration. Every path a configuration names is resolved against the root: absolute if
   // it starts with `/`, and under the root otherwise.
-  case class Project(root: Path on Linux, file: Optional[Path on Linux], config: Optional[Tel]):
-    // An entry is written by hand, so it may name the root itself (`.`), a directory above it
-    // (`../shared`), or end in a `/`: its `.`s and empty names are dropped and each `..` takes
-    // the name before it, as far as `/`, since a path is not decoded from a text which has them.
-    def resolve(entry: Text): Path on Linux =
-      val written: Text = if entry.starts(t"/") then entry else root.encode + t"/" + entry
+  //
+  // A path which is not from a configuration file is not the project's but the invocation's: a
+  // flag, a system property or an environment variable is written by whoever ran the command,
+  // where they ran it, so a relative path from one of those is resolved against `directory`,
+  // the invocation's working directory. `Tool#sourced` and `Tool#list` say which a setting's
+  // value is, and `resolve` and `paths` take what they say. A project made without a
+  // `directory` resolves everything against its root.
+  case class Project
+    ( root:      Path on Linux,
+      file:      Optional[Path on Linux],
+      config:    Optional[Tel],
+      directory: Optional[Path on Linux] = Unset ):
 
-      def recur(names: List[Text], done: List[Text]): List[Text] = names match
-        case name :: more =>
-          if name == t"" || name == t"." then recur(more, done)
-          else if name == t".." then recur(more, done.skip(1))
-          else recur(more, name :: done)
+    // A path a configuration file names, against the root.
+    def resolve(entry: Text): Path on Linux = Tool.absolute(root.encode, entry)
 
-        case _ =>
-          done.reverse
+    // A path by where it was written: against the working directory if the invocation gave it,
+    // and against the root if a configuration file did, the project's or the user's.
+    def resolve(entry: Text, origin: Origin): Path on Linux = origin match
+      case Origin.Invocation => Tool.absolute(directory.or(root).encode, entry)
+      case _                 => resolve(entry)
 
-      unsafely((t"/" + recur(written.cut(t"/"), Nil).join(t"/")).as[Path on Linux])
+    def resolve(sourced: Sourced[Text]): Path on Linux = resolve(sourced.value, sourced.origin)
 
-    // The paths a `:`-separated setting names, resolved; nothing for an unset one.
+    // The paths a list-valued setting names (`Tool#list`), each resolved by where the list was
+    // written; nothing for an unset one.
+    def paths(listed: Optional[Sourced[List[Text]]]): List[Path on Linux] =
+      listed.lay(Nil: List[Path on Linux]): (listed: Sourced[List[Text]]) =>
+        listed.value.map(resolve(_, listed.origin))
+
+    // The paths a `:`-separated setting names, resolved against the root; nothing for an unset
+    // one.
     def entries(setting: Optional[Text]): List[Path on Linux] =
       setting.lay(Nil: List[Text])(_.cut(t":")).filter(_ != t"").map(resolve(_))
 
@@ -143,6 +163,80 @@ object Tool:
   def atoms(document: Optional[Tel], keyword: Text): List[Text] =
     document.lay(Nil: List[Text]): tel =>
       tel.fields(keyword).to[List].map(_.primaryAtom).filter(_ != t"")
+
+  // An entry as an absolute path: itself if it starts with `/`, and under `base` otherwise. It
+  // is written by hand, so it may name the base itself (`.`), a directory above it
+  // (`../shared`), or end in a `/`: its `.`s and empty names are dropped and each `..` takes
+  // the name before it, as far as `/`, since a path is not decoded from a text which has them.
+  def absolute(base: Text, entry: Text): Path on Linux =
+    val written: Text = if entry.starts(t"/") then entry else base + t"/" + entry
+
+    def recur(names: List[Text], done: List[Text]): List[Text] = names match
+      case name :: more =>
+        if name == t"" || name == t"." then recur(more, done)
+        else if name == t".." then recur(more, done.skip(1))
+        else recur(more, name :: done)
+
+      case _ =>
+        done.reverse
+
+    unsafely((t"/" + recur(written.cut(t"/"), Nil).join(t"/")).as[Path on Linux])
+
+  // Where a setting's value was written: on the invocation, which is its flag, a system
+  // property or an environment variable; in the project's configuration file; or in one of the
+  // user's, their file for the tool or the one they share between the tools. The `Setting`
+  // cascade gives a value and not its source, and a relative path means a different place by
+  // which it is (`Project.resolve`), so `Tool#sourced` and `Tool#list` give both.
+  enum Origin:
+    case Invocation, Project, User
+
+  case class Sourced[value](value: value, origin: Origin)
+
+  // The first of a setting's sources to give a value, with which it was. The invocation's is
+  // ahead of the project's file, and that ahead of the user's, as in the cascade.
+  def sourced[value]
+    ( invoked: Optional[value], project: => Optional[value], user: => Optional[value] )
+  :   Optional[Sourced[value]] =
+
+    invoked.let(Sourced(_, Origin.Invocation)).or:
+      project.let(Sourced(_, Origin.Project)).or(user.let(Sourced(_, Origin.User)))
+
+  // A list-valued setting as the invocation writes one, its entries separated by `:`.
+  def separated(value: Text): List[Text] = value.cut(t":").filter(_ != t"")
+
+  // A list-valued setting as a document writes one, a field for each entry: the entries, where
+  // the document has any field of the setting's keyword, and `Unset` where it has none. A field
+  // with children is a block, and no entry.
+  def listed(document: Optional[Tel], name: Text): Optional[List[Text]] =
+    document.let: tel =>
+      val matches: List[Tel] =
+        tel.fields(name.uncamel.kebab).to[List].filter(_.childCompounds.length == 0)
+
+      if matches.nil then Unset else matches.map(_.primaryAtom).filter(_ != t"")
+
+  // A setting which is a port, with the port it is when nothing says: `Tool.port` makes one,
+  // and `Tool#port` reads it.
+  case class PortSetting(setting: Setting of Text, default: Int)
+
+  def port
+    ( name: Text, default: Int, description: Text, aliases: List[Text | Char] = Nil )
+  :   PortSetting =
+
+    PortSetting(Setting[Text](name, description, aliases), default)
+
+  // A port setting as it was read: what was written for it, and where, if anything was. Its
+  // `number` is the default where nothing was written, and `Unset` where what was written is
+  // not a port (`Ports.parse`), which whoever read it reports (`Tool#misported`) in place of
+  // going on with a port nobody chose.
+  case class Ported(setting: Setting of Text, default: Int, written: Optional[Sourced[Text]]):
+    def number: Optional[Int] =
+      written.lay[Optional[Int]](default): (written: Sourced[Text]) => Ports.parse(written.value)
+
+    def valid: Boolean = number.present
+
+  // What is said of a value which was to be a port, and is not one.
+  private[pyrocosm] def notPort(subject: Text, written: Text): Text =
+    t"$subject must be a port, a whole number from 0 to 65535, and not `$written`"
 
   // The exit statuses: `1`, `2`, `3` and `8` to `31` are Pyrocosm's, for the statuses above and
   // those to come; a tool's own are `32` to `99`, so that no tool's collides with the standard
@@ -296,6 +390,17 @@ object Tool:
     thread.setDaemon(true)
     thread.start()
 
+  // A path beneath a directory, by its names from there.
+  private def beneath(directory: Optional[Path on Linux], names: List[Text])
+  :   Optional[Path on Linux] =
+
+    names match
+      case name :: more =>
+        beneath(directory.let { directory => safely(directory / Name[Linux](name)) }, more)
+
+      case _ =>
+        directory
+
   // A configuration file's document, kept until the file changes (`Memo.document`), so that an
   // edit is honoured by the very next command with no daemon restart.
   private def document(file: Path on Linux): Optional[Tel] = Memo.document(file)
@@ -331,13 +436,8 @@ object Tool:
   // same name. The document is already resolved, so the configurator captures nothing.
   private def configurator(document: Optional[Tel]): Configurator =
     name =>
-      document.let: tel =>
-        val matches: List[Tel] =
-          tel.fields(name.uncamel.kebab).to[List].filter(_.childCompounds.length == 0)
-
-        if matches.nil then Unset else
-          val atoms = matches.map(_.primaryAtom).filter(_ != t"")
-          if atoms.nil then t"true" else atoms.join(t":")
+      listed(document, name).let: (atoms: List[Text]) =>
+        if atoms.nil then t"true" else atoms.join(t":")
 
   // What the user says once for every tool: `$XDG_CONFIG_HOME/pyrocosm/config.tel`, whether or
   // not it exists; `Unset` if the environment names no configuration home.
@@ -647,7 +747,8 @@ object Tool:
       // of the root) registers the flag too, for the manpage, but is never a present flag.
       // `--help` is registered in the same places, and read by where it stands, before any of
       // this (`flaggedHelp`): a flag is present wherever on the line it is, and a `--help`
-      // after an operand is not the tool's.
+      // after an operand is not the tool's. The settings the tool's services declare are
+      // registered there too (`declare`): they are the daemon's, and no one subcommand's.
       val help: Optional[Help] = tool.flaggedHelp
 
       arguments match
@@ -656,6 +757,7 @@ object Tool:
 
         case Argument(head) :: _ if head.starts(t"-") =>
           Tool.flagPresent(Tool.ui.HelpFlag)
+          tool.declare()
           val version: Boolean = Tool.flagPresent(Tool.ui.Version)
           if version then execute(tool.showVersion()) else dispatch
 
@@ -663,6 +765,7 @@ object Tool:
           if head == t"" then
             Tool.ui.Version()
             Tool.ui.HelpFlag()
+            tool.declare()
 
           arguments match
             case Tool.ui.About() :: _ =>
@@ -687,25 +790,27 @@ object Tool:
             case Tool.ui.Swarm() :: following =>
               following match
                 case Tool.ui.Invite() :: _ =>
-                  val port: Int =
-                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                    . or(Wire.port)
+                  val port: Tool.Ported = tool.port(Tool.ui.SwarmPort, Wire.port)
 
                   val token: Optional[Text] = configurator.read(t"swarmToken")
                   val expires: Optional[Text] = Tool.settingValue(Tool.ui.Expires)
-                  execute(tool.swarmInvite(port, token, expires))
+
+                  port.number match
+                    case number: Int => execute(tool.swarmInvite(number, token, expires))
+                    case _           => execute(tool.misported(port))
 
                 case Tool.ui.Join() :: rest =>
                   val words: List[Text] = rest.map: (argument: Argument) => argument()
                   execute(tool.swarmJoin(words))
 
                 case Tool.ui.Listen() :: _ =>
-                  val port: Int =
-                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                    . or(Wire.port)
+                  val port: Tool.Ported = tool.port(Tool.ui.SwarmPort, Wire.port)
 
                   val token: Optional[Text] = configurator.read(t"swarmToken")
-                  execute(tool.swarmListen(port, token))
+
+                  port.number match
+                    case number: Int => execute(tool.swarmListen(number, token))
+                    case _           => execute(tool.misported(port))
 
                 case Tool.ui.Connect() :: rest =>
                   val known: List[Machine] = Swarming.machines(tool, directory)
@@ -726,11 +831,11 @@ object Tool:
                   execute(tool.swarmPing(words, known))
 
                 case Tool.ui.Identity() :: _ =>
-                  val port: Int =
-                    Tool.settingValue(Tool.ui.SwarmPort).let: text => safely(text.as[Int])
-                    . or(Wire.port)
+                  val port: Tool.Ported = tool.port(Tool.ui.SwarmPort, Wire.port)
 
-                  execute(tool.swarmIdentity(port))
+                  port.number match
+                    case number: Int => execute(tool.swarmIdentity(number))
+                    case _           => execute(tool.misported(port))
 
                 case Tool.ui.Peers() :: _ =>
                   execute(tool.swarmPeers())
@@ -760,10 +865,17 @@ object Tool:
               // and is left to its dispatch. Which it is, is asked once (`Tool.serving`).
               Tool.serving(serve, arguments) match
                 case Tool.Serving.Start =>
-                  val port: Optional[Int] =
-                    Tool.settingValue(Tool.ui.Port).let: text => safely(text.as[Int])
+                  // The front-end's own port, or the one configured under a keyword of its
+                  // own, is `startServing`'s to find where nothing is written for `port`.
+                  val port: Tool.Ported = tool.port(Tool.ui.Port, 0)
+                  val written: Boolean = port.written.present
 
-                  execute(tool.startServing(port))
+                  port.number match
+                    case number: Int =>
+                      execute(tool.startServing(if written then number else Unset))
+
+                    case _ =>
+                      execute(tool.misported(port))
 
                 case Tool.Serving.Stop =>
                   execute(tool.stopServing())
@@ -796,12 +908,21 @@ object Tool:
     // only for a real invocation: never for a tab-completion or the help tree's probe. The
     // task runs under the daemon's own monitor, which the `cli` block supplies, so it outlives
     // the client that happened to start it.
+    //
+    // A service whose port is written as something which is not a port is not started, and the
+    // invocation is told so, on standard error, for as long as it is so written: a port nobody
+    // chose is not taken in its place.
     private def launch()
-      ( using cli: Cli, monitor: Monitor, configurator: Configurator, environment: Environment )
+      ( using cli:          Cli,
+              resident:     Resident,
+              monitor:      Monitor,
+              configurator: Configurator,
+              environment:  Environment,
+              interpreter:  Interpreter )
     :   Unit =
 
       cli match
-        case _: Invocation =>
+        case invocation: Invocation =>
           tool.check()
 
           // The machine's hub, started if this daemon finds none, and the daemon's node on the
@@ -820,32 +941,42 @@ object Tool:
             val wanted: Boolean = service.always || configurator.read(service.keyword).present
             val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
 
-            if wanted && Tool.serving.putIfAbsent(key, service) == null
-            then
-              val port: Int =
-                configurator.read(service.portKeyword).let: text => safely(text.as[Int])
-                . or(service.port)
+            if wanted && !Tool.serving.containsKey(key) then
+              val settings: Text -> Optional[Text] = tool.reader(service)
+              val written: Optional[Text] = settings(service.portKeyword)
 
-              // The task outlives the invocation whose configurator this reads through, and a
-              // task may retain only what is durable, so the reader is vouched pure here: a
-              // setting is read from the daemon's configuration, which outlives every client.
-              val settings: Text -> Optional[Text] =
-                scala.caps.unsafe.unsafeAssumePure: (name: Text) => configurator.read(name)
+              written.lay[Optional[Int]](service.port)(Ports.parse(_)) match
+                case port: Int =>
+                  if Tool.serving.putIfAbsent(key, service) == null then
+                    Tool.ports.put(key, port)
+                    async(service.serve(port, settings))
 
-              Tool.ports.put(key, port)
-              async(service.serve(port, settings))
+                case _ =>
+                  given Stdio = Tool.stdio(using invocation, resident)
+                  val subject: Text = t"`${service.portKeyword.uncamel.kebab}`"
+                  val reason: Text = Tool.notPort(subject, written.or(t""))
+                  val unstarted: Text = t"`${service.keyword}` was not started"
+                  tool.complain(CliBolts(CliBolts.notPort), t"$unstarted: $reason")
 
         case _ =>
           ()
 
     // Runs `service` interactively from an invocation (`<tool> serve`, `<tool> listen`), unless
     // the daemon already runs it, in which case nothing more is needed; returns when it stops.
+    // Its settings are read from the cascade alone; given `settings`, which is `reader`'s to
+    // make before the `execute` block this is called in, the flags of those it declares are
+    // read too.
     def run(service: Service, port: Int)
       ( using monitor: Monitor, probate: Probate, configurator: Configurator )
     :   Unit =
 
+      tool.run(service, port, configurator.read(_))
+
+    def run(service: Service, port: Int, settings: Text => Optional[Text])
+      ( using monitor: Monitor, probate: Probate )
+    :   Unit =
+
       val key: Text = Text(s"${tool.name.s}/${service.keyword.s}")
-      val settings: Text => Optional[Text] = configurator.read(_)
 
       if Tool.serving.putIfAbsent(key, service) == null then
         Tool.ports.put(key, port)
@@ -888,6 +1019,134 @@ object Tool:
 
     def projectCache(root: Text)(using Environment): Optional[Path on Linux] =
       Shares.cache(tool.name, root)
+
+    // What the tool keeps for a project which cannot be made again (its history, say), under
+    // the tool's state directory, named as the project's cache is: so that it is not in the
+    // repository, and two checkouts of one project never share it.
+    def projectState(root: Text)(using Environment): Optional[Path on Linux] =
+      Shares.state(tool.name, root)
+
+    // A file or a directory beneath one of the tool's directories, by its names from there:
+    // `Fume.statePath(t"runs")`, `Fury.cachePath(t"store", t"pending")`. `Unset` where the
+    // environment names no home for it, or a name cannot be a file's.
+    def cachePath(names: Text*)(using Environment): Optional[Path on Linux] =
+      Tool.beneath(tool.cacheDirectory, List(names*))
+
+    def statePath(names: Text*)(using Environment): Optional[Path on Linux] =
+      Tool.beneath(tool.stateDirectory, List(names*))
+
+    def runtimePath(names: Text*)(using Environment): Optional[Path on Linux] =
+      Tool.beneath(tool.runtimeDirectory, List(names*))
+
+    // The sources of the `Setting` cascade which are the invocation's own, and no file's: the
+    // `<name>.*` system property, then the `<NAME>_*` environment variable. A setting's flag,
+    // which is ahead of both, is read by the setting itself.
+    private def invoked(using Environment): Configurator =
+      given prefix: Configurator.Prefix = Configurator.Prefix(tool.name)
+      Configurator.properties ++ Configurator.environment
+
+    // A setting's value with where it was written (`Tool.Origin`), which the cascade does not
+    // say: the invocation's sources are asked first, and then each configuration file, in the
+    // cascade's order. This reads, and so registers, the setting, as reading it does; and like
+    // that it is done outside `execute`.
+    def sourced
+      ( setting: Setting of Text,
+        values:  Text is Discoverable = Discoverable.noSuggestions[Text] )
+      ( using cli: Cli, interpreter: Interpreter, environment: Environment )
+    :   Optional[Tool.Sourced[Text]] =
+
+      val directory: Text = cli.workingDirectory.directory()
+
+      val direct: Optional[Text] =
+        Tool.settingValue(setting, values)(using cli, interpreter, invoked)
+
+      Tool.sourced
+        ( direct,
+          Tool.configurator(tool.repoConfig(directory)).read(setting.name),
+          (Tool.configurator(tool.userConfig) ++ Tool.shared).read(setting.name) )
+
+    // A list-valued setting, with where it was written. ONE source gives the whole list, the
+    // first in the cascade to say anything: a flag replaces the list a file configures, and
+    // the project's file the user's, and nothing is merged. The invocation writes the entries
+    // separated by `:`, as `--classpath a.jar:b.jar`, and a file writes a field for each, so
+    // an entry of a file may have a `:` in it. `Unset` where no source says anything.
+    def list(setting: Setting of Text)
+      ( using cli: Cli, interpreter: Interpreter, environment: Environment )
+    :   Optional[Tool.Sourced[List[Text]]] =
+
+      val directory: Text = cli.workingDirectory.directory()
+      val direct: Optional[Text] = Tool.settingValue(setting)(using cli, interpreter, invoked)
+      val name: Text = setting.name
+
+      def shared: Optional[List[Text]] =
+        if !Tool.sharedSettings.has(name) then Unset
+        else Tool.listed(Tool.sharedFile.let(Tool.document(_)), name)
+
+      Tool.sourced
+        ( direct.let(Tool.separated(_)),
+          Tool.listed(tool.repoConfig(directory), name),
+          Tool.listed(tool.userConfig, name).or(shared) )
+
+    // The path a setting names, and the paths a list-valued one does, each resolved by where
+    // it was written (`Project.resolve`).
+    def path(setting: Setting of Text, project: Project)
+      ( using Cli, Interpreter, Environment )
+    :   Optional[Path on Linux] =
+
+      tool.sourced(setting).let(project.resolve(_))
+
+    def paths(setting: Setting of Text, project: Project)
+      ( using Cli, Interpreter, Environment )
+    :   List[Path on Linux] =
+
+      project.paths(tool.list(setting))
+
+    // A port setting as it is written, to be read outside `execute` as any setting is; inside,
+    // its `number` is the port, or is `Unset` and `misported` says why.
+    def port(setting: Setting of Text, default: Int)
+      ( using Cli, Interpreter, Environment )
+    :   Tool.Ported =
+
+      Tool.Ported(setting, default, tool.sourced(setting))
+
+    def port(port: Tool.PortSetting)(using Cli, Interpreter, Environment): Tool.Ported =
+      tool.port(port.setting, port.default)
+
+    // A port which is not one, `↯/f.14.12`: named by its flag if the invocation wrote it, which
+    // is a command line not understood, and by its keyword if a configuration file did, which
+    // is a configuration which is not valid.
+    def misported(port: Tool.Ported)(using Stdio): Tool.UsageError.type | Tool.Misconfigured.type =
+      val written: Text = port.written.let(_.value).or(t"")
+      val filed: Boolean = port.written.lay(false)(_.origin != Tool.Origin.Invocation)
+
+      val subject: Text =
+        if filed then t"`${port.setting.name.uncamel.kebab}`"
+        else Flag.serialize(port.setting.flag.name)
+
+      tool.complain(CliBolts(CliBolts.notPort), Tool.notPort(subject, written))
+      if filed then Tool.Misconfigured else Tool.UsageError
+
+    // Reads, and so registers, every setting the tool's services declare, where a flag of the
+    // tool itself can stand: so each has a flag, is completed, and is in the manpage.
+    def declare()(using Cli, Interpreter, Configurator): Unit =
+      tool.serviceSettings.each: (setting: Setting of Text) => Tool.settingValue(setting)
+
+    // What a service reads its settings through: one it declares from its flag, then the rest
+    // of the cascade; any other from the cascade, by its name. The declared ones are read now,
+    // while the invocation's command line is there to read, and the reader holds what they
+    // were. It outlives the invocation whose configurator it reads through, and a task may
+    // retain only what is durable, so it is vouched pure here: a setting is read from the
+    // daemon's configuration, which outlives every client.
+    def reader(service: Service)
+      ( using cli: Cli, interpreter: Interpreter, configurator: Configurator )
+    :   Text -> Optional[Text] =
+
+      val flagged: List[(Text, Text)] = service.declared.bind: (setting: Setting of Text) =>
+        Tool.settingValue(setting).lay(Nil: List[(Text, Text)]): (value: Text) =>
+          List((setting.name, value))
+
+      scala.caps.unsafe.unsafeAssumePure: (name: Text) =>
+        flagged.filter(_(0) == name).head.let(_(1)).or(configurator.read(name))
 
     // The cached manifest, `$XDG_CACHE_HOME/<name>/upgrade.tsv`, so that a daemon restarted
     // within a day of the last check does not fetch again.
@@ -951,7 +1210,7 @@ object Tool:
       val root: Path on Linux =
         file.let(_.parent).let(_.parent).let(_.parent).or(unsafely(directory.as[Path on Linux]))
 
-      Project(root, file, file.let(Tool.document(_)))
+      Project(root, file, file.let(Tool.document(_)), safely(directory.as[Path on Linux]))
 
     // How every tool says that something is wrong: on standard error, the tool's name, the
     // code of what is wrong, and a sentence. Usage errors, failures and diagnostics alike are
@@ -1134,7 +1393,7 @@ object Tool:
 
         val chosen: Int =
           port.or:
-            configurator.read(web.portKeyword).let { text => safely(text.as[Int]) }.or(web.port)
+            configurator.read(web.portKeyword).let(Ports.parse(_)).or(web.port)
 
         if Tool.serving.putIfAbsent(key, web) != null then
           val running: Int = Optional(Tool.ports.get(key)).or(chosen)
@@ -1608,3 +1867,7 @@ case class Tool
   // swarm's own two, which every tool has.
   def allServices: List[Tool.Service] =
     web.lay(services) { web => web :: services } + Tool.swarmServices(this)
+
+  // Every setting those services declare: what a tool adds to the options a command of its own
+  // takes (`arguments.strays`, `arguments.operands`) where it reads one of them itself.
+  def serviceSettings: List[Setting of Text] = allServices.bind(_.declared)
