@@ -230,3 +230,33 @@ object CompletionTests extends Suite(m"Pyrocosm completion tests"):
         (abandoned == Tool.Aborted, finished == Exit.Ok, unwatched == Tool.Failed)
 
       . assert(_ == (true, true, true))
+
+      // Leaving the board is how every key which leaves it, and the signal while it is on the
+      // screen, reaches the work: the watch hears of it as it hears the signal, and once.
+      test(m"a watch given a board is told when the board is left, once"):
+        given Cli = completion(List(t""))
+        val told: Atomic[Int] = Atomic(0)
+        val board: Board = Board(t"watched")
+        val watch: Attend.Watch = Attend.watch(() => told() = told() + 1, board)
+        val before: Boolean = watch.interrupted
+        board.leave()
+        board.leave()
+
+        (before, watch.interrupted, told())
+
+      . assert(_ == (false, true, 1))
+
+      test(m"the interrupt's signal tells the watch, and is accepted"):
+        val cli: Completion = completion(List(t""))
+        val told: Atomic[Int] = Atomic(0)
+        val board: Board = Board(t"watched")
+        val watch: Attend.Watch = Attend.watch(() => told() = told() + 1, board)(using cli)
+
+        val response: Signal.Response =
+          cli.dispatchSignal(profanity.Signal(profanity.Interrupt.Int))
+
+        board.leave()
+
+        (response, watch.interrupted, told())
+
+      . assert(_ == (Signal.Response.Accept, true, 1))

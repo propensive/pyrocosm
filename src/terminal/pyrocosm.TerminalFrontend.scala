@@ -186,16 +186,39 @@ extends Frontend:
           Detachable(console.stdio.in),
           console.stdio.termcap )
 
+    // The running session's spool again, for the trap below, which may keep a cell and may
+    // not keep the frontend: set while a session is on the terminal, and at no other time.
+    val live: juca.AtomicReference[Optional[Relay[Terminal.Event]]] = juca.AtomicReference(Unset)
+
+    // The terminal's own trap takes every signal there is, for as long as the invocation
+    // lasts, and puts it on its spool, where a form passes over all but a resize. A trap set
+    // later is asked first, so an interrupt would reach nothing which was watching for it
+    // (`Attend.watch`), while the session ran or after it. So the terminal is given only what
+    // is its own, and only while its session is on the terminal: a resize, or a continuing
+    // after a stop, as they come; and the interrupt, which is the user leaving, as Ctrl+C is.
+    // The launcher leaves the interrupt key with the terminal until a key is first read, so a
+    // Ctrl+C typed at a session which has read none arrives as this signal and not as a key:
+    // both leave. Every other signal, and every signal once the session is over, is for the
+    // traps set before this one.
     given consoleSession: Console = new Console:
       val stdio: Stdio = stdio0
 
       override def trap(handler: PartialFunction[profanity.Signal, Signal.Response]): Unit =
-        console.trap(handler)
+        console.trap:
+          case signal@profanity.Signal(Interrupt.Winch | Interrupt.Cont, _, _, _)
+          if live.get.nn.present =>
+            handler(signal)
+
+          case profanity.Signal(Interrupt.Int, _, _, _) if live.get.nn.present =>
+            live.get.nn.let(_.put(Keypress.Ctrl('C')))
+            Signal.Response.Accept
 
     if stopped.get then handle(Event.Closed) else interactive: terminal ?=>
       synchronized:
         spool = terminal.events
         if stopped.get then terminal.events.stop()
+
+      live.set(terminal.events)
 
       val columns = terminal.columns.or(80)
       val rows = terminal.rows.or(24)
@@ -504,6 +527,7 @@ extends Frontend:
 
             cycle()
       finally
+        live.set(Unset)
         Presence.shared.detach(interface)
         interface.cells.each(_.unbindWakes())
         synchronized { spool = Unset }
