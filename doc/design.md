@@ -986,7 +986,13 @@ one form, on standard error), `arguments.strays` (the options a command does not
 `Tool.cacheDirectory`/`stateDirectory`/`runtimeDirectory`/`projectCache`/`projectState`,
 `Tool#sourced`, `list` and `port` (a setting with where it was written), `Resources`,
 `Attend.until` (the wait for Ctrl+C),
-`Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves, with its ticker),
+`Invoker`/`GithubActions`, `WebService` (a web front-end the daemon serves: a session for every
+tab, or with `shared` one interface for them all, each session ticked by a task of its own so
+that a slow tick delays no other; `started` and `stopped` hooks, the second called once for each
+serving, by `stop` or by the serving's own end; and `prepared`, for what a serving makes once
+and its sessions share), `WebFrontend.transient` (the front-end of a page a command serves for
+itself, a presentation say: it has a `Presence` of its own, so the hub's route to the tool's
+front-end is left alone, and `bound()` says which port it took),
 and the `decodables`/`interpretables` givens. The model has `Markdowns` (the one Markdown
 conversion, with hooks), `Progress`, `Tels.headed` and the check of a TEL document against a
 schema the tool ships (`Tels.schema` reads the schema from the tool's resources, `Tels.faults`
