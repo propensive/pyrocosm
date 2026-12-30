@@ -32,9 +32,8 @@ object Ports:
   // The machine's web origin, which the hub serves every tool's front-end under.
   val hub: Int = 8090
 
-  // Where Fume's daemon accepts other machines' runs, and where it serves its MCP server.
+  // Where Fume's daemon accepts other machines' runs.
   val fumeListener: Int = 8091
-  val fumeMcp: Int = 8092
 
   // Where a machine's gateway accepts other machines onto its swarm.
   val gateway: Int = 8093
@@ -55,7 +54,6 @@ object Ports:
         t"fuel-present"  -> fuelPresent,
         t"hub"           -> hub,
         t"fume-listener" -> fumeListener,
-        t"fume-mcp"      -> fumeMcp,
         t"gateway"       -> gateway,
         t"fury-work"     -> furyWork )
 

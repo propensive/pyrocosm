@@ -512,7 +512,6 @@ in every tool:
   | `8061` | `fuelPresent` | `fuel present` |
   | `8090` | `hub` | the machine's web origin, served by the hub |
   | `8091` | `fumeListener` | Fume's listener for other machines' runs |
-  | `8092` | `fumeMcp` | Fume's MCP server |
   | `8093` | `gateway` | the machine's gateway onto the swarm |
   | `8094` | `furyWork` | Fury's listener for other machines' work |
 
@@ -1157,25 +1156,27 @@ or a document's fragments: `compile`, `probe`, `alive`, `retire`); the notes a b
 
 **Names.** Each tool keeps things of its own which a person must tell apart at a glance, and
 which its front-ends list: Flame its sessions, fume and Flare their runs, Fury its builds. Each
-is called an animal, and Pyrocosm issues the name (`Names`, in `pyrocosm-swarm`): no tool makes
-up its own, so no two things on one machine are called the same, whichever tools they belong
-to, and "otter" said to any tool, or to a person, means one thing. `Names.shared.issue(tool)`
-gives a name which is the asking process's until it gives it back (`release`) or ends;
-`claim(name, tool)` takes a name somebody chose, as a session of Flame may be given, so that it
-is issued to nothing else; `held` is every name held on the machine, with the tool and process
-holding each. The animals are those of Nomenclature's lexicon, 250 of them.
+is called an adjective and an animal, and Pyrocosm issues the name (`Names`, in
+`pyrocosm-swarm`): no tool makes up its own, so no two things on one machine are called the
+same, whichever tools they belong to, and "brave-otter" said to any tool, or to a person, means
+one thing. `Names.shared.issue(tool)` gives a name which is the asking process's until it gives
+it back (`release`) or ends; `claim(name, tool)` takes a name somebody chose, as a session of
+Flame may be given, so that it is issued to nothing else; `held` is every name held on the
+machine, with the tool and process holding each. The words are those of Nomenclature's lexicon,
+400 adjectives and 250 animals, which make a hundred thousand names.
 
-What is held is one small file, `names`, beside the hub's record, read and written under a
-lock (`names.lock`) taken for the moment that takes. It is a file and not a question put to the
-hub because a name is wanted at once, as a session or a run begins, and must be had whether or
-not the machine has a hub then; and because the names of a daemon which has ended are freed by
-its being gone, as the hub's record is, with nothing to tidy up. A name is not issued twice
-while another has never been: one never issued is chosen first, at random, and then the one
-given back longest ago, so what a name meant a moment ago is the last thing it will mean
-again. A tool gives a name back when the thing no longer appears in its lists, not when it
-finishes, so a finished run and a running build never share one. Should every animal be held
-at once, an animal with a number after it is issued. Names are the machine's: two machines
-may each have an otter, and what is shown of another machine's is shown with the machine.
+What is held is one small file, `names`, beside the hub's record, read and written under a lock
+(`names.lock`) taken for the moment that takes. It is a file and not a question put to the hub
+because a name is wanted at once, as a session or a run begins, and must be had whether or not
+the machine has a hub then; and because the names of a daemon which has ended are freed by its
+being gone, as the hub's record is, with nothing to tidy up. The two words are chosen apart, so
+that names differ in both: each is one which the fewest names now held have, and of those, one
+never issued, at random, or else the one issued longest ago. So all 250 animals are in use
+before two names share one, and all 400 adjectives, and what a name meant a moment ago is not
+soon meant again. A tool gives a name back when the thing no longer appears in its lists, not
+when it finishes, so a finished run and a running build never share one. Names are the
+machine's: two machines may each have a brave-otter, and what is shown of another machine's is
+shown with the machine.
 
 **Shares.** What one tool knows and another wants — Fuel's line about each entity of an API,
 which Flame shows beside a completion — is exchanged as a file, not a conversation: the
