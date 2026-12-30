@@ -181,6 +181,8 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
       noticed:    Boolean,
       later:      (Optional[Boolean], Optional[Counsel], Optional[Boolean]),
       published:  (Optional[Counsel], Optional[Findings]),
+      written:    (Optional[Counsel], Optional[Findings]),
+      reopened:   Optional[Counsel],
       level:      Optional[Counsel],
       again:      Optional[Counsel],
       settled:    Int,
@@ -281,6 +283,10 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
 
         service.publish(t"otter", path, Grade.Lint, 2, Unset, slice)
         val published: Optional[Liaison.Parcel] = front.next()
+        service.publish(t"otter", path, Grade.Lint, 2, Unset, Counsels.payload(slice))
+        val written: Optional[Liaison.Parcel] = front.next()
+        service.reopen(t"otter", path)
+        val reopened: Optional[Counsel] = front.message()
         service.level(t"otter", path, Grade.Parse, 2)
         val level: Optional[Counsel] = front.message()
         service.register()
@@ -323,6 +329,7 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
           ( unlinked, first, joined, events, echoed, unknown, crashed, awaited, cancelled,
             service.late, working, noticed, (answered, answer, twice),
             (published.let(_.message), published.let(_.payload).let(Counsels.findings(_))),
+            (written.let(_.message), written.let(_.payload).let(Counsels.findings(_))), reopened,
             level, again, settled, parting, (linked, service.attached), expired, tokens )
 
       test(m"nothing is said where there is no front to say it to"):
@@ -391,6 +398,16 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
         told.published
 
       . assert(_ == (publication, slice))
+
+      test(m"a slice which is written already is published as it is"):
+        told.written
+
+      . assert(_ == (publication, slice))
+
+      test(m"a tool whose copy of a text has parted from the editor's asks for it again"):
+        told.reopened
+
+      . assert(_ == Counsel.Reopen(t"otter", path))
 
       test(m"the level a document has reached is said"):
         told.level

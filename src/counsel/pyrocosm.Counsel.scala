@@ -22,9 +22,7 @@
                                                                                                   */
 package pyrocosm
 
-// Excluded from the umbrella: `Channel` (anticipation's, of a colour), which would outrank this
-// package's own, since a wildcard import beats a package member declared in another file.
-import soundness.{Channel as _, *}
+import soundness.*
 
 // The vocabulary of the language server (doc/lsp.md §4): what the front, in the hub, and the
 // tools which answer it say to each other over the channel of §3.4. Everything here is BinTEL
@@ -276,6 +274,11 @@ enum Counsel:
 
   case Notice(importance: Text, message: Text, show: Boolean)
 
+  // From a tool: its copy of a document's text is no longer the editor's, as it finds when a
+  // change's edits are not of the text it has. The front opens the document to it again,
+  // with the whole text as it then is (§3.9); until it does, the tool knows nothing of it.
+  case Reopen(session: Text, path: Text)
+
   // From a tool: something an editor was given has changed, and should be asked for again
   // (`tokens`, and later `lenses`, `hints`, `values`, `diagnostics`), for one document of a
   // session, or for all.
@@ -286,8 +289,11 @@ enum Counsel:
 
 object Counsels:
   // The derivations below need a tactic for a malformed document; a failure is an exception
-  // here, and an absent result to a caller.
-  import Channel.derivation.throwing
+  // here, and an absent result to a caller. It is vouched pure, as `Channel.derivation`'s is,
+  // which this module does not have: a derived instance must be pure where it is used under
+  // capture checking, and there the throwing strategy is a tracked capability.
+  private given throwing: [error <: Hazard] => Tactic[error] =
+    scala.caps.unsafe.unsafeAssumePure[Tactic[error]](Tactic.Throw[error]())
 
   // An enumeration with no fields is a scalar: its case's name, in kebab case, which is a
   // bare word of TEL and not the nested select a derived codec would write (§4.1, rule 5).
@@ -351,13 +357,6 @@ object Counsels:
   // The service a hub which fronts a language server advertises, with the port the tools'
   // links are made to (§3.4); a hub without it fronts none.
   val service: Text = t"counsel"
-
-  // The codec of the links, which carry documents already written, as the bus's does: the
-  // channel is given the acceptance schema, which never differs, so that it is the
-  // acceptances exchanged over a link, and not that comparison, which decide what its two
-  // ends can say.
-  lazy val codec: Channel.Codec[Data] =
-    Channel.Codec(t"pyrocosm-counsel", Tels.Axiom.acceptance, data => data, data => data)
 
   // The length of the payload a message announces, if it announces one; and the message as
   // it announces a payload of that length, or none.

@@ -427,8 +427,21 @@ object pyrocosm extends Project:
   // The vocabulary of the language server (doc/lsp.md §4): what the front, in the hub, and
   // the tools which answer it say to each other, with their derived BinTEL codecs and the
   // channel's acceptance. Unchecked, as `bus` is and for its reason: every derivation site of
-  // the vocabulary is here. `dev.propensive:pyrocosm-counsel`.
-  object counsel extends Component(model, remote), Publishing:
+  // the vocabulary is here. It depends on the model, for a finding's blocks, and on nothing
+  // which carries a message anywhere: so whatever writes an answer and never sends one — the
+  // half of Fever which is loaded beneath a compiler — may have it alone.
+  // `dev.propensive:pyrocosm-counsel`.
+  object counsel extends Component(model), Publishing:
+    def mvnDeps = Task(settings.modelDeps(deps.soundness()))
+
+    override def scalacOptions =
+      (settings.scalaOptions ++ settings.predef).filterNot: option =>
+        option == "-Ycc-new" || option == "-language:experimental.captureChecking"
+
+  // The link the vocabulary is said over (doc/lsp.md §3.4): one end of it, which the hub's port
+  // for tools and a tool's service each have. Unchecked, as `remote` is, whose sessions it is
+  // made over. `dev.propensive:pyrocosm-liaison`.
+  object liaison extends Component(counsel, remote), Publishing:
     def mvnDeps = Task(settings.busDeps(deps.soundness()))
 
     override def scalacOptions =
@@ -443,7 +456,7 @@ object pyrocosm extends Project:
 
   // The `pyrocosm` process: one per machine, the hub every tool's node is a leaf of, started by
   // the first tool's daemon from its own classpath. `dev.propensive:pyrocosm-hub`.
-  object hub extends Component(swarm, web, counsel), Publishing:
+  object hub extends Component(swarm, web, liaison), Publishing:
     def mvnDeps = Task(settings.hubDeps(deps.soundness()))
     def finalMainClass = "pyrocosm.pyrocosm"
 
@@ -473,7 +486,7 @@ object pyrocosm extends Project:
   // it keeps to the front, in the machine's hub, over which it is asked and told (doc/lsp.md
   // §3.4). A module of its own, as `mcp` is, so that a tool which contributes nothing to an
   // editor depends on none of it. `dev.propensive:pyrocosm-lsp`.
-  object lsp extends Component(cli, counsel), Publishing:
+  object lsp extends Component(cli, liaison), Publishing:
     def mvnDeps = Task(settings.cliDeps(deps.soundness()))
 
   // A tool's charts as figures of its pages, in the theme's colours and the page's label face
@@ -498,7 +511,7 @@ object pyrocosm extends Project:
       os.write.over(directory / "date", buildDate() + "\n", createFolders = true)
       super.resources() ++ Seq(PathRef(Task.dest))
 
-  object test extends Component(model, code, compiler, media, terminal, web, charts, notes, cli, mcp, lsp, remote, bus, counsel, swarm, hub, system, harness):
+  object test extends Component(model, code, compiler, media, terminal, web, charts, notes, cli, mcp, lsp, remote, bus, counsel, liaison, swarm, hub, system, harness):
     def mvnDeps = Task(settings.testDeps(deps.soundness()))
     def finalMainClass = "pyrocosm.Tests"
 
@@ -518,7 +531,7 @@ object release extends Module:
   def modules: Seq[PublishModule] =
     Seq(pyrocosm.model, pyrocosm.code, pyrocosm.compiler, pyrocosm.media, pyrocosm.terminal, pyrocosm.web,
         pyrocosm.notes, pyrocosm.cli, pyrocosm.remote, pyrocosm.script, pyrocosm.bus, pyrocosm.counsel,
-        pyrocosm.swarm,
+        pyrocosm.liaison, pyrocosm.swarm,
         pyrocosm.hub, pyrocosm.system, pyrocosm.harness, pyrocosm.mcp, pyrocosm.lsp,
         pyrocosm.charts)
 

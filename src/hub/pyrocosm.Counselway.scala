@@ -90,7 +90,7 @@ class Counselway(hub: Hub, front: Counselway.Front = Counselway.Unheeding)
 
             val listening: Peer.Listener[Data] =
               Peer.Listener[Data]
-                ( Wire.tool, hub.version, Counsels.codec, token, identity, Nil, gate ):
+                ( Wire.tool, hub.version, Liaison.codec, token, identity, Nil, gate ):
                 session => Liaison.over(session).let(attend(_)).unit
 
             listener = listening
