@@ -1062,6 +1062,17 @@ project f pyrocosm
         summary  the build file has errors
       variant 5 no-targets
         summary  no module was named to build
+    error 25 uninitialized
+      summary  A new project is not written from a template, by `fury init`
+      source src/core/fury.Initializing.scala
+      variant 1 unknown-template
+        summary  there is no template of the name given
+      variant 2 occupied
+        summary  the directory has files which do not begin with a dot, and the command was not forced
+      variant 3 overwriting
+        summary  a file of the template is in the directory already, and none is written over
+      variant 4 unwritten
+        summary  a file of the template is not in this Fury, or could not be written
 
   subdivision 34 fury-launcher
 
@@ -1145,6 +1156,8 @@ project f pyrocosm
         summary  a flag is given a value
       variant 14 size
         summary  a setting which is a size is not a whole number and K, M or G, from 64K to 4G
+      variant 15 two-compilers
+        summary  the Scala compiler is declared as both scalac and proscala
     error 7 project
       summary  A project is declared twice, or uses toolchains it cannot. Without a variant, retired after Fury 0.13.0: a project declares a host, which was ignored
       source src/core/fury.Lint.scala
