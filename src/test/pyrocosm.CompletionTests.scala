@@ -168,7 +168,7 @@ object CompletionTests extends Suite(m"Pyrocosm completion tests"):
 
       . assert(_ == (Tool.Serving.Neither, Tool.Serving.Neither))
 
-    suite(m"Completing `swarm log`"):
+    suite(m"Completing `log`"):
       test(m"the levels are offered for the value of `--log-level`"):
         (levels(t"--log-level", t""), levels(t"--follow", t"--log-level", t"w"))
 

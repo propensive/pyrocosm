@@ -52,7 +52,7 @@ import errorDiagnostics.emptyDiagnostics
 //
 // A link is kept honest by a heartbeat: each end sends a `beat` every second, and an end which
 // hears nothing for three seconds takes the link for lost, says so, and closes it; the end
-// which made the link then makes it again. Both ends log what they do, so `<tool> swarm log`
+// which made the link then makes it again. Both ends log what they do, so `<tool> log`
 // on each machine shows a message arrive and its answer return.
 //
 // The transport is Pyrocosm's, as fume's is: TLS to the machine's self-signed certificate,

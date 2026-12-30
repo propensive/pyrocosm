@@ -89,8 +89,16 @@ object pyrocosm:
   // and returns at once: a tool's node links to the hub whenever it has registered itself, so
   // nothing need wait for it. Whether a hub is registered now. `tool` and `version` are the
   // daemon's, which the hub records as what started it; its own version is Pyrocosm's.
-  def ensure(tool: Text, version: Text)(using environment: Environment): Boolean =
-    if running then true else
+  //
+  // A hub which was stopped on purpose (`stop`) is not started again by a daemon which merely
+  // finds it gone; it is by one which is `wanted`, as the daemon of a tool which has just been
+  // invoked is.
+  def ensure(tool: Text, version: Text, wanted: Boolean = false)(using environment: Environment)
+  :   Boolean =
+
+    if wanted && registry.resting then registry.rouse()
+
+    if running then true else if registry.resting then false else
       val due: Boolean = synchronized:
         val moment: Instant over Unix = now()
         val due: Boolean = spawned.lay(true)(moment - _ > patience)
@@ -99,6 +107,49 @@ object pyrocosm:
 
       if due then spawn(tool, version)
       false
+
+  // Where the hub's log is, for `<tool> hub log`.
+  def log(using Environment): Optional[Path on Linux] =
+    Registry.directory.let: directory => safely(directory / "hub.log")
+
+  // The registered hub's record, if a live one is registered.
+  def record(using Environment): Optional[Registry.Record] = registry.hub()
+
+  // Stops the machine's hub, if one is registered, and marks it stopped on purpose, so that the
+  // daemons linked to it do not start another: it is asked to end, as an interrupt asks, and
+  // waited for, for a few seconds. Its record, if there was one; the record of a hub which has
+  // gone is deleted as it is next read.
+  def stop()(using Environment): Optional[Registry.Record] =
+    registry.hub().let: record =>
+      registry.rest()
+      val found: java.util.Optional[java.lang.ProcessHandle] =
+        java.lang.ProcessHandle.of(record.pid).nn
+
+
+      if found.isPresent then
+        val handle: java.lang.ProcessHandle = found.get.nn
+        handle.destroy()
+
+        try handle.onExit.nn.get(5L, java.util.concurrent.TimeUnit.SECONDS)
+        catch case _: Exception => ()
+
+      synchronized { spawned = Unset }
+      record
+
+  // Stops the hub, if there is one, and starts another from this JVM's classpath, which is how
+  // a hub of an older Pyrocosm is replaced by this one; waits until it has registered itself,
+  // for as long as `patience`. Whether it has.
+  def restart(tool: Text, version: Text)(using Environment): Boolean =
+    stop()
+    registry.rest()
+    synchronized { spawned = now() }
+    spawn(tool, version)
+    val limit: Long = java.lang.System.currentTimeMillis + (patience.value*1000.0).toLong
+
+    while !running && java.lang.System.currentTimeMillis < limit do Thread.sleep(100L)
+
+    registry.rouse()
+    running
 
   // The classpath this JVM loaded Pyrocosm from, for the hub to be loaded from too: every jar
   // and directory of the loader of this class and its parents, where they are URL class loaders
@@ -184,7 +235,7 @@ object pyrocosm:
       else if moment - quiet > grace then lingering = false
 
   // Copies the journal to standard output, which is the log file, as it grows; the fine
-  // detail — a beat each second each way — is left out, as `swarm log` leaves it out.
+  // detail — a beat each second each way — is left out, as `log` leaves it out.
   private def transcribe()(using Monitor): Unit =
     var mark: Long = 0L
 

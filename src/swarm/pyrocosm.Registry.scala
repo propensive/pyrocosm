@@ -117,6 +117,11 @@ identity ${record.identity}$gateway$starter
   private def delete(directory: Path on Linux): Unit =
     safely(directory / "hub.tel").let(Filing.wipe(_))
 
+  // The mark that the hub was stopped on purpose (`<tool> hub stop`), beside its record: while
+  // it is there, a daemon which finds no hub starts none.
+  private def mark(directory: Path on Linux): Optional[Path on Linux] =
+    safely(directory / "hub.rest")
+
   // The record, if its process is still running; a dead one is deleted as it is found.
   private def read(directory: Path on Linux): Optional[Record] =
     safely(directory / "hub.tel").let: path =>
@@ -158,6 +163,14 @@ class Registry(directory: Optional[Path on Linux]):
   def registerHub(record: Record): Boolean = directory.lay(false)(Registry.write(_, record))
 
   def unregisterHub(): Unit = directory.let(Registry.delete(_))
+
+  // Whether the hub was stopped on purpose, and has not been wanted since; saying that it was;
+  // and saying that it is wanted again.
+  def resting: Boolean =
+    directory.let(Registry.mark(_)).lay(false)(Filing.exists(_))
+
+  def rest(): Unit = directory.let(Registry.mark(_)).let(Filing.replace(_, t"stopped\n"))
+  def rouse(): Unit = directory.let(Registry.mark(_)).let(Filing.wipe(_))
 
   // The hub's lock, if this process can take it.
   def lockHub(): Optional[java.nio.channels.FileLock] =
