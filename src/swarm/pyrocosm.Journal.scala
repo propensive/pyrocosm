@@ -29,7 +29,7 @@ import dysasymptotics.linearSize
 import eucalyptus.logFormats.textLevelLogFormat
 import timeFormats.iso8601TimeFormat
 
-// What this daemon's swarm has been doing, as `<tool> swarm log` shows it. Every notable action
+// What this daemon's swarm has been doing, as `<tool> log` shows it. Every notable action
 // the swarm takes is LOGGED — a method that does so says `logs Journal.Event` in its type, and
 // emits the typed event at the level its nature deserves — and the journal keeps what a sink
 // for it (`Journal.sink`) is sent: a listener starting, a node linking, each message sent and
@@ -299,7 +299,7 @@ object Journal:
   // The number of entries the daemon's journal keeps; older ones fall off the end.
   val limit: Int = 1000
 
-  // The daemon's own journal, which `<tool> swarm log` reads.
+  // The daemon's own journal, which `<tool> log` reads.
   val daemon: Journal = Journal(limit)
 
   // A sink which keeps every event logged where it is in scope in the daemon's journal: the

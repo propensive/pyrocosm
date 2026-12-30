@@ -86,8 +86,22 @@ extends Swarm(Wire.tool, version, () => Nil, capabilities, swarmPort):
     web0 = port
     advertise()
 
+  // What else the hub's process serves, which its advert names with the web origin: the port
+  // a tool's daemon links to so that the hub can answer for it (`Passage.service`).
+  @scala.caps.unsafe.untrackedCaptures
+  @volatile
+  private var offered: List[Service] = Nil
+
+  def offer(service: Service): Unit =
+    offered = service :: offered.filter(_.name != service.name)
+    advertise()
+
+  def withdraw(name: Text): Unit =
+    offered = offered.filter(_.name != name)
+    advertise()
+
   override def self: Advert =
-    val advert: Advert = super.self
+    val advert: Advert = super.self.copy(services = offered + super.self.services)
 
     web0.lay(advert): port =>
       val host: Text = advert.node.hosts.head.or(advert.node.machine)

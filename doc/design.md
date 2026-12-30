@@ -392,7 +392,7 @@ through to the tool's `arguments match` otherwise:
 
 - `<name> help` prints how the tool is used: its subcommands and their options, and the exit
   statuses it can end with. `<name> help <subcommand…>` prints the same of one subcommand, and
-  so does `--help` or `-h` straight after its words (`<name> swarm ping --help`), or first on
+  so does `--help` or `-h` straight after its words (`<name> hub ping --help`), or first on
   the line for the tool itself. It is the tree the manpage is written from, as a terminal shows
   it (exoskeleton's `Help.teletype`), so the two cannot disagree.
 - `<name> about` prints the name and version, the executable, the daemon's pid and uptime,
@@ -405,9 +405,14 @@ through to the tool's `arguments match` otherwise:
 - `<name> serve [--port N]` starts the web front-end in the daemon, in the background, and
   returns at once with its address; `<name> serve stop` stops it, leaving the daemon running.
 - `<name> quit` stops any web front-end the daemon serves, then the daemon itself.
-- `<name> swarm` shows the other Pyrocosm tools running, here and on other machines, and its
-  subcommands — `invite`, `join`, `listen`, `connect`, `disconnect`, `ping`, `identity`,
-  `peers`, `revoke`, `log` — join machines together (below).
+- `<name> hub` shows the machine's hub and the Pyrocosm tools running, here and on other
+  machines. What is under it is the machine's, and the same whichever tool is asked:
+  `invite`, `join`, `listen`, `connect`, `disconnect`, `ping`, `identity`, `peers` and `revoke`
+  join machines together (below); `stop` stops the hub, `restart` replaces it with one from
+  this tool's build, and `log` shows what it has logged (`--follow` goes on showing it).
+- `<name> log [--follow] [--log-level]` shows what this tool's daemon's node has been doing.
+  It is the tool's own, so it is not under `hub`, as `serve`, `quit`, `about`, `install` and
+  `upgrade` are not: each of those is about this tool's daemon or executable.
 
 Matching a `Subcommand` also suggests it, so the standard subcommands are tab-completed
 alongside the tool's own. `--version` is read only when the first argument is a flag, so it is
@@ -576,17 +581,25 @@ which Pyrocosm's build writes into the hub's jar as a tool's build writes the to
 (`META-INF/pyrocosm/pyrocosm/version`); which tool that was, and its version, is in the hub's
 record, and `<tool> about` shows both. Neither decides anything: the acceptances each end sends
 when a link is made are what let two builds talk. What it does is logged to `hub.log` beside the
-registry, since no invocation reaches its journal.
+registry, since no invocation reaches its journal; `<tool> hub log` shows it.
+
+`<tool> hub stop` asks the hub to end, as an interrupt does, and leaves a mark beside the
+record (`hub.rest`): while it is there, a leaf which finds no hub starts none, so the hub stays
+stopped though daemons are running. The next invocation of any tool removes the mark and starts
+a hub, as a first invocation does. `<tool> hub restart` stops the hub and starts one from that
+tool's build, which is how a hub of an older Pyrocosm is replaced without quitting every tool.
+While there is no hub, no front-end is reached at the machine's origin; a daemon which cannot
+reach a hub serves its own on a port of its own (below).
 
 **Between machines**, the hub is the machine's GATEWAY: on the machine's swarm port — 8093 by
-default; `swarm`, `swarm-port` and `swarm-token` in any tool's config, or `<tool> swarm listen`
+default; `swarm`, `swarm-port` and `swarm-token` in any tool's config, or `<tool> hub listen`
 — it accepts other machines, and relays what it hears on one side to the other. A leaf cannot
 listen, advertise or keep a link to another machine itself, so it asks the hub, in a `request`
 (`listen`, `unlisten`, `invite`, `connect`, `disconnect`, `status`) the hub answers with a
 `reply`; what a tool does with the files the machine shares — issuing an invitation, joining by
 one, revoking a machine — it does itself. A link to another machine is the machine's, not the
-tool's: a tool quitting does not drop it, and `<tool> swarm disconnect` does. Another machine
-joins by an invitation (`<tool> swarm invite`, one word, good for one machine until it expires,
+tool's: a tool quitting does not drop it, and `<tool> hub disconnect` does. Another machine
+joins by an invitation (`<tool> hub invite`, one word, good for one machine until it expires,
 during which the hub advertises the machine on the local network so the joiner finds it by name)
 or by a `machine` declaration and `connect`. An invitation is issued for the tool `pyrocosm`,
 and the token it grants admits its bearer to every tool's listener — fume's worker among them —
@@ -606,7 +619,7 @@ quarter-second; `Ended` at once) and may publish events of its own (`Tool`, a Bi
 at most 16 KiB, at most fifty a second). Every event carries its origin and the origin's
 sequence, by which a node acts on it once however many links bring it, and a hop count which
 bounds how far a gateway relays it. The API is `Swarm.start`/`of`, `nodes`, `activities`,
-`expose`, `publish` and `subscribe(Filter)`; `<tool> swarm log` shows the journal.
+`expose`, `publish` and `subscribe(Filter)`; `<tool> log` shows the journal.
 
 Two limits of stratiform's resolver shaped the wire: a record holding a sum does not resolve,
 so each kind of event is a `Wire` message of its own rather than an envelope holding an event;
@@ -659,21 +672,43 @@ page whose content had yet to change) and gone to when its page is confirmed; a 
 page already shown is the browser's own fragment navigation. A `Local` destination travels over
 the swarm as an external URL, as an internal one does.
 
-**One origin.** The hub serves the machine's one web origin, on 8090 (or a port of its own
-while that is taken, which it advertises either way): every tool's front-end under it at
-`/<tool>/`, reached by the port the tool's node advertises — a `WebFrontend` on port 0 takes a
-free port of its own and says so through the presence — a page at `/` naming the tools, and
-the stylesheet. A request for a tool's path is passed to the tool's server as it is, and the
-response back; a browser's socket is tunnelled to the tool's (`Portal`, in `src/hub`). Nothing
-is rendered at the hub: the tool's front-end knows its prefix (`Presence.prefix`, which the
-tool's command line sets to `/<tool>`; `WebFrontend(prefix = …)` otherwise) and names every
-path under it — `HtmlRenderer.href`, the script, the stylesheet, the wordmark, `/open` — while
-accepting a request with or without it, so a page reached through the hub and one reached
-directly on the tool's own port are the same page. The script treats only a same-origin path
-under the prefix as this application's own, and sends `locate` with the prefix stripped, so
-the application, its fallback and its purview see their own paths; the purview cookie is kept
-for the prefix's paths alone. A leaf advertises its front-end's URL as its path under the hub's
-origin, so an activity card anywhere links there.
+**One origin, and one server.** The hub serves the machine's one web origin, on 8090 (or a
+port of its own while that is taken, which it advertises either way): every tool's front-end
+under it at `/<tool>/`, a page at `/` naming the tools, and the stylesheet. It is also the
+machine's one HTTP server: a tool's daemon serves nothing itself. Its front-end, on port 0 (the
+default), is a MOUNT of the daemon (`Mount`, held by name in the process's `Presence`: `serve`
+for the front-end, `mcp` for its MCP server), and binds no port. The daemon keeps a PASSAGE to
+the hub, a link of its own beside the swarm's, to the port the hub's advert names as its
+`passage` service, and says over it what it has mounted (`Passages.attend`, which `Tool` starts
+with the node). For each request for a tool's path the hub asks the daemon, in a message of the
+passage's own (`Passage`: a method, a target, headers, then the body as raw bytes), and writes
+the daemon's answer (a status, headers, the body) to the browser; a browser's socket is opened
+at the mount, admitted or refused, and its messages passed each way as text until either end
+shuts it. Only a mount which says it has sockets is asked (`Mount.Socketed`: a front-end, for
+its pages' tabs); one asked of any other, as of an MCP server, is refused. None of it is HTTP: only the hub reads and writes that. Nothing is rendered at the
+hub either: the tool's front-end knows its prefix (`Presence.prefix`, which the tool's command
+line sets to `/<tool>`; `WebFrontend(prefix = …)` otherwise) and names every path under it —
+`HtmlRenderer.href`, the script, the stylesheet, the wordmark, `/open` — while accepting a
+request with or without it. The script treats only a same-origin path under the prefix as this
+application's own, and sends `locate` with the prefix stripped, so the application, its
+fallback and its purview see their own paths; the purview cookie is kept for the prefix's paths
+alone. A leaf advertises its front-end (as a `serve` service on port 0, while it is a mount)
+with its path under the hub's origin as its URL, so an activity card anywhere links there.
+
+Everything sent down a passage is written by one thread at each end, from a queue: a thread
+interrupted while it writes to a socket closes the socket, and a tab's pump is interrupted when
+its tab goes, which must not take every other tab and request with it. Each socket's messages
+are heard at the tool on a thread of that socket's own, in order, so that what one tab sets
+going delays neither the link nor another tab.
+
+A front-end given a port (`--port`, or `port` in a configuration) is served there, by a server
+of its own, as it always was, and so is one a command shows and takes away
+(`WebFrontend.transient`). And two builds may differ: a hub of an earlier build names no
+`passage`, or refuses the link, so the daemon tells its presence (`Presence#direct`), and
+whatever is mounted takes a free port as well, which its node advertises and that hub finds it
+by; a tool of an earlier build has no passage, so the hub passes a request for its path to the
+port its node advertises, as it is, and tunnels a browser's socket to it (`Portal.forward`,
+`Portal.tunnel`).
 
 **One MCP endpoint.** `/mcp` on the origin is every tool's at once (`Aggregator`): a client
 initialises one session there; `tools/list`, `prompts/list`, `resources/list` and
@@ -685,10 +720,12 @@ and otherwise from whichever tool answers for it; `DELETE` ends every session. T
 only which tool is which: a tool's tools are its own, and nothing of synesthesia is in the hub.
 
 A tool serves its MCP server by `McpService` (the `mcp` module, which alone depends on
-synesthesia): a service of its daemon which every daemon of the tool runs from its start, on a
-free port it says it has bound (`Tool.Service.bound`), and which its node advertises as `mcp`.
-So a tool's tools are at the origin for as long as its daemon lives, whether or not its
-front-end is served. The hub finds a tool by that service, and otherwise by its front-end, on
+synesthesia): a service of its daemon which every daemon of the tool runs from its start. On
+port 0 it binds none: it is the daemon's `mcp` mount, which the hub asks over the daemon's
+passage, as it asks the front-end; a tool which gives its server a port has it served there,
+and its node advertises that as `mcp`. So a tool's tools are at the origin for as long as its
+daemon lives, whether or not its front-end is served. The hub finds a tool's server by its
+`mcp` mount, then its front-end's mount, then its `mcp` port, then its front-end's port, on
 which an older tool mounts its server, and on which a tool still mounts it (`McpService.answer`,
 as the front-end's fallback) for an older hub, since the hub is whichever tool's daemon started
 it. A tool's own `/<tool>/mcp` is still proxied like any path.
@@ -1117,6 +1154,28 @@ the supply ends); the compiler `Classpaths`,
 the fork, in its parts: `repairs`, `reporting`, `language`, and `houseOptions`, which is all of
 them) and `CompilerSession` (a compiler held open on a thread of its own, for a REPL's lines
 or a document's fragments: `compile`, `probe`, `alive`, `retire`); the notes a byte-bodied `Recordable` and the operations a census needs.
+
+**Names.** Each tool keeps things of its own which a person must tell apart at a glance, and
+which its front-ends list: Flame its sessions, fume and Flare their runs, Fury its builds. Each
+is called an animal, and Pyrocosm issues the name (`Names`, in `pyrocosm-swarm`): no tool makes
+up its own, so no two things on one machine are called the same, whichever tools they belong
+to, and "otter" said to any tool, or to a person, means one thing. `Names.shared.issue(tool)`
+gives a name which is the asking process's until it gives it back (`release`) or ends;
+`claim(name, tool)` takes a name somebody chose, as a session of Flame may be given, so that it
+is issued to nothing else; `held` is every name held on the machine, with the tool and process
+holding each. The animals are those of Nomenclature's lexicon, 250 of them.
+
+What is held is one small file, `names`, beside the hub's record, read and written under a
+lock (`names.lock`) taken for the moment that takes. It is a file and not a question put to the
+hub because a name is wanted at once, as a session or a run begins, and must be had whether or
+not the machine has a hub then; and because the names of a daemon which has ended are freed by
+its being gone, as the hub's record is, with nothing to tidy up. A name is not issued twice
+while another has never been: one never issued is chosen first, at random, and then the one
+given back longest ago, so what a name meant a moment ago is the last thing it will mean
+again. A tool gives a name back when the thing no longer appears in its lists, not when it
+finishes, so a finished run and a running build never share one. Should every animal be held
+at once, an animal with a number after it is issued. Names are the machine's: two machines
+may each have an otter, and what is shown of another machine's is shown with the machine.
 
 **Shares.** What one tool knows and another wants — Fuel's line about each entity of an API,
 which Flame shows beside a completion — is exchanged as a file, not a conversation: the

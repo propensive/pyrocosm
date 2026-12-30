@@ -43,14 +43,23 @@ object Portal:
   // How long a browser's first message waits for the tool's socket to open.
   val patience: Duration = 5.0*Second
 
-// The machine's one web origin, which the hub serves: every tool's front-end under it, at
-// `/<tool>/`, reached by the port the tool's node advertises; a page naming the tools at `/`;
-// the stylesheet; and one MCP endpoint for every tool at `/mcp` (`Aggregator`). A request for a
-// tool's path is passed to the tool's own server as it is
-// — the tool's front-end knows its prefix, and names its paths under it — and the response
-// back; a browser's socket is tunnelled to the tool's. Nothing is rendered here: a tool's
-// pages are its own, and the hub knows only which tool is which.
-class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
+// The machine's one web origin, and its one HTTP server, which the hub serves: every tool's
+// front-end under it, at `/<tool>/`; a page naming the tools at `/`; the stylesheet; and one MCP
+// endpoint for every tool at `/mcp` (`Aggregator`). A tool's daemon serves nothing itself: a
+// request for its path is asked of it over its passage to the hub (`Passageway`), as a method,
+// a target, headers and a body, and its answer is written to the browser here; a browser's
+// socket is opened at the tool's mount, and its messages passed each way. The tool's front-end
+// knows its prefix, and names its paths under it. Nothing is rendered here: a tool's pages are
+// its own, and the hub knows only which tool is which.
+//
+// A tool of an earlier build, which has no passage, serves on a port of its own, which its node
+// advertises: a request for its path is passed to that server as it is, and a browser's socket
+// tunnelled to it, as every tool's once was.
+class Portal
+  ( hub:      Hub,
+    port:     Int,
+    theme:    WebTheme               = WebTheme.default,
+    passages: Optional[Passageway]   = Unset )
   ( using monitor: Monitor, probate: Probate, errorPage: Httpd.ErrorPage ):
 
   @volatile
@@ -65,7 +74,7 @@ class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
   private lazy val stylesheet: Text =
     PyrocosmPage(Interface(Nil, Nil), HtmlRenderer(), theme).css.show
 
-  private val aggregator: Aggregator = Aggregator(hub, hub.version)
+  private val aggregator: Aggregator = Aggregator(hub, hub.version, passages)
 
   // The headers which describe one hop, not the message, which a proxy does not pass on; nor
   // the framing of a body, which each hop writes for itself.
@@ -122,13 +131,24 @@ class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
           case _ =>
             val tool: Text = path.cut(t"/").at(Sec).or(t"")
 
-            upstream(tool) match
-              case port: Int =>
-                if websocket(request0) then tunnel(tool, port, request0)
-                else forward(tool, port, request0)
+            val passed: Optional[Passageway] =
+              passages.let: passages =>
+                if passages.arrived(tool, Mount.served) then passages else Unset
 
-              case _ =>
-                Http.Response(Http.NotFound)(t"No tool named $tool is running on this machine")
+              . or(Unset)
+
+            passed match
+              case passages: Passageway =>
+                if websocket(request0) then socket(passages, tool, request0)
+                else relay(passages, tool, request0)
+
+              case _ => upstream(tool) match
+                case port: Int =>
+                  if websocket(request0) then tunnel(tool, port, request0)
+                  else forward(tool, port, request0)
+
+                case _ =>
+                  Http.Response(Http.NotFound)(t"No tool named $tool is running on this machine")
 
     service = started
     bound = started.let(_.port)
@@ -139,7 +159,53 @@ class Portal(hub: Hub, port: Int, theme: WebTheme = WebTheme.default)
     service = Unset
     bound = Unset
 
-  // A request passed to the tool's server, and its response passed back, whole.
+  // A request asked of the tool's front-end over its passage, and its answer written back.
+  private def relay(passages: Passageway, tool: Text, request: Http.Request): Http.Response =
+    val asked: Mount.Request = Mounts.asked(request, Loopback.bounded(request))
+    val failure: Text = t"The $tool front-end did not answer"
+
+    passages.ask(tool, Mount.served, asked).lay(Http.Response(Http.BadGateway)(failure)):
+      Mounts.answer(_)
+
+  // A browser's socket, opened at the tool's front-end over its passage: what the browser
+  // sends is told to the tool, what the tool says is sent to the browser, and either end
+  // closing closes the other. The tool admits the socket before the browser is answered, so
+  // what it says first waits for the browser's channel, which is made with the answer.
+  private def socket(passages: Passageway, tool: Text, request: Http.Request): Http.Response =
+    def keyless: Http.Response = Http.Response(Http.BadRequest)(t"No Sec-WebSocket-Key")
+    def unsessioned: Http.Response = Http.Response(Http.NotFound)(t"No session")
+
+    safely(Websocket.key(request)).lay(keyless): key =>
+      val channel: Promise[perihelion.Websocket.Channel] = Promise()
+
+      val browser: Mount.Socket = new Mount.Socket:
+        def send(text: Text): Unit =
+          safely(channel.await(Portal.patience)).let(_.send(Message.Text(text)))
+
+        def close(): Unit = safely(channel.await(Portal.patience)).let: channel =>
+          safely(channel.close())
+
+      val asked: Mount.Request = Mounts.asked(request, soundness.Data())
+
+      passages.open(tool, Mount.served, asked, browser).lay(unsessioned): listener =>
+        val handler: (state: Unit) ?=> Message => coaxial.Control[Unit] = message =>
+          message match
+            case Message.Text(payload) => listener.receive(payload)
+            case _                     => ()
+
+          coaxial.Control.Continue(())
+
+        val websocket: Websocket[Message, Unit] = Websocket(request, key, (), identity, handler)
+        channel.offer(websocket.channel)
+
+        // The browser going is told to the tool, which forgets the tab.
+        async:
+          safely(websocket.task.await())
+          listener.closed()
+
+        websocket
+
+  // A request passed to the server of a tool which has one, and its response passed back, whole.
   private def forward(tool: Text, port: Int, request: Http.Request): Http.Response =
     val body: Data = Loopback.bounded(request)
     val headers: List[Http.Header] = request.textHeaders.filter(endToEnd(_))

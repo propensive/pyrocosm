@@ -115,8 +115,35 @@ object McpTests extends Suite(m"Pyrocosm MCP tests"):
 
       . assert(_ == (t"mcp", 0, true, Unset))
 
-      val served: Served = supervise:
+      // On the port 0 the service binds none: it is a mount of the process, which the machine's
+      // hub answers for, and which answers a request for its path as its own server would.
+      val mounted: (Boolean, Boolean, Optional[Text], Boolean) = supervise:
+        val before: Boolean = Presence.shared.mounted(Mount.mcp).absent
         async(service.serve(0, _ => Unset))
+        await(50)(Presence.shared.mounted(Mount.mcp).present)
+
+        val headers: List[(Text, Text)] =
+          List
+            ( (t"content-type", t"application/json"),
+              (t"accept", t"application/json, text/event-stream") )
+
+        val asked: Mount.Request = Mount.Request(t"POST", t"/mcp", headers, initialize.in[Data])
+
+        val answered: Optional[Text] =
+          Presence.shared.mounted(Mount.mcp).let(_.answer(asked)).let(_.body.utf8)
+
+        val unbound: Boolean = service.bound.absent
+        service.stop()
+        await(50)(Presence.shared.mounted(Mount.mcp).absent)
+        (before, unbound, answered, Presence.shared.mounted(Mount.mcp).absent)
+
+      test(m"asked for port 0, it binds none, and is mounted for the hub to answer for"):
+        (mounted(0), mounted(1), mounted(2).let(_.contains(t"protocolVersion")), mounted(3))
+
+      . assert(_ == (true, true, true, true))
+
+      val served: Served = supervise:
+        async(service.serve(Port[Tcp]().number, _ => Unset))
         await(50)(service.bound.present)
         val port: Int = service.bound.or(0)
 
@@ -149,7 +176,7 @@ object McpTests extends Suite(m"Pyrocosm MCP tests"):
 
         Served(port != 0, session.present, tools, greeted, notes, missing, service.bound.absent)
 
-      test(m"asked for port 0, it binds a free port and says which"):
+      test(m"given a port, it serves there and says which"):
         served.bound
 
       . assert(_ == true)

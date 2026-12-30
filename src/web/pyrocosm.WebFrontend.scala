@@ -338,14 +338,15 @@ extends pyrocosm.Frontend:
     @volatile
     private var closed: Boolean = false
 
-    // A tab: its channel, pumped by a thread of its own. A socket's conduit is bounded, and a
+    // A tab: what sends to its socket, pumped by a thread of its own. A socket's conduit is
+    // bounded, whether it is this front-end's own or the hub's, reached over a passage, and a
     // tab that dies without closing (a killed browser, a dropped network) stops draining it,
     // after which `send` blocks for good; pumped from the session's own thread, one such tab
     // would stall every patch to every tab. So the session only ever offers a patch to the
     // tab's queue, and a queue that fills — the pump is stuck — or a tab that has stopped
     // pinging is dropped. A stuck pump is abandoned rather than stopped: `Channel.stop`
     // takes the lock its blocked `send` holds.
-    private class Tab(channel: Channel):
+    private class Tab(send: Text -> Unit):
       private val queue: juc.LinkedBlockingQueue[Text] =
         juc.LinkedBlockingQueue(WebFrontend.backlog)
 
@@ -359,7 +360,7 @@ extends pyrocosm.Frontend:
 
       private val pump: Thread = Thread(new Runnable:
         def run(): Unit =
-          try while !gone do channel.send(Message.Text(queue.take().nn))
+          try while !gone do send(queue.take().nn)
           catch case _: Exception => ()
           finally gone = true)
 
@@ -590,7 +591,7 @@ extends pyrocosm.Frontend:
           case _ =>
             ()
 
-    def attach(connection: Int, channel: Channel): Unit = tabs.put(connection, Tab(channel))
+    def attach(connection: Int, send: Text -> Unit): Unit = tabs.put(connection, Tab(send))
 
     // A tab has gone (it refused a patch, or fell silent); a per-page session ends once none is
     // left for the grace period. A tab that leaves silently is noticed at the next patch.
@@ -692,136 +693,201 @@ extends pyrocosm.Frontend:
     request.textHeaders.exists: header =>
       header.key.lower == t"accept" && header.value.contains(t"text/html")
 
+  // The answer to any request but a socket's: a page, the script, a stylesheet, a link from
+  // another tool's card, or the fallback's. The request is whole, however it came: read from
+  // this front-end's own server, or passed by the machine's hub.
+  private def respond(request0: Http.Request): Http.Response =
+    val target: Text = strip(request0.target)
+    val path: Text = target.cut(t"?").at(Prim).or(t"/")
+
+    // What a request for a session none has is answered with.
+    def unsessioned: Http.Response = Http.Response(Http.NotFound)(t"No session")
+
+    // The page at a path: the session is told where it is before the page is rendered, so
+    // that the first paint shows the right content, and the browser's own scroll to a
+    // fragment finds its target.
+    def header(name: Text): Optional[Text] =
+      request0.textHeaders.seek(_.key.lower == name).let(_.value)
+
+    def reader: Audience = audience(header(t"cookie"), header(t"accept-language"))
+
+    def page(path: Text): Http.Response =
+      val reader0: Audience = reader
+
+      sessionFor(target, fresh = true, reader0).lay(unsessioned): session =>
+        session.audience = reader0
+        session.adopt(header(t"cookie"))
+        session.locate(path)
+        val html: Text = t"<!DOCTYPE html>${session.page.markup.show}"
+
+        Http.Ok
+          ( List(Http.Header(t"content-type", t"text/html; charset=utf-8")),
+            Http.Body.Fixed(html.in[Data]) )
+
+    path match
+      // A link from another tool's card: presses the activity's action here, and sends the
+      // browser to the page which shows it — the shared one, or the session's own.
+      case t"/open" =>
+        val query: Text = target.cut(t"?").at(Sec).or(t"")
+
+        val id: Optional[Text] =
+          query.cut(t"&").seek(_.starts(t"activity=")).let(_.skip(t"activity=".length))
+
+        def unknown: Http.Response = Http.Response(Http.NotFound)(t"No such activity")
+
+        id.let(locate(_)).lay(unknown): (session, action) =>
+          session.press(action)
+
+          val target: Text =
+            if shared.present then t"$served/" else t"$served/?session=${session.id}"
+
+          Http.Response(Http.SeeOther, location = target)()
+
+      case t"/" | t"/index.html" => page(t"/")
+
+      case t"/pyrocosm.js" =>
+        Http.Ok
+          ( List(Http.Header(t"content-type", t"text/javascript; charset=utf-8")),
+            Http.Body.Fixed(WebFrontend.script.in[Data]) )
+
+      case t"/pyrocosm.css" =>
+        Http.Ok
+          ( List(Http.Header(t"content-type", t"text/css; charset=utf-8")),
+            Http.Body.Fixed(stylesheet.in[Data]) )
+
+      // The application's own sheet, where it has one, which its pages link after
+      // Pyrocosm's.
+      case t"/styles.css" if styles.present =>
+        Http.Ok
+          ( List(Http.Header(t"content-type", t"text/css; charset=utf-8")),
+            Http.Body.Fixed(styles.or(t"").in[Data]) )
+
+      case t"/scripts.js" if scripts.present =>
+        Http.Ok
+          ( List(Http.Header(t"content-type", t"text/javascript; charset=utf-8")),
+            Http.Body.Fixed(scripts.or(t"").in[Data]) )
+
+      case t"/config" =>
+        Http.Ok
+          ( List(Http.Header(t"content-type", t"text/html; charset=utf-8")),
+            Http.Body.Fixed(configuration(reader).in[Data]) )
+
+      // A socket is opened by `connect`, for whoever carries it: this path, asked for as a
+      // page, is no request for one.
+      case t"/socket" =>
+        Http.Response(Http.BadRequest)(t"Not a socket")
+
+      // Any other path is the fallback's; declined, it is a page of the application if a
+      // browser is navigating to it (which the `Accept` header says), as a local destination
+      // which was bookmarked, or reloaded, or opened in a new tab. What is not a page is for
+      // the application to say, in the content it shows. A request for anything else — a
+      // favicon, a crawler — is not found, and opens no session.
+      case _ =>
+        // The fallback sees the application's own path too; the copy is vouched pure as the
+        // original was.
+        val request1: Http.Request =
+          if target == request0.target then request0
+          else
+            caps.unsafe.unsafeAssumePure:
+              Http.Request
+                ( request0.method,
+                  request0.version,
+                  request0.host,
+                  target,
+                  request0.textHeaders,
+                  request0.body )
+
+        fallback(request1).or:
+          if navigating(request0) then page(path) else Http.Response(Http.NotFound)(t"Not found")
+
+  // A tab's socket, for the session its target names: the number the tab is known by, once the
+  // session has been told how to send to it. Nothing, where the target names no session.
+  private def connect(target: Text, send: Text -> Unit): Optional[(Session, Int)] =
+    sessionFor(strip(target), fresh = false).let: session =>
+      val id: Int = counter.incrementAndGet()
+      session.attach(id, send)
+      (session, id)
+
+  // This front-end as the hub reaches it, with no server of its own: a request is answered as
+  // one read from a socket would be, and a browser's socket is a tab of the session it names,
+  // heard until the browser goes. It lives as long as the front-end serves, and is vouched
+  // pure, as the front-end is.
+  private val mount: Mount = caps.unsafe.unsafeAssumePure:
+    new Mount.Socketed:
+      def answer(request: Mount.Request): Mount.Response =
+        Mounts.response(respond(Mounts.request(request)))
+
+      def open(request: Mount.Request, socket: Mount.Socket): Optional[Mount.Listener] =
+        val send: Text -> Unit = caps.unsafe.unsafeAssumePure((text: Text) => socket.send(text))
+
+        // The listener lives as long as the tab, and is vouched pure as the session is.
+        def listener(session: Session, id: Int): Mount.Listener =
+          caps.unsafe.unsafeAssumePure:
+            new Mount.Listener:
+              def receive(text: Text): Unit = session.receive(id, text)
+              def closed(): Unit = session.detach(id)
+
+        connect(request.target, send).let(listener(_, _))
+
+  // Whether the front-end is served by the machine's hub, with no server of its own: one on
+  // port 0 under the presence's prefix. One given a port is served there, and one given a
+  // prefix of its own (`transient`) is at the root of an origin of its own.
+  private def mounting: Boolean = port == 0 && prefix.absent
+
   private def serving(): Unit =
+    if !mounting then direct() else
+      presence.mount(Mount.served, mount)
+
+      try
+        // Until it is stopped; or until the hub turns out to be one which reaches a front-end
+        // by its port alone, when it is served on one as well.
+        while !presence.direct() && !stopped.await(250L, juc.TimeUnit.MILLISECONDS) do ()
+        if stopped.getCount > 0L then direct() else binding.offer(Unset)
+      finally
+        presence.unmount(Mount.served)
+        sessions.values.nn.forEach: session => session.nn.close()
+        shared = Unset
+        opener = null
+        binding.offer(Unset)
+
+  // Serves on a port of the front-end's own, until it is stopped.
+  private def direct(): Unit =
     listening = if port == 0 then Port[Tcp]().number else port
     presence.web() = listening
 
     def answer(using connection: Http.Connection): Http.Response^{connection} =
-      val target: Text = strip(request.target)
-      val path: Text = target.cut(t"?").at(Prim).or(t"/")
+      val request0: Http.Request = caps.unsafe.unsafeAssumePure(summon[Http.Request])
+      val target: Text = strip(request0.target)
 
-      // What a request for a session none has is answered with.
-      def unsessioned: Http.Response = Http.Response(Http.NotFound)(t"No session")
+      if target.cut(t"?").at(Prim).or(t"/") != t"/socket" then respond(request0) else
+        // The key is the client's to send: a request to upgrade without one is a bad request.
+        def keyless: Http.Response = Http.Response(Http.BadRequest)(t"No Sec-WebSocket-Key")
+        def unsessioned: Http.Response = Http.Response(Http.NotFound)(t"No session")
 
-      // The page at a path: the session is told where it is before the page is rendered, so
-      // that the first paint shows the right content, and the browser's own scroll to a
-      // fragment finds its target.
-      def header(name: Text): Optional[Text] =
-        request.textHeaders.seek(_.key.lower == name).let(_.value)
+        sessionFor(target, fresh = false).lay(unsessioned): session =>
+          safely(Websocket.key(request0)).lay(keyless): (key: Text) =>
+            Http.Response:
+              val id = counter.incrementAndGet()
 
-      def reader: Audience = audience(header(t"cookie"), header(t"accept-language"))
+              // As flame's web front-end: the handler is vouched pure, the request sealed, and
+              // the websocket's tracked captures discarded so it can be the response body.
+              val handler: Message -> coaxial.Control[Unit] =
+                caps.unsafe.unsafeAssumePure: (message: Message) =>
+                  message match
+                    case Message.Text(payload) => session.receive(id, payload)
+                    case _                     => ()
 
-      def page(path: Text): Http.Response =
-        val reader0: Audience = reader
+                  coaxial.Control.Continue(())
 
-        sessionFor(target, fresh = true, reader0).lay(unsessioned): session =>
-          session.audience = reader0
-          session.adopt(header(t"cookie"))
-          session.locate(path)
-          val html: Text = t"<!DOCTYPE html>${session.page.markup.show}"
+              val handle0: (state: Unit) ?=> Message -> coaxial.Control[Unit] = handler
+              val ws = Websocket(request0, key, (), (message: Message) => message, handle0)
+              val channel: Channel = caps.unsafe.unsafeAssumePure(ws.channel)
 
-          Http.Ok
-            ( List(Http.Header(t"content-type", t"text/html; charset=utf-8")),
-              Http.Body.Fixed(html.in[Data]) )
+              val send: Text -> Unit =
+                caps.unsafe.unsafeAssumePure((text: Text) => channel.send(Message.Text(text)))
 
-      path match
-        // A link from another tool's card: presses the activity's action here, and sends the
-        // browser to the page which shows it — the shared one, or the session's own.
-        case t"/open" =>
-          val query: Text = target.cut(t"?").at(Sec).or(t"")
-
-          val id: Optional[Text] =
-            query.cut(t"&").seek(_.starts(t"activity=")).let(_.skip(t"activity=".length))
-
-          def unknown: Http.Response = Http.Response(Http.NotFound)(t"No such activity")
-
-          id.let(locate(_)).lay(unknown): (session, action) =>
-            session.press(action)
-
-            val target: Text =
-              if shared.present then t"$served/" else t"$served/?session=${session.id}"
-
-            Http.Response(Http.SeeOther, location = target)()
-
-        case t"/" | t"/index.html" => page(t"/")
-
-        case t"/pyrocosm.js" =>
-          Http.Ok
-            ( List(Http.Header(t"content-type", t"text/javascript; charset=utf-8")),
-              Http.Body.Fixed(WebFrontend.script.in[Data]) )
-
-        case t"/pyrocosm.css" =>
-          Http.Ok
-            ( List(Http.Header(t"content-type", t"text/css; charset=utf-8")),
-              Http.Body.Fixed(stylesheet.in[Data]) )
-
-        // The application's own sheet, where it has one, which its pages link after
-        // Pyrocosm's.
-        case t"/styles.css" if styles.present =>
-          Http.Ok
-            ( List(Http.Header(t"content-type", t"text/css; charset=utf-8")),
-              Http.Body.Fixed(styles.or(t"").in[Data]) )
-
-        case t"/scripts.js" if scripts.present =>
-          Http.Ok
-            ( List(Http.Header(t"content-type", t"text/javascript; charset=utf-8")),
-              Http.Body.Fixed(scripts.or(t"").in[Data]) )
-
-        case t"/config" =>
-          Http.Ok
-            ( List(Http.Header(t"content-type", t"text/html; charset=utf-8")),
-              Http.Body.Fixed(configuration(reader).in[Data]) )
-
-        case t"/socket" =>
-          sessionFor(target, fresh = false).lay(unsessioned): session =>
-            val request0: Http.Request = caps.unsafe.unsafeAssumePure(summon[Http.Request])
-
-            // The key is the client's to send: a request to upgrade without one is a bad request.
-            def keyless: Http.Response = Http.Response(Http.BadRequest)(t"No Sec-WebSocket-Key")
-
-            safely(Websocket.key(request0)).lay(keyless): (key: Text) =>
-              Http.Response:
-                val id = counter.incrementAndGet()
-
-                // As flame's web front-end: the handler is vouched pure, the request sealed, and
-                // the websocket's tracked captures discarded so it can be the response body.
-                val handler: Message -> coaxial.Control[Unit] =
-                  caps.unsafe.unsafeAssumePure: (message: Message) =>
-                    message match
-                      case Message.Text(payload) => session.receive(id, payload)
-                      case _                     => ()
-
-                    coaxial.Control.Continue(())
-
-                val handle0: (state: Unit) ?=> Message -> coaxial.Control[Unit] = handler
-                val ws = Websocket(request0, key, (), (message: Message) => message, handle0)
-                session.attach(id, ws.channel)
-                ws.asInstanceOf[Websocket[Message, Unit]]
-
-        // Any other path is the fallback's; declined, it is a page of the application if a
-        // browser is navigating to it (which the `Accept` header says), as a local destination
-        // which was bookmarked, or reloaded, or opened in a new tab. What is not a page is for
-        // the application to say, in the content it shows. A request for anything else — a
-        // favicon, a crawler — is not found, and opens no session.
-        case _ =>
-          val request0: Http.Request = caps.unsafe.unsafeAssumePure(summon[Http.Request])
-
-          // The fallback sees the application's own path too; the copy is vouched pure as the
-          // original was.
-          val request1: Http.Request =
-            if target == request0.target then request0
-            else
-              caps.unsafe.unsafeAssumePure:
-                Http.Request
-                  ( request0.method,
-                    request0.version,
-                    request0.host,
-                    target,
-                    request0.textHeaders,
-                    request0.body )
-
-          fallback(request1).or:
-            if navigating(request0) then page(path) else Http.Response(Http.NotFound)(t"Not found")
+              session.attach(id, send)
+              ws.asInstanceOf[Websocket[Message, Unit]]
 
     // The server is under no supervisor, and is stopped through its handle below: a `supervise`
     // block which ended while it was stopping would wait for it to stop accepting connections,

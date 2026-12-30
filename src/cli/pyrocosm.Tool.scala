@@ -283,9 +283,18 @@ object Tool:
     val Help = Subcommand("help", "show how this tool, or one of its subcommands, is used")
     val HelpFlag = Flag[Unit]("help", false, List('h'), "show how this tool is used")
 
-    // The swarm every tool's daemon is a node of (`Swarm`), and the subcommands of `swarm`.
-    val Swarm =
-      Subcommand("swarm", "see the other Pyrocosm tools running, here and on other machines")
+    // The machine's hub, which every tool's daemon is linked to, and the subcommands of `hub`:
+    // what they do is the machine's, and the same whichever tool is asked. Alone, it shows the
+    // hub and every node on the swarm (`Swarm`).
+    val Hub =
+      Subcommand("hub", "see this machine's hub, and the Pyrocosm tools running here and elsewhere")
+
+    val Halt = Subcommand("stop", "stop this machine's hub, until a tool is next used")
+
+    val Restart =
+      Subcommand("restart", "stop this machine's hub, and start it again from this tool's build")
+
+    val HubLog = Subcommand("log", "show what this machine's hub has been doing")
 
     val Invite =
       Subcommand("invite", "invite another machine to join this one's swarm, in one word")
@@ -311,7 +320,7 @@ object Tool:
     val Follow =
       Flag[Unit]("follow", false, proscenium.List('f'), "keep showing events until Ctrl+C")
 
-    // The least a logged event must matter for `swarm log` to show it.
+    // The least a logged event must matter for `log` to show it.
     val Threshold =
       Setting[Text]
         ( t"logLevel", t"show only events at this level or above: fine, info, warn or fail" )
@@ -335,10 +344,11 @@ object Tool:
     // them: the one list `usage` and `reserved` are made from. `Serve` is listed only for a
     // tool with a web front-end, and is reserved for every tool. Last here, after every
     // subcommand it names has been made.
-    val standard: List[Subcommand] = List(Help, About, Install, Quit, Upgrade, Swarm, Serve)
+    val standard: List[Subcommand] =
+      List(Help, About, Install, Quit, Upgrade, Hub, Log, Serve)
 
   // The first words which are every tool's, by name: `about`, `help`, `install`, `quit`,
-  // `serve`, `swarm` and `upgrade`. A tool which lets its users name things of their own that
+  // `serve`, `hub`, `log` and `upgrade`. A tool which lets its users name things of their own that
   // a command line may begin with (a profile, a command of a build) refuses these names.
   val reserved: Set[Text] = ui.standard.map(_.name).to[Set]
 
@@ -371,7 +381,7 @@ object Tool:
 
   // The view of a help tree from the subcommand at `path`. Where there is no such subcommand
   // and the path begins with a standard one, it is the view from as far along the path as
-  // there is one, so that `upgrade --help` and `swarm ping farm -h` are answered with help, and
+  // there is one, so that `upgrade --help` and `hub ping farm -h` are answered with help, and
   // never by upgrading or pinging: a standard subcommand may be hidden, and so not in the tree
   // (`upgrade` while no release is newer), or be followed by an operand.
   private[pyrocosm] def helpView(tree: Help, path: List[Text]): Optional[Help] =
@@ -588,7 +598,7 @@ object Tool:
   // The two services every tool's daemon asks of the machine's hub through its node: being the
   // machine's gateway (`swarm` in a config, on `swarm-port`, with `swarm-token` as the secret
   // callers present), and keeping links to the machines a `connect` line names. Both are the
-  // machine's, not the tool's: the hub keeps them until `swarm disconnect`, or until it ends,
+  // machine's, not the tool's: the hub keeps them until `hub disconnect`, or until it ends,
   // which it does once its last tool has quit, so a tool quitting stops neither.
   private def gatewayService(tool: Tool): Service = new Service:
     def keyword: Text = t"swarm"
@@ -640,7 +650,7 @@ object Tool:
       val names: List[Suggestion] = known.map: machine => Suggestion(machine.name, operand = true)
       summon[Cli].suggest(argument, names, t"", t"")
 
-  // Offers the machines this one admitted by invitation, for the argument after `swarm revoke`.
+  // Offers the machines this one admitted by invitation, for the argument after `hub revoke`.
   private def suggestPeers(rest: List[Argument], admitted: List[Text])(using Cli): Unit =
     rest.head.let: argument =>
       val names: List[Suggestion] = admitted.map: name => Suggestion(name, operand = true)
@@ -831,12 +841,21 @@ object Tool:
             case Tool.ui.Quit() :: _ =>
               execute(tool.quit())
 
-            // The `swarm` subcommands: each arm reads what it needs through the non-inline
+            // `log`: what this daemon's node has been doing.
+            case Tool.ui.Log() :: _ =>
+              val follow: Boolean = Tool.flagPresent(Tool.ui.Follow)
+
+              val level: Log.Level =
+                Swarming.level(Tool.settingValue(Tool.ui.Threshold, Swarming.thresholds))
+
+              execute(tool.swarmLog(follow, level))
+
+            // The `hub` subcommands: each arm reads what it needs through the non-inline
             // helpers and hands the work to `Swarming`, so that the inlined dispatch stays small.
-            // `swarm` is matched once, and what follows it in a match of its own: matching a
-            // `Subcommand` suggests it, so an arm for each of `swarm`'s subcommands which began
-            // with `swarm` again would offer `swarm` once for every one of them.
-            case Tool.ui.Swarm() :: following =>
+            // `hub` is matched once, and what follows it in a match of its own: matching a
+            // `Subcommand` suggests it, so an arm for each of `hub`'s subcommands which began
+            // with `hub` again would offer `hub` once for every one of them.
+            case Tool.ui.Hub() :: following =>
               following match
                 case Tool.ui.Invite() :: _ =>
                   val port: Tool.Ported = tool.port(Tool.ui.SwarmPort, Wire.port)
@@ -894,13 +913,15 @@ object Tool:
                   val words: List[Text] = rest.map: (argument: Argument) => argument()
                   execute(tool.swarmRevoke(words))
 
-                case Tool.ui.Log() :: _ =>
+                case Tool.ui.Halt() :: _ =>
+                  execute(tool.hubStop())
+
+                case Tool.ui.Restart() :: _ =>
+                  execute(tool.hubRestart())
+
+                case Tool.ui.HubLog() :: _ =>
                   val follow: Boolean = Tool.flagPresent(Tool.ui.Follow)
-
-                  val level: Log.Level =
-                    Swarming.level(Tool.settingValue(Tool.ui.Threshold, Swarming.thresholds))
-
-                  execute(tool.swarmLog(follow, level))
+                  execute(tool.hubLog(follow))
 
                 case _ =>
                   execute(tool.swarmStatus())
@@ -980,7 +1001,10 @@ object Tool:
           // swarm, a leaf of it, started with the first invocation: it advertises whatever
           // services this daemon has launched. The leaf starts a hub again should the hub go.
           Presence.shared.prefix() = t"/${tool.name}"
-          pyrocosm.ensure(tool.name, tool.version)
+          pyrocosm.ensure(tool.name, tool.version, wanted = true)
+
+          // The names this daemon's sessions, runs or builds are called are the machine's.
+          Names.establish()
 
           // The node advertises the words of `capability`, as a listener of the tool's says
           // them in its handshake: from its flag, where a service of the tool declares the
@@ -990,12 +1014,17 @@ object Tool:
             . let { (setting: Setting of Text) => Tool.settingValue(setting) }
             . or(configurator.read(Tool.ui.Capability.name))
 
-          Swarm.start
-            ( tool.name,
-              tool.version,
-              () => Tool.offered(tool),
-              Tool.capabilities(capability),
-              revive = () => pyrocosm.ensure(tool.name, tool.version) )
+          val swarm: Swarm =
+            Swarm.start
+              ( tool.name,
+                tool.version,
+                () => Tool.offered(tool),
+                Tool.capabilities(capability),
+                revive = () => pyrocosm.ensure(tool.name, tool.version) )
+
+          // The daemon's passage to the hub, which is the machine's one HTTP server: what
+          // this process has mounted (its web front-end, its MCP server) the hub answers for.
+          Passages.attend(swarm)
 
           tool.allServices.each: (service: Service) =>
             val wanted: Boolean = service.always || configurator.read(service.keyword).present
@@ -1463,13 +1492,22 @@ object Tool:
     // Where the web front-end on `port` is found: under the machine's hub for a port of 0,
     // which the hub holds, and at the port itself otherwise. The hub's origin is on the port
     // the hub says it is, which is not its usual one where that was taken when it started;
-    // and on the usual one for as long as the hub has not said, which is where it will most
-    // likely be.
+    // and on the usual one if the hub has not said within a few seconds, which is where it
+    // will most likely be.
     def address(port: Int): Text =
       if port != 0 then t"http://localhost:${port.toString.tt}/" else
-        val origin: Int =
-          Swarm.of(tool.name).let { swarm => Presences.hub(swarm.nodes(), swarm.node) }
-          . or(pyrocosm.port)
+        def said(swarm: Swarm): Optional[Int] = Presences.hub(swarm.nodes(), swarm.node)
+
+        // A daemon which has just started has not yet heard where the hub's origin is, and
+        // would give the usual port, which may be another's: it waits a few seconds to hear.
+        def heard(swarm: Swarm, attempts: Int): Optional[Int] =
+          val port: Optional[Int] = said(swarm)
+
+          if port.present || attempts == 0 then port else
+            Thread.sleep(100L)
+            heard(swarm, attempts - 1)
+
+        val origin: Int = Swarm.of(tool.name).let(heard(_, 30)).or(pyrocosm.port)
 
         t"http://localhost:${origin.toString.tt}/${tool.name}/"
 
@@ -1787,7 +1825,7 @@ object Tool:
 
           Exit.Ok
 
-    // The `swarm` subcommands, each a thin wrapper around `Swarming` with the invocation's
+    // The `hub` subcommands, and `log`, each a thin wrapper around `Swarming` with the invocation's
     // standard streams in scope.
     private def swarmInvite(port: Int, token: Optional[Text], expires: Optional[Text])
       ( using invocation:  Invocation,
@@ -1820,7 +1858,7 @@ object Tool:
         case word :: _         => Swarming.join(tool, word, Unset)
 
         case _ =>
-          tool.misuse(t"${tool.name} swarm join <invitation> [name]")
+          tool.misuse(t"${tool.name} hub join <invitation> [name]")
 
     private def swarmListen(port: Int, token: Optional[Text])
       ( using invocation:  Invocation,
@@ -1847,7 +1885,7 @@ object Tool:
               tool.unconfigured(name)
 
         case _ =>
-          tool.misuse(t"${tool.name} swarm connect <machine>")
+          tool.misuse(t"${tool.name} hub connect <machine>")
 
     private def swarmDisconnect(words: List[Text])
       ( using invocation: Invocation, resident: Resident, monitor: Monitor )
@@ -1874,7 +1912,7 @@ object Tool:
               tool.unconfigured(name)
 
         case _ =>
-          tool.misuse(t"${tool.name} swarm ping <machine> [note]")
+          tool.misuse(t"${tool.name} hub ping <machine> [note]")
 
     private def swarmIdentity(port: Int)
       ( using invocation: Invocation, resident: Resident, environment: Environment )
@@ -1900,7 +1938,7 @@ object Tool:
         case name :: _ => Swarming.revoke(tool, name)
 
         case _ =>
-          tool.misuse(t"${tool.name} swarm revoke <name>")
+          tool.misuse(t"${tool.name} hub revoke <name>")
 
     private def swarmLog(follow: Boolean, level: Log.Level)
       ( using invocation: Invocation, resident: Resident, monitor: Monitor )
@@ -1914,6 +1952,25 @@ object Tool:
 
       given Stdio = Tool.stdio
       Swarming.status(tool)
+
+    private def hubStop()(using invocation: Invocation, resident: Resident, monitor: Monitor)
+    :   Exit =
+
+      given Stdio = Tool.stdio
+      Swarming.stop(tool)
+
+    private def hubRestart()(using invocation: Invocation, resident: Resident, monitor: Monitor)
+    :   Swarming.Pinged =
+
+      given Stdio = Tool.stdio
+      Swarming.restart(tool)
+
+    private def hubLog(follow: Boolean)
+      ( using invocation: Invocation, resident: Resident, monitor: Monitor )
+    :   Exit =
+
+      given Stdio = Tool.stdio
+      Swarming.hubLog(follow)
 
     // Stops the front-end this daemon serves, if any, then the daemon itself. The shutdown is
     // deferred until this invocation's exit status has been delivered, so the client returns

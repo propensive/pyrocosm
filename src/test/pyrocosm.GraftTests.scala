@@ -154,7 +154,7 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
                       Panel.Priority.Essential ) ) )
 
         val presence: Presence = Presence()
-        val frontend: WebFrontend = WebFrontend(0, presence = presence)
+        val frontend: WebFrontend = WebFrontend(Port[Tcp]().number, presence = presence)
         async(frontend.run(interface) { _ => () })
 
         def waiting(attempts: Int)(condition: => Boolean): Unit =
@@ -232,7 +232,7 @@ object GraftTests extends Suite(m"Pyrocosm graft tests"):
                       Panel.Priority.Essential ) ) )
 
         val presence: Presence = Presence()
-        val frontend: WebFrontend = WebFrontend(0, presence = presence)
+        val frontend: WebFrontend = WebFrontend(Port[Tcp]().number, presence = presence)
 
         async:
           frontend.run(interface):
