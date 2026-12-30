@@ -233,7 +233,8 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
       pong:    Optional[Text],
       patched: Optional[Int],
       called:  Optional[Text],
-      gone:    Int )
+      gone:    Int,
+      arrived: (Boolean, Boolean, Boolean) )
 
   // A tool's own MCP server, as it answers `/mcp` on its front-end or on a port of its own: one
   // tool, `hello`, which says who called it; a resource for any URI which has the tool's name
@@ -1534,6 +1535,25 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           await(25)(!passages.mounted(t"gamma", Mount.served))
           val gone: Int = safely(fetch(t"/gamma/").status.code).or(0)
 
+          // A tool which says it serves something before its passage is made is waited for;
+          // one which says nothing is not.
+          val late: Presence = Presence()
+          late.mount(Mount.mcp, (request: Mount.Request) => Mount.Response(200, Nil, Data()))
+          val offered: List[Service] = List(Service(Mount.mcp, 0))
+          val delta: Swarm = Swarm.start(t"delta", t"0.1.0", () => offered, Nil, port)
+          await(50)(hub.nodes().exists(_.node.tool == t"delta"))
+          val early: Boolean = passages.mounted(t"delta", Mount.mcp)
+
+          val asking = async(passages.arrived(t"delta", Mount.mcp))
+          snooze(0.3*Second)
+          Passages.attend(delta, late)
+
+          val arrived: (Boolean, Boolean, Boolean) =
+            ( early,
+              safely(asking.await(5.0*Second)).or(false),
+              passages.arrived(t"nobody", Mount.mcp) )
+
+          Swarm.stop(t"delta")
           Swarm.stop(t"gamma")
           portal.stop()
           passages.stop()
@@ -1543,7 +1563,7 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
 
           Passed
             ( mounted, unbound, page.contains(meta) && page.contains(t"Gamma's page"), script,
-              absent, pong, patched, called, gone )
+              absent, pong, patched, called, gone, arrived )
 
       test(m"a front-end on port 0 is mounted at the hub, and binds no port of its own"):
         (passed.mounted, passed.unbound)
@@ -1574,6 +1594,11 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
         passed.called.let(_.contains(t"hello from gamma: hello"))
 
       . assert(_ == true)
+
+      test(m"a tool which has said it is mounted is waited for, until its passage is made"):
+        passed.arrived
+
+      . assert(_ == (false, true, false))
 
       test(m"a front-end which stops is no longer at the origin"):
         passed.gone

@@ -133,7 +133,7 @@ class Portal
 
             val passed: Optional[Passageway] =
               passages.let: passages =>
-                if passages.mounted(tool, Mount.served) then passages else Unset
+                if passages.arrived(tool, Mount.served) then passages else Unset
 
               . or(Unset)
 
