@@ -133,7 +133,7 @@ class Aggregator(hub: Hub, version: Text, passages: Optional[Passageway] = Unset
 
     def mounted(tool: Text, names: List[Text]): Optional[Reach] = names match
       case name :: rest =>
-        if passages.lay(false)(_.mounted(tool, name)) then Reach.Mounted(tool, name)
+        if passages.lay(false)(_.arrived(tool, name)) then Reach.Mounted(tool, name)
         else mounted(tool, rest)
 
       case _ =>

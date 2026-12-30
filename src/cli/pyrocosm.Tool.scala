@@ -1492,13 +1492,22 @@ object Tool:
     // Where the web front-end on `port` is found: under the machine's hub for a port of 0,
     // which the hub holds, and at the port itself otherwise. The hub's origin is on the port
     // the hub says it is, which is not its usual one where that was taken when it started;
-    // and on the usual one for as long as the hub has not said, which is where it will most
-    // likely be.
+    // and on the usual one if the hub has not said within a few seconds, which is where it
+    // will most likely be.
     def address(port: Int): Text =
       if port != 0 then t"http://localhost:${port.toString.tt}/" else
-        val origin: Int =
-          Swarm.of(tool.name).let { swarm => Presences.hub(swarm.nodes(), swarm.node) }
-          . or(pyrocosm.port)
+        def said(swarm: Swarm): Optional[Int] = Presences.hub(swarm.nodes(), swarm.node)
+
+        // A daemon which has just started has not yet heard where the hub's origin is, and
+        // would give the usual port, which may be another's: it waits a few seconds to hear.
+        def heard(swarm: Swarm, attempts: Int): Optional[Int] =
+          val port: Optional[Int] = said(swarm)
+
+          if port.present || attempts == 0 then port else
+            Thread.sleep(100L)
+            heard(swarm, attempts - 1)
+
+        val origin: Int = Swarm.of(tool.name).let(heard(_, 30)).or(pyrocosm.port)
 
         t"http://localhost:${origin.toString.tt}/${tool.name}/"
 

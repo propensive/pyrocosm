@@ -93,7 +93,15 @@ object Names:
         established = names
         names
 
-  def establish()(using Environment): Unit = synchronized { established = machine }
+  // Once for a process: a daemon is asked at every invocation, and is one holder throughout.
+  @scala.caps.unsafe.untrackedCaptures
+  @volatile
+  private var found: Boolean = false
+
+  def establish()(using Environment): Unit = synchronized:
+    if !found then
+      found = true
+      established = machine
 
   private def render(entry: Entry): Text =
     val state: Text = if entry.held then t"held" else t"free"

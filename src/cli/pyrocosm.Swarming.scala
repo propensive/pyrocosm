@@ -254,7 +254,9 @@ object Swarming:
         val node: Node = advert.node
         val here: Text = if node.key == swarm.node.key then t" (this daemon)" else t""
         val gateway: Text = if advert.gateway then t", gateway" else t""
-        val url: Text = advert.url.lay(t"")(located(_))
+        // Where the node's front-end answers from here: `localhost` for a node of this
+        // machine, whose origin is not reached by the machine's own address.
+        val url: Text = Presences.url(swarm, advert).lay(t"")(located(_))
         t"  ${node.tool} ${node.version} on ${node.machine}, pid ${node.pid.show}$gateway$here$url"
 
       all.each: advert => Out.println(line(advert))
