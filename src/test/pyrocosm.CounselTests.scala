@@ -1,0 +1,380 @@
+                                                                                                  /*
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃                                                                                                  ┃
+┃    Pyrocosm, version 0.1.0.                                                                      ┃
+┃    © Copyright 2026 Jon Pretty, Propensive OÜ.                                                   ┃
+┃                                                                                                  ┃
+┃    The primary distribution site is:                                                             ┃
+┃                                                                                                  ┃
+┃        https://propensive.dev/pyrocosm/                                                          ┃
+┃                                                                                                  ┃
+┃    Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file     ┃
+┃    except in compliance with the License. You may obtain a copy of the License at                ┃
+┃                                                                                                  ┃
+┃        https://www.apache.org/licenses/LICENSE-2.0                                               ┃
+┃                                                                                                  ┃
+┃    Unless required by applicable law or agreed to in writing,  software distributed under the    ┃
+┃    License is distributed on an "AS IS" BASIS,  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,    ┃
+┃    either express or implied. See the License for the specific language governing permissions    ┃
+┃    and limitations under the License.                                                            ┃
+┃                                                                                                  ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+                                                                                                  */
+package pyrocosm
+
+import java.util.concurrent as juc
+import java.util.concurrent.atomic as juca
+
+import soundness.*
+
+import proscenium.List
+
+// What one end of a link hears, read on a thread of its own, so that a test which hears
+// nothing fails, and does not wait for ever.
+class Hearing(liaison: Liaison):
+  private val queue: juc.LinkedBlockingQueue[Liaison.Parcel] = juc.LinkedBlockingQueue()
+
+  // A beat is never passed on, so this one stands for the link's having closed.
+  private val last: Liaison.Parcel = Liaison.Parcel(Counsel.Beat(-1L))
+
+  private val thread: Thread = Thread(new Runnable:
+    def run(): Unit =
+      var reading: Boolean = true
+
+      while reading do liaison.receive() match
+        case parcel: Liaison.Parcel => queue.put(parcel)
+
+        case _ =>
+          queue.put(last)
+          reading = false)
+
+  thread.setDaemon(true)
+  thread.start()
+
+  // The next thing heard, within five seconds; nothing if nothing came, or the link closed.
+  def next(): Optional[Liaison.Parcel] =
+    Optional(queue.poll(5L, juc.TimeUnit.SECONDS)).let: parcel =>
+      if parcel eq last then Unset else parcel
+
+  def message(): Optional[Counsel] = next().let(_.message)
+
+  // Whether the next thing heard, within five seconds, is that the link has closed.
+  def ended(): Boolean = Optional(queue.poll(5L, juc.TimeUnit.SECONDS)).lay(false)(_ eq last)
+
+// A link's carrier which says what it was made to say, and then that it has closed.
+class Canned(frames: List[Liaison.Frame]) extends Liaison.Carrier:
+  private val queue: juc.LinkedBlockingQueue[Liaison.Frame] = juc.LinkedBlockingQueue()
+  val closed: juca.AtomicBoolean = juca.AtomicBoolean(false)
+
+  frames.each(queue.put(_))
+  queue.put(Liaison.Frame.Closed)
+
+  def send(document: Data): Unit = ()
+  def send(document: Data, raw: Data): Unit = ()
+  def receive(): Liaison.Frame = Optional(queue.poll()).or(Liaison.Frame.Closed)
+  def close(): Unit = closed.set(true)
+
+// The vocabulary of the language server (doc/lsp.md §4): that each message of the channel, and
+// each payload, is read as it was written; and the link the messages are said over (§3.4).
+object CounselTests extends Suite(m"Pyrocosm counsel tests"):
+  private def sent(message: Counsel): Optional[Counsel] =
+    Counsels.write(message, Counsels.acceptance).let(Counsels.read(_))
+
+  private val edits: List[Edit] = List(Edit(7, 10, t"Two"), Edit(0, 0, t"// one\n"))
+
+  private val interest: Interest =
+    Interest(t"textDocument/documentSymbol", t"primary", List(t"scala"), Nil, false, 200)
+
+  private val configured: Counsel =
+    Counsel.Configured
+      ( session   = t"brave-otter",
+        path      = t"/work/example/src/core/example.One.scala",
+        build     = t"/work/example",
+        module    = t"example/core",
+        universe  = t"main",
+        compiler  = t"3.11.0",
+        release   = t"21",
+        options   = List(t"-experimental", t"-Yexplicit-nulls"),
+        classpath = List(t"/cache/a.jar", t"/cache/b.jar"),
+        sources   = List(t"/work/example/src/core/example.One.scala"),
+        output    = Unset,
+        ready     = true,
+        stamp     = t"5f2a" )
+
+  private val elsewhere: Bearing =
+    Bearing(t"/work/example/src/core/example.Two.scala", t"defined here", line = 4)
+
+  private val registered: Counsel =
+    Counsel.Register(t"fever", t"0.9.0", List(t"fever", t"lsp"), List(interest, interest))
+
+  private val hinted: Findings = Findings(List(finding, finding.copy(gravity = Gravity.Hint)))
+
+  private val detail: List[Block] =
+    List(Block.Paragraph(Inline.text(t"Not found: ")), Block.Paragraph(Inline.text(t"nme")))
+
+  private val path: Text = t"/work/example/src/core/example.One.scala"
+  private val source: Text = t"package example\n\nobject One:\n  val π = \"𝔘\"\n"
+  private val shut: Counsel = Counsel.Closed(t"brave-otter", path)
+  private val saved: Counsel = Counsel.Saved(t"brave-otter", path, 3, t"5f2a")
+  private val junk: Data = t"not a document".sysData
+
+  private def opened(size: Optional[Int]): Counsel =
+    Counsel.Opened(t"brave-otter", path, t"scala", 1, size)
+
+  private def finding: Finding =
+    Finding
+      ( gravity  = Gravity.Error,
+        message  = t"Not found: nme",
+        start    = 120,
+        end      = 123,
+        code     = t"↯/p.1.7",
+        unused   = true,
+        bearings = List(elsewhere),
+        within   = t"example.One.greet" )
+
+  def run(): Unit =
+    suite(m"The channel's messages"):
+      test(m"a document which is opened says its kind, its version and how long its text is"):
+        sent(Counsel.Opened(t"brave-otter", t"/work/One.scala", t"scala", 1, 2048))
+
+      . assert(_ == Counsel.Opened(t"brave-otter", t"/work/One.scala", t"scala", 1, 2048))
+
+      test(m"a change has its edits, in order, each with its text"):
+        sent(Counsel.Changed(t"brave-otter", t"/work/One.scala", 2, edits))
+
+      . assert(_ == Counsel.Changed(t"brave-otter", t"/work/One.scala", 2, edits))
+
+      test(m"a change sent to an observer which takes no text has no edits"):
+        sent(Counsel.Changed(t"brave-otter", t"/work/One.scala", 2, Nil))
+
+      . assert(_ == Counsel.Changed(t"brave-otter", t"/work/One.scala", 2, Nil))
+
+      test(m"a save and a close name their document"):
+        ( sent(Counsel.Saved(t"brave-otter", t"/work/One.scala", 3, t"9c1d")),
+          sent(Counsel.Closed(t"brave-otter", t"/work/One.scala")) )
+
+      . assert:
+          _ ==
+            ( Counsel.Saved(t"brave-otter", t"/work/One.scala", 3, t"9c1d"),
+              Counsel.Closed(t"brave-otter", t"/work/One.scala") )
+
+      test(m"a configuration has its lists, and an output which is not given is not"):
+        sent(configured)
+
+      . assert(_ == configured)
+
+      test(m"a request has a basis which is a version, or one which is a digest"):
+        val path = t"/work/One.scala"
+        val folds = t"textDocument/foldingRange"
+        val versioned = Counsel.Ask(t"q1", folds, t"brave-otter", path, 4, Unset, 200, Unset)
+        val saved = Counsel.Ask(t"q2", folds, t"brave-otter", path, Unset, t"9c1d", 500, 12)
+
+        (sent(versioned) == versioned, sent(saved) == saved)
+
+      . assert(_ == (true, true))
+
+      test(m"a registration has the command which starts the tool, and each interest"):
+        sent(registered)
+
+      . assert(_ == registered)
+
+      test(m"a level names its grade"):
+        sent(Counsel.Level(t"brave-otter", t"/work/One.scala", Grade.Typer, 7))
+
+      . assert(_ == Counsel.Level(t"brave-otter", t"/work/One.scala", Grade.Typer, 7))
+
+      test(m"an answer, a failure and a progress bear the request's id"):
+        ( sent(Counsel.Answer(t"q1", 4, Unset, 96)), sent(Counsel.Failed(t"q1", t"stale", t"")),
+          sent(Counsel.Progress(t"q1", 500, t"typing")), sent(Counsel.Cancel(t"q1")) )
+
+      . assert:
+          _ ==
+            ( Counsel.Answer(t"q1", 4, Unset, 96), Counsel.Failed(t"q1", t"stale", t""),
+              Counsel.Progress(t"q1", 500, t"typing"), Counsel.Cancel(t"q1") )
+
+      test(m"a slice of the saved text is published with no session"):
+        sent(Counsel.Publish(Unset, t"/work/One.scala", Grade.Full, Unset, t"9c1d", 300))
+
+      . assert(_ == Counsel.Publish(Unset, t"/work/One.scala", Grade.Full, Unset, t"9c1d", 300))
+
+      test(m"an activity, a notice and a beat"):
+        ( sent(Counsel.Activity(t"build-3", t"Building example/core", Unset, t"compiling", false)),
+          sent(Counsel.Notice(t"warning", t"Fume is not running", true)), sent(Counsel.Beat(12L)) )
+
+      . assert:
+          _ ==
+            ( Counsel.Activity(t"build-3", t"Building example/core", Unset, t"compiling", false),
+              Counsel.Notice(t"warning", t"Fume is not running", true), Counsel.Beat(12L) )
+
+      test(m"an acceptance names the channel's one form, and survives being sent"):
+        val offered = Counsels.offered(Counsels.offer).or(panic(m"the offer is no acceptance"))
+
+        ( Counsels.acceptance.alternatives.stdlib.length,
+          summon[Tel.Acceptance is Discernible].equal(offered, Counsels.acceptance) )
+
+      . assert(_ == (1, true))
+
+      test(m"a message is not an acceptance, and is not taken for one"):
+        Counsels.write(Counsel.Beat(1L), Counsels.acceptance).let(Counsels.offered(_))
+
+      . assert(_ == Unset)
+
+      test(m"what is no message is read as none"):
+        Counsels.read(t"not a document".sysData)
+
+      . assert(_ == Unset)
+
+    suite(m"Payloads"):
+      test(m"a slice is read as it was written: each finding, its place and what it bears on"):
+        Counsels.findings(Counsels.payload(hinted))
+
+      . assert(_ == hinted)
+
+      test(m"a finding's detail is blocks, as the tools make them for a terminal or a page"):
+        val marked = finding.copy(detail = detail)
+        Counsels.findings(Counsels.payload(Findings(List(marked)))).let(_.findings.map(_.detail))
+
+      . assert(_ == List(detail))
+
+      test(m"a slice with no findings, which withdraws what was published, is read as one"):
+        Counsels.findings(Counsels.payload(Findings(Nil)))
+
+      . assert(_ == Findings(Nil))
+
+      test(m"what is no slice is read as none"):
+        Counsels.findings(t"not a document".sysData)
+
+      . assert(_ == Unset)
+
+    suite(m"A link"):
+      test(m"what one end says the other hears"):
+        val (near, far) = Liaison.pair()
+        near.post(shut)
+        val heard: Optional[Counsel] = Hearing(far).message()
+        near.close()
+        heard
+
+      . assert(_ == shut)
+
+      test(m"a payload follows the message which announces it, which is made to say its length"):
+        val (near, far) = Liaison.pair()
+        near.post(opened(Unset), Counsels.payload(source))
+        val heard: Optional[Liaison.Parcel] = Hearing(far).next()
+        near.close()
+        (heard.let(_.message), heard.let(_.payload).let(Counsels.text(_)))
+
+      . assert(_ == (opened(Counsels.payload(source).length), source))
+
+      test(m"a message which says it has a payload, and is given none, is said without one"):
+        val (near, far) = Liaison.pair()
+        near.post(opened(99))
+        val heard: Optional[Liaison.Parcel] = Hearing(far).next()
+        near.close()
+        (heard.let(_.message), heard.let(_.payload))
+
+      . assert(_ == (opened(Unset), Unset))
+
+      test(m"a payload given to a message which bears none is not said"):
+        val (near, far) = Liaison.pair()
+        val hearing: Hearing = Hearing(far)
+        near.post(shut, Counsels.payload(source))
+        near.post(saved)
+        val heard = (hearing.next(), hearing.next())
+        near.close()
+        heard
+
+      . assert(_ == (Liaison.Parcel(shut), Liaison.Parcel(saved)))
+
+      test(m"what is said is heard in the order it was said, from either end"):
+        val (near, far) = Liaison.pair()
+        val hearing: Hearing = Hearing(far)
+        val back: Hearing = Hearing(near)
+        val count: scala.List[Int] = scala.List.range(0, 500)
+        count.foreach: number => near.post(Counsel.Cancel(number.toString.tt))
+        far.post(saved)
+        val heard: scala.List[Optional[Counsel]] = count.map { _ => hearing.message() }
+        val answer: Optional[Counsel] = back.message()
+        near.close()
+        (heard == count.map { number => Counsel.Cancel(number.toString.tt) }, answer)
+
+      . assert(_ == (true, saved))
+
+      test(m"a document's text is read as it was written, with what is beyond the basic plane"):
+        Counsels.text(Counsels.payload(source))
+
+      . assert(_ == source)
+
+      test(m"a surrogate with no partner moves no offset after it"):
+        val lone: Text = "val a = '\ud835'; val b = 1".tt
+        val read: Text = Counsels.text(Counsels.payload(lone))
+        (read.s.length == lone.s.length, read.s.indexOf("b") == lone.s.indexOf("b"))
+
+      . assert(_ == (true, true))
+
+      test(m"closing one end closes the other, and nothing more is said at either"):
+        val (near, far) = Liaison.pair()
+        val hearing: Hearing = Hearing(far)
+        near.close()
+        val ended: Boolean = hearing.ended()
+        (ended, near.open, far.open, near.post(shut), far.post(shut))
+
+      . assert(_ == (true, false, false, false, false))
+
+      test(m"an end which hears nothing for too long gives the link up"):
+        val (near, far) = Liaison.pair(patience = 200L)
+        var waits: Int = 0
+
+        while near.open && waits < 60 do
+          Thread.sleep(50L)
+          waits += 1
+
+        (near.open, far.open)
+
+      . assert(_ == (false, false))
+
+      test(m"an idle link is kept, by each end's saying each second that it is there"):
+        val (near, far) = Liaison.pair()
+        val hearing: Hearing = Hearing(far)
+        val back: Hearing = Hearing(near)
+        Thread.sleep(3600L)
+        val kept = (near.open, far.open, near.silence < 2000L, far.silence < 2000L)
+        near.post(shut)
+        val heard: Optional[Counsel] = hearing.message()
+        near.close()
+        (kept, heard)
+
+      . assert(_ == ((true, true, true, true), shut))
+
+      test(m"a link is refused, and closed, where the other end says nothing this build reads"):
+        val carrier: Canned = Canned(List(Liaison.Frame.Document(junk)))
+        (Liaison.make(carrier).absent, carrier.closed.get)
+
+      . assert(_ == (true, true))
+
+      test(m"what cannot be read is passed over, with its payload, and counted"):
+        val frames: List[Liaison.Frame] =
+          List
+            ( Liaison.Frame.Document(Counsels.offer),
+              Liaison.Frame.Document(junk),
+              Liaison.Frame.Raw(junk),
+              Liaison.Frame.Document(Counsels.write(saved, Counsels.acceptance).or(junk)) )
+
+        val link: Optional[Liaison] = Liaison.make(Canned(frames))
+        val first: Optional[Counsel] = link.let(_.receive()).let(_.message)
+        val heard = (first, link.let(_.unsaid), link.let(_.receive()))
+        link.let(_.close())
+        heard
+
+      . assert(_ == (saved, 1L, Unset))
+
+      test(m"a message which announces a payload that does not follow closes the link"):
+        val frames: List[Liaison.Frame] =
+          List
+            ( Liaison.Frame.Document(Counsels.offer),
+              Liaison.Frame.Document(Counsels.write(opened(4), Counsels.acceptance).or(junk)),
+              Liaison.Frame.Document(Counsels.write(saved, Counsels.acceptance).or(junk)) )
+
+        val link: Optional[Liaison] = Liaison.make(Canned(frames))
+        (link.let(_.receive()), link.let(_.open))
+
+      . assert(_ == (Unset, false))
