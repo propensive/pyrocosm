@@ -79,7 +79,7 @@ identity ${record.identity}$gateway$starter
 """
 
   // Whether the process `pid` is running, and began no later than a minute after `started`.
-  private def alive(pid: Long, started: Long): Boolean =
+  private[pyrocosm] def alive(pid: Long, started: Long): Boolean =
     val found: java.util.Optional[java.lang.ProcessHandle] = java.lang.ProcessHandle.of(pid).nn
 
     if !found.isPresent then false else

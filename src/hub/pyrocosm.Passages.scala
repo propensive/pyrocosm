@@ -43,6 +43,9 @@ object Passages:
   val patience: Duration = 300.0*Second
   val admission: Duration = 5.0*Second
 
+  // How long the hub waits for the passage of a tool which has said it has something mounted.
+  val arrival: Duration = 3.0*Second
+
   private val plain: List[(Text, Text)] = List((t"content-type", t"text/plain; charset=utf-8"))
   private val missing: Mount.Response = Mount.Response(404, plain, t"Not found".in[Data])
   private val failed: Mount.Response = Mount.Response(500, plain, t"Failed".in[Data])
@@ -360,6 +363,23 @@ class Passageway(hub: Hub)(using monitor: Monitor, probate: Probate, environment
 
   // Whether the daemon of `tool` is linked, and has this mounted.
   def mounted(tool: Text, name: Text): Boolean = link(tool, name).present
+
+  // Whether it has, waiting a little where the tool's node says so and its passage does not
+  // yet: a daemon which has just started tells the swarm what it serves before its passage is
+  // made, and is asked for it at once by whoever read the address it printed.
+  def arrived(tool: Text, name: Text)(using Monitor): Boolean =
+    def advertised: Boolean = hub.nodes().exists: advert =>
+      advert.node.tool == tool && advert.node.shares(hub.node) &&
+        advert.services.exists { service => service.name == name && service.port == 0 }
+
+    def wait(attempts: Int): Boolean =
+      if mounted(tool, name) then true
+      else if attempts == 0 || !advertised then false
+      else
+        snooze(0.05*Second)
+        wait(attempts - 1)
+
+    wait((Passages.arrival/(0.05*Second)).toInt)
 
   // The tools whose daemons are linked, each with what it has mounted.
   def tools: List[(Text, List[Text])] =

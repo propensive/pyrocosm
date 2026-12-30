@@ -227,7 +227,8 @@ object settings:
   // mDNS advertisement of an inviting machine (syndesis) and the versions nodes declare
   // (revolution).
   def swarmDeps(soundness: String) = busDeps(soundness) ++ Seq(
-    "syndesis-core", "revolution-semver", "parasite-jvm")
+    "syndesis-core", "revolution-semver", "parasite-jvm",
+    "nomenclature-lexicon")  // the animals the tools' sessions, runs and builds are named after
   . map(component(soundness))
 
   // The hub process: the swarm's, and the web's, for the one origin it serves every tool's

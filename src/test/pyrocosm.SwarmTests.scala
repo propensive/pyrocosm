@@ -233,7 +233,8 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
       pong:    Optional[Text],
       patched: Optional[Int],
       called:  Optional[Text],
-      gone:    Int )
+      gone:    Int,
+      arrived: (Boolean, Boolean, Boolean) )
 
   // A tool's own MCP server, as it answers `/mcp` on its front-end or on a port of its own: one
   // tool, `hello`, which says who called it; a resource for any URI which has the tool's name
@@ -598,6 +599,107 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           (first.present, second.present, third.present)
 
         . check(_ == (true, false, true))
+
+    suite(m"The machine's names"):
+      // The names, in directories of the test's own, so that the machine's are untouched.
+      Filing.temporary: scratch =>
+        // Each test here is a `check`, which runs inline, as the registry's are.
+        val words: List[Text] = List(t"otter", t"heron", t"lemur")
+        val own: Long = java.lang.ProcessHandle.current.nn.pid
+        val moment: Long = java.lang.System.currentTimeMillis
+
+        // Another process which is running, to stand for another tool's daemon: this one's
+        // parent, or, should it have none, this one again.
+        val other: Long =
+          val parent = java.lang.ProcessHandle.current.nn.parent.nn
+          if parent.isPresent then parent.get.nn.pid else own
+
+        test(m"the names issued are the words, each once, whichever tool asks"):
+          val names: Names = Names(safely(scratch / "first"), words)
+          val beside: Names = Names(safely(scratch / "first"), words, other, moment)
+          val issued: List[Text] =
+            List(names.issue(t"flame"), beside.issue(t"fume"), names.issue(t"fury"))
+
+          words.all(issued.has(_))
+
+        . check(_ == true)
+
+        test(m"with every word held, a word with a number after it is issued"):
+          val names: Names = Names(safely(scratch / "second"), words)
+          words.each: word => names.issue(t"fume")
+          val extra: Text = names.issue(t"fume")
+          (words.has(extra), words.exists { word => extra == t"${word}2" })
+
+        . check(_ == (false, true))
+
+        test(m"a name given back is not issued again while another has never been"):
+          val names: Names = Names(safely(scratch / "third"), words)
+          val first: Text = names.issue(t"flare")
+          names.release(first)
+          val second: Text = names.issue(t"flare")
+          val third: Text = names.issue(t"flare")
+          (second != first, third != first, names.issue(t"flare") == first)
+
+        . check(_ == (true, true, true))
+
+        test(m"of the names given back, the one issued longest ago is issued next"):
+          val names: Names = Names(safely(scratch / "fourth"), words)
+          val first: Text = names.issue(t"fury")
+          Thread.sleep(5L)
+          val second: Text = names.issue(t"fury")
+          Thread.sleep(5L)
+          names.issue(t"fury")
+          names.release(second)
+          names.release(first)
+          (names.issue(t"fury") == first, names.issue(t"fury") == second)
+
+        . check(_ == (true, true))
+
+        test(m"the names of a process which has gone are anybody's"):
+          val gone: Names = Names(safely(scratch / "fifth"), words, 2147483646L, moment)
+          words.each: word => gone.issue(t"fume")
+          val names: Names = Names(safely(scratch / "fifth"), words)
+          (names.held.nil, words.has(names.issue(t"flame")), names.held.map(_.tool))
+
+        . check(_ == (true, true, List(t"flame")))
+
+        test(m"a name somebody chose is taken once, and is issued to nothing else"):
+          val names: Names = Names(safely(scratch / "sixth"), words)
+          val beside: Names = Names(safely(scratch / "sixth"), words, other, moment)
+          val taken: Boolean = names.claim(t"otter", t"flame")
+          val again: Boolean = names.claim(t"otter", t"flame")
+          val refused: Boolean = other != own && beside.claim(t"otter", t"fury")
+          val issued: List[Text] = List(beside.issue(t"fury"), beside.issue(t"fury"))
+          (taken, again, refused, issued.has(t"otter"))
+
+        . check(_ == (true, true, false, false))
+
+        test(m"only the process which holds a name gives it back"):
+          val names: Names = Names(safely(scratch / "seventh"), words)
+          val beside: Names = Names(safely(scratch / "seventh"), words, other, moment)
+          val name: Text = names.issue(t"flame")
+          if other != own then beside.release(name)
+          val kept: Boolean = names.held.map(_.name).has(name)
+          names.release(name)
+          (kept, names.held.nil)
+
+        . check(_ == (true, true))
+
+        test(m"a process with nowhere to keep the names still issues each once"):
+          val names: Names = Names(Unset, words)
+          val issued: List[Text] = List(names.issue(t"a"), names.issue(t"a"), names.issue(t"a"))
+          issued.each(names.release(_))
+          words.all(issued.has(_))
+
+        . check(_ == true)
+
+        test(m"the animals are Nomenclature's, in lower case, and many"):
+          val plain: Boolean = Names.animals.all: animal =>
+            animal.s.forall { char => char >= 'a' && char <= 'z' }
+
+          (Names.animals.count { _ => true } > 100, plain, Names.animals.has(t"aardvark"))
+
+        . check(_ == (true, true, true))
 
     suite(m"Starting the hub"):
       // A launcher such as Burdock's loads a tool's libraries through a URL class loader of its
@@ -1433,6 +1535,25 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           await(25)(!passages.mounted(t"gamma", Mount.served))
           val gone: Int = safely(fetch(t"/gamma/").status.code).or(0)
 
+          // A tool which says it serves something before its passage is made is waited for;
+          // one which says nothing is not.
+          val late: Presence = Presence()
+          late.mount(Mount.mcp, (request: Mount.Request) => Mount.Response(200, Nil, Data()))
+          val offered: List[Service] = List(Service(Mount.mcp, 0))
+          val delta: Swarm = Swarm.start(t"delta", t"0.1.0", () => offered, Nil, port)
+          await(50)(hub.nodes().exists(_.node.tool == t"delta"))
+          val early: Boolean = passages.mounted(t"delta", Mount.mcp)
+
+          val asking = async(passages.arrived(t"delta", Mount.mcp))
+          snooze(0.3*Second)
+          Passages.attend(delta, late)
+
+          val arrived: (Boolean, Boolean, Boolean) =
+            ( early,
+              safely(asking.await(5.0*Second)).or(false),
+              passages.arrived(t"nobody", Mount.mcp) )
+
+          Swarm.stop(t"delta")
           Swarm.stop(t"gamma")
           portal.stop()
           passages.stop()
@@ -1442,7 +1563,7 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
 
           Passed
             ( mounted, unbound, page.contains(meta) && page.contains(t"Gamma's page"), script,
-              absent, pong, patched, called, gone )
+              absent, pong, patched, called, gone, arrived )
 
       test(m"a front-end on port 0 is mounted at the hub, and binds no port of its own"):
         (passed.mounted, passed.unbound)
@@ -1473,6 +1594,11 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
         passed.called.let(_.contains(t"hello from gamma: hello"))
 
       . assert(_ == true)
+
+      test(m"a tool which has said it is mounted is waited for, until its passage is made"):
+        passed.arrived
+
+      . assert(_ == (false, true, false))
 
       test(m"a front-end which stops is no longer at the origin"):
         passed.gone
