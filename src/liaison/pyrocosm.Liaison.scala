@@ -53,6 +53,13 @@ object Liaison:
   // The most that may wait to be written: whoever posts more than a link can carry waits.
   val backlog: Int = 4096
 
+  // The codec of the links, which carry documents already written, as the bus's does: the
+  // channel is given the acceptance schema, which never differs, so that it is the
+  // acceptances exchanged over a link, and not that comparison, which decide what its two
+  // ends can say.
+  lazy val codec: Channel.Codec[Data] =
+    Channel.Codec(t"pyrocosm-counsel", Tels.Axiom.acceptance, data => data, data => data)
+
   // What a link is made over: documents, each of which may be followed by raw bytes, both
   // ways. A `Peer` session is one; a pair of queues is another, by which a tool is tried
   // against a front which is scripted, with no hub and no editor.

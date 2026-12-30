@@ -34,8 +34,9 @@ import soundness.{Service as _, *}
 // machine's hub advertises as `counsel`, and keeps it for as long as it lives; the tool speaks
 // first, with its registration, and from then on the front, in the hub, tells it of documents
 // and asks, and the tool answers and publishes. A hub which advertises no such port fronts no
-// language server, and the tool waits for one which does. A tool never asks the front for
-// anything, and never calls another tool.
+// language server, and the tool waits for one which does. A tool asks the front for one thing,
+// a document's text again when its own copy has parted from it (`reopen`), and never calls
+// another tool.
 //
 // A tool extends this, says what it is interested in (`interests`) and the command which
 // starts it (`launcher`), and overrides what it handles. A document's events are heard on the
@@ -197,7 +198,24 @@ abstract class LspService(val tool: Text, val release: Text) extends Tool.Servic
       findings: Findings )
   :   Boolean =
 
-    say(Counsel.Publish(session, path, grade, version, digest, Unset), Counsels.payload(findings))
+    publish(session, path, grade, version, digest, Counsels.payload(findings))
+
+  // The same, of a slice which is written already: a tool whose findings are made where its
+  // service cannot read them, as Fever's are, sends their bytes on as they are.
+  def publish
+    ( session: Optional[Text],
+      path:    Text,
+      grade:   Grade,
+      version: Optional[Int],
+      digest:  Optional[Text],
+      payload: Data )
+  :   Boolean =
+
+    say(Counsel.Publish(session, path, grade, version, digest, Unset), payload)
+
+  // The tool's copy of a document's text is not the editor's: the front is to open the
+  // document to it again, and until then the tool knows nothing of it.
+  def reopen(session: Text, path: Text): Boolean = say(Counsel.Reopen(session, path))
 
   def activity(token: Text, title: Text, permille: Optional[Int], stage: Text, done: Boolean)
   :   Boolean =
@@ -313,7 +331,7 @@ abstract class LspService(val tool: Text, val release: Text) extends Tool.Servic
         Machine(Swarm.hubName, List(t"127.0.0.1"), port, identity.let(_.fingerprint), token, Nil)
 
       val made: scala.Either[Peer.Error.Reason, Boolean] =
-        Peer.exchange[Data, Boolean](machine, Wire.tool, swarm.version, Counsels.codec, port):
+        Peer.exchange[Data, Boolean](machine, Wire.tool, swarm.version, Liaison.codec, port):
           session =>
             Liaison.over(session).lay(false): liaison =>
               if running then converse(liaison) else liaison.close()

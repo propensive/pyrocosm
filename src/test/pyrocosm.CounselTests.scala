@@ -338,6 +338,11 @@ object CounselTests extends Suite(m"Pyrocosm counsel tests"):
           _ == ( Counsel.Refresh(t"tokens", t"brave-otter", path),
                  Counsel.Refresh(t"lenses", Unset, Unset), Counsel.Answer(t"7", 3, Unset, 12, 64) )
 
+      test(m"a tool's asking for a document to be opened to it again is read as written"):
+        sent(Counsel.Reopen(t"brave-otter", path))
+
+      . assert(_ == Counsel.Reopen(t"brave-otter", path))
+
     suite(m"The legend"):
       test(m"a token is a word, a name of which no more is known, or a sort of symbol"):
         ( Legend.kinds.stdlib.length, Legend.kind(t"keyword"), Legend.kind(t"typal"),
