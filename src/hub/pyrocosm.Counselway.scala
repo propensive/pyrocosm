@@ -56,7 +56,7 @@ object Counselway:
   trait Front:
     def registered(registration: Registration): Unit = ()
     def parted(tool: Text): Unit = ()
-    def heard(tool: Text, message: Counsel, payload: Optional[Data]): Unit = ()
+    def heard(tool: Text, parcel: Liaison.Parcel): Unit = ()
 
   // The front of a hub which has none yet: the tools are linked and registered, and no more.
   object Unheeding extends Front
@@ -178,13 +178,12 @@ class Counselway(hub: Hub, front: Counselway.Front = Counselway.Unheeding)
       var reading: Boolean = true
 
       while reading do liaison.receive() match
-        case Liaison.Parcel(register: Counsel.Register, _) =>
+        case Liaison.Parcel(register: Counsel.Register, _, _) =>
           val registration: Registration = mutex(admit(link, register))
           heeded(front.registered(registration))
 
-        case Liaison.Parcel(message, payload) =>
-          link.registration.let: registration =>
-            heeded(front.heard(registration.tool, message, payload))
+        case parcel: Liaison.Parcel =>
+          link.registration.let: registration => heeded(front.heard(registration.tool, parcel))
 
         case _ =>
           reading = false

@@ -116,8 +116,87 @@ case class Finding
 // then have to exclude.)
 case class Findings(findings: List[Finding])
 
+// What a symbol is (§4.3), which the front makes LSP's kinds of symbol and of completion from.
+enum Sort:
+  case Package, Class, Trait, Object, Enum, EnumCase, Type, OpaqueType, TypeParameter, Val, Var,
+    Def, Given, Extension, Constructor, Parameter, Field, Test, Suite
+
+// What a fold is of.
+enum Folding:
+  case Comment, Imports, Region
+
+// A symbol of a document's outline, and the payload of the answer to `documentSymbol` (§4.7):
+// its number among the others and its parent's; its name; what follows its name in the source
+// up to its body; what it is; the extent of the whole of it, and of its name; its address, if
+// it has one; and whether it is deprecated. Every offset is of the basis its `Answer` names.
+case class Landmark
+  ( ordinal:    Int,
+    name:       Text,
+    sort:       Sort,
+    start:      Int,
+    end:        Int,
+    nameStart:  Int,
+    nameEnd:    Int,
+    parent:     Optional[Int]  = Unset,
+    detail:     Text           = t"",
+    key:        Optional[Text] = Unset,
+    deprecated: Boolean        = false )
+
+case class Symbols(symbols: List[Landmark])
+
+// What may be folded away, and the payload of the answer to `foldingRange`.
+case class Fold(start: Int, end: Int, sort: Folding)
+case class Folds(folds: List[Fold])
+
+// The payload of the query of `selectionRange`: the offsets asked about. And of its answer:
+// for each, in their order, the extents which enclose it, the innermost first.
+case class Offsets(offsets: List[Int])
+case class Nest(extents: List[Extent])
+case class Chains(chains: List[Nest])
+
+// The payload of the query of the tokens: the part of the text wanted, if not all of it, and
+// the stamp of the tokens the asker already has. And of the answer: a stamp, which changes
+// when the tokens do, and how many there are. The tokens themselves follow as a second raw
+// frame (§4.8), which is no document: see `Legend`.
+case class Portion
+  ( start: Optional[Int] = Unset, end: Optional[Int] = Unset, previous: Optional[Text] = Unset )
+
+case class Tokens(stamp: Text, count: Int)
+
+// The kinds and the modifiers of a token (§4.8): one legend everywhere, so that the same
+// numbers colour code in an editor, in a terminal and on the web. A token is four integers:
+// its start, as the distance from the start of the token before it; its length; its kind,
+// which is its place among `kinds`; and its modifiers, a bit for each of `modifiers`.
+object Legend:
+  // A word is one of the first six. A name is a `term` or a `typal` where no more is known
+  // of it, and otherwise its sort, of which a test and a suite are not kinds of token.
+  val words: List[Text] =
+    List(t"keyword", t"modifier", t"operator", t"string", t"number", t"comment", t"term", t"typal")
+
+  val sorts: List[Sort] =
+    List(Sort.values.filter { sort => sort != Sort.Test && sort != Sort.Suite }*)
+
+  val kinds: List[Text] = words + sorts.map(Counsels.word(_))
+
+  // Where a name stands; what is written on a declaration; where a declaration stands; and
+  // what only typing tells.
+  val modifiers: List[Text] =
+    List
+      ( t"definition", t"capture", t"lazy", t"inline", t"transparent", t"open", t"infix", t"into",
+        t"given", t"abstract", t"erased", t"tracked", t"consume", t"update", t"local",
+        t"capability", t"deprecated", t"library" )
+
+  def kind(name: Text): Optional[Int] = at(kinds, name)
+  def kind(sort: Sort): Optional[Int] = kind(Counsels.word(sort))
+  def bit(name: Text): Optional[Int] = at(modifiers, name).let(1 << _)
+
+  private def at(names: List[Text], name: Text): Optional[Int] =
+    val index: Int = names.stdlib.indexOf(name)
+    if index < 0 then Unset else index
+
 // What is said on the channel. `size` is the length of the payload which follows as a raw
-// frame, and is absent where there is none. A document is a `session` and a `path`: an
+// frame, and is absent where there is none; `bulk` that of a second raw frame, which is no
+// document, after it. A document is a `session` and a `path`: an
 // editor's session, and the file's canonical absolute path. A basis is a `version` of the
 // session's buffer, or the `digest` of the saved text; one of the two is given.
 enum Counsel:
@@ -166,7 +245,13 @@ enum Counsel:
 
   // From a tool: what was asked for, with its basis; or that it could not be answered, and
   // why (`unknown`, `stale`, `unavailable`, `cancelled`, `crashed`); or how far it has got.
-  case Answer(id: Text, version: Optional[Int], digest: Optional[Text], size: Optional[Int])
+  case Answer
+    ( id:      Text,
+      version: Optional[Int],
+      digest:  Optional[Text],
+      size:    Optional[Int],
+      bulk:    Optional[Int] = Unset )
+
   case Failed(id: Text, reason: Text, detail: Text)
   case Progress(id: Text, permille: Int, stage: Text)
 
@@ -191,6 +276,11 @@ enum Counsel:
 
   case Notice(importance: Text, message: Text, show: Boolean)
 
+  // From a tool: something an editor was given has changed, and should be asked for again
+  // (`tokens`, and later `lenses`, `hints`, `values`, `diagnostics`), for one document of a
+  // session, or for all.
+  case Refresh(aspect: Text, session: Optional[Text], path: Optional[Text])
+
   // From either: the link is alive.
   case Beat(sent: Long)
 
@@ -199,14 +289,16 @@ object Counsels:
   // here, and an absent result to a caller.
   import Channel.derivation.throwing
 
-  // An enumeration with no fields is a scalar: its case's name, in lower case, which is a
+  // An enumeration with no fields is a scalar: its case's name, in kebab case, which is a
   // bare word of TEL and not the nested select a derived codec would write (§4.1, rule 5).
+  def word(value: Any): Text =
+    value.toString.replaceAll("([a-z])([A-Z])", "$1-$2").nn.toLowerCase.nn.tt
+
   private def named[value](values: scala.Array[value])(text: Text): Optional[value] =
-    values.find(_.toString.tt.lower == text).map(Optional(_)).getOrElse(Unset)
+    values.find(word(_) == text).map(Optional(_)).getOrElse(Unset)
 
   private def scalar[value]: value is Tel.Encodable =
-    Tel.Encodable(() => Morphology.Str, Tel.Nature.Scalar): value =>
-      Tel.scalar(value.toString.tt.lower)
+    Tel.Encodable(() => Morphology.Str, Tel.Nature.Scalar): value => Tel.scalar(word(value))
 
   private def parsed[value](expected: Text)(decode: Text => Optional[value])
   :   value is Tel.Decodable =
@@ -221,6 +313,12 @@ object Counsels:
   given gravitySchematic: Gravity is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
   given gravityEncodable: Gravity is Tel.Encodable = scalar
   given gravityDecodable: Gravity is Tel.Decodable = parsed(t"gravity")(named(Gravity.values))
+  given sortSchematic: Sort is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given sortEncodable: Sort is Tel.Encodable = scalar
+  given sortDecodable: Sort is Tel.Decodable = parsed(t"sort")(named(Sort.values))
+  given foldingSchematic: Folding is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given foldingEncodable: Folding is Tel.Encodable = scalar
+  given foldingDecodable: Folding is Tel.Decodable = parsed(t"folding")(named(Folding.values))
 
   // The channel's schema, derived from the enum.
   lazy val schema: Tels = Tels.tels[Counsel](t"pyrocosm-counsel")
@@ -277,6 +375,16 @@ object Counsels:
     case message: Counsel.Publish => message.copy(size = size)
     case message                  => message
 
+  // The length of the second raw frame a message announces, and the message as it announces
+  // one of that length, or none: an answer alone may.
+  def bulk(message: Counsel): Optional[Int] = message match
+    case message: Counsel.Answer => message.bulk
+    case _                       => Unset
+
+  def bulked(message: Counsel, bulk: Optional[Int]): Counsel = message match
+    case message: Counsel.Answer => message.copy(bulk = bulk)
+    case message                 => message
+
   // A document's text as the payload of the `Opened` which announces it, and back: UTF-8. A
   // surrogate with no partner is written as one character and read as one, so every offset
   // after it stands.
@@ -291,3 +399,56 @@ object Counsels:
 
   def findings(payload: Data): Optional[Findings] =
     try Bintel.read[Findings](payload) catch case _: Exception => Unset
+
+  // Each other payload, as that of the `Ask` or the `Answer` which announces it, and back.
+  def payload(symbols: Symbols): Data = unsafely(symbols.bintel)
+  def payload(folds: Folds): Data = unsafely(folds.bintel)
+  def payload(offsets: Offsets): Data = unsafely(offsets.bintel)
+  def payload(chains: Chains): Data = unsafely(chains.bintel)
+  def payload(portion: Portion): Data = unsafely(portion.bintel)
+  def payload(tokens: Tokens): Data = unsafely(tokens.bintel)
+
+  def symbols(payload: Data): Optional[Symbols] =
+    try Bintel.read[Symbols](payload) catch case _: Exception => Unset
+
+  def folds(payload: Data): Optional[Folds] =
+    try Bintel.read[Folds](payload) catch case _: Exception => Unset
+
+  def offsets(payload: Data): Optional[Offsets] =
+    try Bintel.read[Offsets](payload) catch case _: Exception => Unset
+
+  def chains(payload: Data): Optional[Chains] =
+    try Bintel.read[Chains](payload) catch case _: Exception => Unset
+
+  def portion(payload: Data): Optional[Portion] =
+    try Bintel.read[Portion](payload) catch case _: Exception => Unset
+
+  def tokens(payload: Data): Optional[Tokens] =
+    try Bintel.read[Tokens](payload) catch case _: Exception => Unset
+
+  // Integers as a raw frame, four bytes each, the most significant first; and back, if the
+  // frame is of whole integers. A file's tokens travel so (`Legend`), four integers each.
+  def bulk(numbers: Array[Int]): Data =
+    Array.gather[Byte]: bytes =>
+      var index: Int = 0
+
+      while index < numbers.length do
+        // `index` is less than the array's length
+        val number: Int = numbers.readUnchecked(index)
+        bytes.add((number >>> 24).toByte)
+        bytes.add((number >>> 16).toByte)
+        bytes.add((number >>> 8).toByte)
+        bytes.add(number.toByte)
+        index += 1
+
+  def numbers(bulk: Data): Optional[Array[Int]] =
+    if bulk.length%4 != 0 then Unset else
+      Array.gather[Int]: numbers =>
+        var index: Int = 0
+
+        while index < bulk.length do
+          // `index` is a multiple of four below the length, which is one: so are the three
+          // after it
+          def byte(offset: Int): Int = bulk.readUnchecked(index + offset) & 0xff
+          numbers.add(byte(0) << 24 | byte(1) << 16 | byte(2) << 8 | byte(3))
+          index += 4

@@ -71,6 +71,7 @@ class Canned(frames: List[Liaison.Frame]) extends Liaison.Carrier:
 
   def send(document: Data): Unit = ()
   def send(document: Data, raw: Data): Unit = ()
+  def more(raw: Data): Unit = ()
   def receive(): Liaison.Frame = Optional(queue.poll()).or(Liaison.Frame.Closed)
   def close(): Unit = closed.set(true)
 
@@ -117,6 +118,34 @@ object CounselTests extends Suite(m"Pyrocosm counsel tests"):
   private val shut: Counsel = Counsel.Closed(t"brave-otter", path)
   private val saved: Counsel = Counsel.Saved(t"brave-otter", path, 3, t"5f2a")
   private val junk: Data = t"not a document".sysData
+
+  private val outline: Symbols =
+    Symbols
+      ( List
+          ( Landmark(0, t"example", Sort.Package, 0, 80, 8, 15),
+            Landmark(1, t"Colour", Sort.Enum, 17, 80, 22, 28, 0, t"derives Eq", t"example.Colour"),
+            Landmark(2, t"Red", Sort.EnumCase, 40, 43, 40, 43, 1, key = t"example.Colour.Red"),
+            Landmark(3, t"Shade", Sort.OpaqueType, 50, 70, 62, 67, 1, deprecated = true),
+            Landmark(4, t"T", Sort.TypeParameter, 68, 69, 68, 69, 3) ) )
+
+  private val folds: Folds =
+    Folds
+      ( List
+          ( Fold(0, 12, Folding.Comment), Fold(13, 60, Folding.Imports),
+            Fold(61, 90, Folding.Region) ) )
+
+  private val chains: Chains =
+    Chains(List(Nest(List(Extent(4, 7), Extent(0, 20), Extent(0, 90))), Nest(Nil)))
+
+  private val quads: Array[Int] =
+    Array.gather[Int]: quads =>
+      val numbers: List[Int] =
+        List(0, 7, 0, 0, 8, 7, 9, 1, 300, 1, 2, -2147483648, 70000, 65536, 24, 131073)
+
+      numbers.each(quads.add(_))
+
+  private def numbered(numbers: Optional[Array[Int]]): Optional[scala.List[Int]] =
+    numbers.let: numbers => scala.List.tabulate(numbers.length)(numbers.readUnchecked(_))
 
   private def opened(size: Optional[Int]): Counsel =
     Counsel.Opened(t"brave-otter", path, t"scala", 1, size)
@@ -246,7 +275,115 @@ object CounselTests extends Suite(m"Pyrocosm counsel tests"):
 
       . assert(_ == Unset)
 
+    suite(m"The payloads of the parse"):
+      test(m"an outline is read as it was written: each symbol, its parent, sort and address"):
+        Counsels.symbols(Counsels.payload(outline))
+
+      . assert(_ == outline)
+
+      test(m"a sort of two words is one word on the wire, with a hyphen"):
+        (Counsels.word(Sort.EnumCase), Counsels.word(Sort.TypeParameter), Counsels.word(Grade.Full))
+
+      . assert(_ == (t"enum-case", t"type-parameter", t"full"))
+
+      test(m"folds are read as they were written, each with what it is of"):
+        Counsels.folds(Counsels.payload(folds))
+
+      . assert(_ == folds)
+
+      test(m"the offsets a selection is asked about, and none"):
+        ( Counsels.offsets(Counsels.payload(Offsets(List(4, 70, 0)))),
+          Counsels.offsets(Counsels.payload(Offsets(Nil))) )
+
+      . assert(_ == (Offsets(List(4, 70, 0)), Offsets(Nil)))
+
+      test(m"a chain for each offset, the innermost extent first, and one which is empty"):
+        Counsels.chains(Counsels.payload(chains))
+
+      . assert(_ == chains)
+
+      test(m"the part of the tokens wanted, and all of them"):
+        ( Counsels.portion(Counsels.payload(Portion(10, 400, t"a81c"))),
+          Counsels.portion(Counsels.payload(Portion())) )
+
+      . assert(_ == (Portion(10, 400, t"a81c"), Portion()))
+
+      test(m"what is said of the tokens which follow"):
+        Counsels.tokens(Counsels.payload(Tokens(t"a81d", 4)))
+
+      . assert(_ == Tokens(t"a81d", 4))
+
+      test(m"tokens are integers, four bytes each, and are read as they were written"):
+        val bulk: Data = Counsels.bulk(quads)
+        (bulk.length, numbered(Counsels.numbers(bulk)) == numbered(quads))
+
+      . assert(_ == (64, true))
+
+      test(m"what is not whole integers is not tokens"):
+        Counsels.numbers(t"seven..".sysData)
+
+      . assert(_ == Unset)
+
+      test(m"one payload is not read as another"):
+        Counsels.folds(Counsels.payload(outline))
+
+      . assert(_ == Unset)
+
+      test(m"a refresh, and an answer which announces a second frame, are read as written"):
+        ( sent(Counsel.Refresh(t"tokens", t"brave-otter", path)),
+          sent(Counsel.Refresh(t"lenses", Unset, Unset)),
+          sent(Counsel.Answer(t"7", 3, Unset, 12, 64)) )
+
+      . assert:
+          _ == ( Counsel.Refresh(t"tokens", t"brave-otter", path),
+                 Counsel.Refresh(t"lenses", Unset, Unset), Counsel.Answer(t"7", 3, Unset, 12, 64) )
+
+    suite(m"The legend"):
+      test(m"a token is a word, a name of which no more is known, or a sort of symbol"):
+        ( Legend.kinds.stdlib.length, Legend.kind(t"keyword"), Legend.kind(t"typal"),
+          Legend.kind(Sort.Package) )
+
+      . assert(_ == (25, 0, 7, 8))
+
+      test(m"a test and a suite are sorts of symbol, and not kinds of token"):
+        ( Legend.kind(Sort.Test), Legend.kind(Sort.Suite), Legend.kind(Sort.EnumCase),
+          Legend.kind(Sort.Field) )
+
+      . assert(_ == (Unset, Unset, 13, 24))
+
+      test(m"a modifier is a bit, and there are no more than an integer has"):
+        ( Legend.modifiers.stdlib.length, Legend.bit(t"definition"), Legend.bit(t"capture"),
+          Legend.bit(t"library"), Legend.bit(t"private") )
+
+      . assert(_ == (18, 1, 2, 131072, Unset))
+
     suite(m"A link"):
+      test(m"an answer bears a payload and a second frame, and announces the length of each"):
+        val (near, far) = Liaison.pair()
+        val hearing: Hearing = Hearing(far)
+        val said: Data = Counsels.payload(Tokens(t"a81d", 4))
+        near.post(Counsel.Answer(t"7", 3, Unset, Unset), said, Counsels.bulk(quads))
+        near.post(saved, Unset, Counsels.bulk(quads))
+        val heard: Optional[Liaison.Parcel] = hearing.next()
+        val after: Optional[Liaison.Parcel] = hearing.next()
+        near.close()
+
+        ( heard.let(_.message), heard.let(_.payload).let(Counsels.tokens(_)),
+          numbered(heard.let(_.bulk).let(Counsels.numbers(_))) == numbered(quads), after )
+
+      . assert:
+          _ == ( Counsel.Answer(t"7", 3, Unset, Counsels.payload(Tokens(t"a81d", 4)).length, 64),
+                 Tokens(t"a81d", 4), true, Liaison.Parcel(saved) )
+
+      test(m"a second frame is borne without a payload before it"):
+        val (near, far) = Liaison.pair()
+        near.post(Counsel.Answer(t"7", 3, Unset, Unset), Unset, Counsels.bulk(quads))
+        val heard: Optional[Liaison.Parcel] = Hearing(far).next()
+        near.close()
+        (heard.let(_.message), heard.let(_.payload), heard.let(_.bulk).let(_.length))
+
+      . assert(_ == (Counsel.Answer(t"7", 3, Unset, Unset, 64), Unset, 64))
+
       test(m"what one end says the other hears"):
         val (near, far) = Liaison.pair()
         near.post(shut)
