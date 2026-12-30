@@ -605,8 +605,17 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
       Filing.temporary: scratch =>
         // Each test here is a `check`, which runs inline, as the registry's are.
         val words: List[Text] = List(t"otter", t"heron", t"lemur")
+        val adjectives: List[Text] = List(t"brave", t"calm", t"eager", t"proud")
+
         val own: Long = java.lang.ProcessHandle.current.nn.pid
         val moment: Long = java.lang.System.currentTimeMillis
+
+        // The names of `words` alone, with no adjectives, kept in the directory `name`.
+        def bare(name: Text): Names =
+          Names(safely(scratch / name), words, own, moment, Nil)
+
+        def adjective(name: Text): Text = name.s.split("-").nn.head.nn.tt
+        def animal(name: Text): Text = name.s.split("-").nn.last.nn.tt
 
         // Another process which is running, to stand for another tool's daemon: this one's
         // parent, or, should it have none, this one again.
@@ -614,26 +623,56 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
           val parent = java.lang.ProcessHandle.current.nn.parent.nn
           if parent.isPresent then parent.get.nn.pid else own
 
-        test(m"the names issued are the words, each once, whichever tool asks"):
-          val names: Names = Names(safely(scratch / "first"), words)
-          val beside: Names = Names(safely(scratch / "first"), words, other, moment)
+        test(m"a name is an adjective and an animal, and no two have a word in common"):
+          val names: Names = Names(safely(scratch / "first"), words, own, moment, adjectives)
+          val beside: Names = Names(safely(scratch / "first"), words, other, moment, adjectives)
+
           val issued: List[Text] =
             List(names.issue(t"flame"), beside.issue(t"fume"), names.issue(t"fury"))
 
-          words.all(issued.has(_))
+          ( words.all(issued.map(animal(_)).has(_)), issued.map(adjective(_)).to[Set].size,
+            issued.all { name => adjectives.has(adjective(name)) } )
 
-        . check(_ == true)
+        . check(_ == (true, 3, true))
 
-        test(m"with every word held, a word with a number after it is issued"):
-          val names: Names = Names(safely(scratch / "second"), words)
-          words.each: word => names.issue(t"fume")
+        test(m"with every animal held, each is had by a second name before any by a third"):
+          val names: Names = Names(safely(scratch / "second"), words, own, moment, adjectives)
+          val issued: List[Text] = List.range(0, 6).map { _ => names.issue(t"fume") }
+          def twice(word: Text): Boolean = issued.map(animal(_)).count(_ == word) == 2
+          def shared(word: Text): Int = issued.map(adjective(_)).count(_ == word)
+
+          ( words.all(twice(_)), adjectives.all { word => shared(word) >= 1 && shared(word) <= 2 },
+            issued.to[Set].size )
+
+        . check(_ == (true, true, 6))
+
+        test(m"every name there is can be held at once, and one more has a number after it"):
+          val names: Names = Names(safely(scratch / "all"), words, own, moment, adjectives)
+          val issued: List[Text] = List.range(0, 12).map { _ => names.issue(t"fume") }
           val extra: Text = names.issue(t"fume")
-          (words.has(extra), words.exists { word => extra == t"${word}2" })
+          (issued.to[Set].size, issued.has(extra), extra.ends(t"2"))
 
-        . check(_ == (false, true))
+        . check(_ == (12, false, true))
+
+        test(m"both words of the machine's names are varied, whether names are held or given back"):
+          val names: Names = Names(safely(scratch / "varied"))
+
+          def varied(issued: List[Text]): (Int, Int) =
+            (issued.map(adjective(_)).to[Set].size, issued.map(animal(_)).to[Set].size)
+
+          val kept: List[Text] = List.range(0, 100).map { _ => names.issue(t"fume") }
+
+          val returned: List[Text] = List.range(0, 100).map: _ =>
+            val name: Text = names.issue(t"flare")
+            names.release(name)
+            name
+
+          varied(kept + returned)
+
+        . check(_ == (200, 200))
 
         test(m"a name given back is not issued again while another has never been"):
-          val names: Names = Names(safely(scratch / "third"), words)
+          val names: Names = bare(t"third")
           val first: Text = names.issue(t"flare")
           names.release(first)
           val second: Text = names.issue(t"flare")
@@ -643,7 +682,7 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
         . check(_ == (true, true, true))
 
         test(m"of the names given back, the one issued longest ago is issued next"):
-          val names: Names = Names(safely(scratch / "fourth"), words)
+          val names: Names = bare(t"fourth")
           val first: Text = names.issue(t"fury")
           Thread.sleep(5L)
           val second: Text = names.issue(t"fury")
@@ -656,16 +695,16 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
         . check(_ == (true, true))
 
         test(m"the names of a process which has gone are anybody's"):
-          val gone: Names = Names(safely(scratch / "fifth"), words, 2147483646L, moment)
+          val gone: Names = Names(safely(scratch / "fifth"), words, 2147483646L, moment, Nil)
           words.each: word => gone.issue(t"fume")
-          val names: Names = Names(safely(scratch / "fifth"), words)
+          val names: Names = bare(t"fifth")
           (names.held.nil, words.has(names.issue(t"flame")), names.held.map(_.tool))
 
         . check(_ == (true, true, List(t"flame")))
 
         test(m"a name somebody chose is taken once, and is issued to nothing else"):
-          val names: Names = Names(safely(scratch / "sixth"), words)
-          val beside: Names = Names(safely(scratch / "sixth"), words, other, moment)
+          val names: Names = bare(t"sixth")
+          val beside: Names = Names(safely(scratch / "sixth"), words, other, moment, Nil)
           val taken: Boolean = names.claim(t"otter", t"flame")
           val again: Boolean = names.claim(t"otter", t"flame")
           val refused: Boolean = other != own && beside.claim(t"otter", t"fury")
@@ -686,20 +725,22 @@ object SwarmTests extends Suite(m"Pyrocosm swarm tests"):
         . check(_ == (true, true))
 
         test(m"a process with nowhere to keep the names still issues each once"):
-          val names: Names = Names(Unset, words)
+          val names: Names = Names(Unset, words, own, moment, Nil)
           val issued: List[Text] = List(names.issue(t"a"), names.issue(t"a"), names.issue(t"a"))
           issued.each(names.release(_))
           words.all(issued.has(_))
 
         . check(_ == true)
 
-        test(m"the animals are Nomenclature's, in lower case, and many"):
-          val plain: Boolean = Names.animals.all: animal =>
-            animal.s.forall { char => char >= 'a' && char <= 'z' }
+        test(m"the animals and adjectives are Nomenclature's, in lower case, and many"):
+          def plain(words: List[Text]): Boolean = words.all: word =>
+            word.s.forall { char => char >= 'a' && char <= 'z' }
 
-          (Names.animals.count { _ => true } > 100, plain, Names.animals.has(t"aardvark"))
+          ( Names.animals.count { _ => true } > 100, plain(Names.animals),
+            Names.animals.has(t"aardvark"), Names.adjectives.count { _ => true } > 100,
+            plain(Names.adjectives) )
 
-        . check(_ == (true, true, true))
+        . check(_ == (true, true, true, true, true))
 
     suite(m"Starting the hub"):
       // A launcher such as Burdock's loads a tool's libraries through a URL class loader of its
