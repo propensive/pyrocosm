@@ -156,7 +156,150 @@ object MirrorTests extends Suite(m"Pyrocosm mirror tests"):
 
     typing
 
+  private def warning(message: Text, start: Int, end: Int): Finding =
+    Finding(Gravity.Warning, message, start = start, end = end)
+
+  private def lined(message: Text, line: Int, column: Optional[Int] = Unset): Finding =
+    Finding(Gravity.Error, message, line = line, column = column)
+
+  // What an editor would be shown: each finding's source, its message and where it is.
+  private def shown(mirror: Optional[Mirror]): scala.List[(Text, Text, Int, Int)] =
+    mirror.lay(scala.Nil: scala.List[(Text, Text, Int, Int)]): mirror =>
+      mirror.diagnostics.stdlib.map: placed =>
+        val source: Text = t"${placed.tool}/${Counsels.word(placed.grade)}"
+        (source, placed.finding.message, placed.extent.start, placed.extent.end)
+
+  // The document of a hundred lines, at version 20, which is its saved text.
+  private val opened: Mirror = Mirror(long, 20, t"5f2a")
+
+  // A slice of a version of the buffer, and one of the saved text of a digest.
+  private def buffer(mirror: Mirror, tool: Text, grade: Grade, version: Int)(findings: Finding*)
+  :   Optional[Mirror] =
+
+    mirror.published(tool, grade, version, Unset, Findings(List(findings*)))
+
+  private def disk(mirror: Mirror, tool: Text, grade: Grade, digest: Text)(findings: Finding*)
+  :   Optional[Mirror] =
+
+    mirror.published(tool, grade, Unset, digest, Findings(List(findings*)))
+
+  private val unused: Finding = warning(t"unused", 13, 17)
+
+  private val parsed: Optional[Mirror] =
+    buffer(opened, t"fever", Grade.Parse, 20)
+      ( unused, lined(t"expected", 3), lined(t"not found", 5, 6) )
+
+  private val placed: scala.List[(Text, Text, Int, Int)] =
+    scala.List
+      ( (t"fever/parse", t"unused", 13, 17), (t"fever/parse", t"expected", 26, 38),
+        (t"fever/parse", t"not found", 57, 59) )
+
+  private val widened: scala.List[(Text, Text, Int, Int)] =
+    scala.List
+      ( (t"fever/parse", t"unused", 16, 22), (t"fever/parse", t"expected", 31, 43),
+        (t"fever/parse", t"not found", 62, 64) )
+
+  private val remaining: scala.List[(Text, Text, Int, Int)] =
+    scala.List((t"fever/parse", t"expected", 16, 28), (t"fever/parse", t"not found", 47, 49))
+
+  private val later: scala.List[(Text, Text, Int, Int)] =
+    scala.List
+      ( (t"fury/full", t"deprecated", 39, 91),
+        (t"fury/full", t"not found", 90*13 + 45, 90*13 + 48) )
+
+  private val together: scala.List[(Text, Text, Int, Int)] =
+    scala.List((t"flare/lint", t"no header", 0, 0), (t"flare/lint", t"long line", 0, 12))
+
+  private val highest: scala.List[(Text, Text, Int, Int)] =
+    scala.List
+      ( (t"flare/lint", t"unused", 13, 17), (t"fury/full", t"unused", 13, 17),
+        (t"fever/typer", t"erased", 26, 30) )
+
   def run(): Unit =
+    suite(m"Slices"):
+      test(m"a slice of the present version is put where it says: by offsets, a line, a column"):
+        shown(parsed)
+
+      . assert(_ == placed)
+
+      test(m"what is typed before a finding moves it, and what is typed within it widens it"):
+        shown(parsed.let(typed(_, 0, 3)).let(typed(_, 18, 2)))
+
+      . assert(_ == widened)
+
+      test(m"a finding whose place is edited away is dropped, and the others stand"):
+        shown(parsed.let(_.changed(21, List(Edit(10, 20, t"")))))
+
+      . assert(_ == remaining)
+
+      test(m"a slice of an earlier version is moved to the present text as it arrives"):
+        shown(buffer(typed(opened, 0, 5), t"fever", Grade.Parse, 20)(unused))
+
+      . assert(_ == scala.List((t"fever/parse", t"unused", 18, 22)))
+
+      test(m"a line of an earlier version cannot be read, and what is given exactly still can"):
+        shown(buffer(typed(opened, 0, 5), t"flare", Grade.Lint, 20)(lined(t"expected", 3), unused))
+
+      . assert(_ == scala.List((t"flare/lint", t"unused", 18, 22)))
+
+      test(m"a slice of a text nobody has is not placed, and what was said before stands"):
+        ( parsed.let(buffer(_, t"fever", Grade.Parse, 7)()),
+          parsed.let(disk(_, t"fury", Grade.Full, t"0000")()) )
+
+      . assert(_ == (Unset, Unset))
+
+      test(m"a slice of the saved text is put on its lines, forty edits after the save"):
+        val now: Mirror = typed(opened, 3*13 + 4, 40)
+
+        shown:
+          disk(now, t"fury", Grade.Full, t"5f2a")
+            ( lined(t"not found", 91, 6), lined(t"deprecated", 4) )
+
+      . assert(_ == later)
+
+      test(m"a tool's slice replaces its earlier one of that grade; an empty one withdraws it"):
+        val again: Optional[Mirror] =
+          parsed.let(buffer(_, t"fever", Grade.Parse, 20)(warning(t"other", 0, 4)))
+
+        (shown(again), shown(again.let(buffer(_, t"fever", Grade.Parse, 20)())))
+
+      . assert(_ == (scala.List((t"fever/parse", t"other", 0, 4)), scala.Nil))
+
+      test(m"a tool's slice of the buffer and its slice of the saved text stand together"):
+        val first: Optional[Mirror] =
+          buffer(opened, t"flare", Grade.Lint, 20)(warning(t"long line", 0, 12))
+
+        shown(first.let(disk(_, t"flare", Grade.Lint, t"5f2a")(warning(t"no header", 0, 0))))
+
+      . assert(_ == together)
+
+      test(m"where two grades say the same of the same place, the higher grade's is kept"):
+        val joined: Optional[Mirror] =
+          buffer(opened, t"fever", Grade.Parse, 20)(unused)
+          . let(buffer(_, t"fever", Grade.Typer, 20)(unused, warning(t"erased", 26, 30)))
+          . let(disk(_, t"fury", Grade.Full, t"5f2a")(unused))
+          . let(buffer(_, t"flare", Grade.Lint, 20)(unused))
+
+        shown(joined)
+
+      . assert(_ == highest)
+
+      test(m"a tool whose link has gone has said nothing"):
+        val two: Optional[Mirror] =
+          parsed.let(buffer(_, t"flare", Grade.Lint, 20)(warning(t"long line", 0, 12)))
+
+        (two.let(_.findings), shown(two.let(_.withdrawn(t"fever"))))
+
+      . assert(_ == (4, scala.List((t"flare/lint", t"long line", 0, 12))))
+
+      test(m"no more of a slice is kept than an editor would show, the gravest first"):
+        def one(index: Int): Finding = warning(t"unused", (index%90)*13, (index%90)*13 + 4)
+        val many: scala.List[Finding] = lined(t"not found", 95) :: scala.List.tabulate(1500)(one(_))
+        val kept: Optional[Mirror] = buffer(opened, t"fever", Grade.Typer, 20)(many*)
+        (kept.let(_.findings), shown(kept).exists(_(1) == t"not found"))
+
+      . assert(_ == (Slices.most, true))
+
     suite(m"A shift"):
       test(m"an offset before an insertion stays, and one after it moves by what was added"):
         (insertion.forward(4), insertion.forward(11), insertion.back(4), insertion.back(14))

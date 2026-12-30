@@ -59,6 +59,7 @@ object Liaison:
   trait Carrier:
     def send(document: Data): Unit
     def send(document: Data, raw: Data): Unit
+    def more(raw: Data): Unit
     def receive(): Frame
     def close(): Unit
 
@@ -67,17 +68,20 @@ object Liaison:
     case Raw(data: Data)
     case Closed
 
-  // What is heard: a message, and the payload which followed it if it announced one.
-  case class Parcel(message: Counsel, payload: Optional[Data] = Unset)
+  // What is heard: a message, the payload which followed it if it announced one, and the
+  // second raw frame after that if it announced that too.
+  case class Parcel
+    ( message: Counsel, payload: Optional[Data] = Unset, bulk: Optional[Data] = Unset )
 
   // What waits to be written: something to say, or the word that nothing more will be.
   private enum Post:
-    case Say(message: Counsel, payload: Optional[Data])
+    case Say(message: Counsel, payload: Optional[Data], bulk: Optional[Data])
     case Last
 
   private class Wired(session: Peer.Session[Data]) extends Carrier:
     def send(document: Data): Unit = session.send(document)
     def send(document: Data, raw: Data): Unit = session.send(document, raw)
+    def more(raw: Data): Unit = session.sendRaw(raw)
     def close(): Unit = safely(session.close()).unit
 
     def receive(): Frame =
@@ -108,6 +112,8 @@ object Liaison:
       if !shut.get then
         outgoing.put(Frame.Document(document))
         outgoing.put(Frame.Raw(raw))
+
+    def more(raw: Data): Unit = if !shut.get then outgoing.put(Frame.Raw(raw))
 
     def receive(): Frame =
       val frame: Frame = incoming.take().nn
@@ -175,9 +181,9 @@ class Liaison private[pyrocosm]
     def run(): Unit =
       while live.get do
         queue.poll(Liaison.interval, juc.TimeUnit.MILLISECONDS) match
-          case Post.Say(message, payload) => write(message, payload)
-          case Post.Last                  => live.set(false)
-          case _                          => write(Counsel.Beat(clock()), Unset)
+          case Post.Say(message, payload, bulk) => write(message, payload, bulk)
+          case Post.Last                        => live.set(false)
+          case _                                => write(Counsel.Beat(clock()), Unset, Unset)
 
         if live.get && silence > patience then close())
 
@@ -189,10 +195,12 @@ class Liaison private[pyrocosm]
 
   // Written as the other end said it can read it. A message it cannot read is not said, and
   // is counted; a link which cannot be written to is closed.
-  private def write(message: Counsel, payload: Optional[Data]): Unit =
+  private def write(message: Counsel, payload: Optional[Data], bulk: Optional[Data]): Unit =
     Counsels.write(message, theirs).lay(dropped.incrementAndGet().unit): document =>
       val written: Optional[Unit] = safely:
         payload.lay(carrier.send(document))(carrier.send(document, _))
+        bulk.let(carrier.more(_))
+        ()
 
       if written.absent then close()
 
@@ -202,13 +210,19 @@ class Liaison private[pyrocosm]
   def silence: Long = (java.lang.System.nanoTime - heard.get)/1000000L
   def unsaid: Long = dropped.get
 
-  // Says `message`, with the payload it bears if it bears one, whose length the message is
-  // made to announce. False if the link has closed, and nothing was said.
-  def post(message: Counsel, payload: Optional[Data] = Unset): Boolean =
-    // Only a message which can announce a payload bears one.
+  // Says `message`, with the payload it bears if it bears one, and the second raw frame
+  // after it if it bears that: the message is made to announce the length of each. False if
+  // the link has closed, and nothing was said.
+  def post(message: Counsel, payload: Optional[Data] = Unset, bulk: Optional[Data] = Unset)
+  :   Boolean =
+
+    // Only a message which can announce a payload, or a second frame, bears one.
     val bears: Boolean = Counsels.sized(message, 0) != Counsels.sized(message, Unset)
+    val bulky: Boolean = Counsels.bulked(message, 0) != Counsels.bulked(message, Unset)
     val bearing: Optional[Data] = if bears then payload else Unset
-    val post: Post = Post.Say(Counsels.sized(message, bearing.let(_.length)), bearing)
+    val heavy: Optional[Data] = if bulky then bulk else Unset
+    val sized: Counsel = Counsels.sized(message, bearing.let(_.length))
+    val post: Post = Post.Say(Counsels.bulked(sized, heavy.let(_.length)), bearing, heavy)
     var posted: Boolean = false
 
     while live.get && !posted do
@@ -234,11 +248,18 @@ class Liaison private[pyrocosm]
             ()
 
           case message: Counsel =>
-            if Counsels.size(message).absent then parcel = Parcel(message) else
+            // Each frame a message announces must follow it, or the link is of no use.
+            def raw(announced: Optional[Int]): Optional[Data] = announced.let: _ =>
               carrier.receive() match
-                case Frame.Raw(payload) => parcel = Parcel(message, payload)
-                case _                  => close()
+                case Frame.Raw(data) => data
 
+                case _ =>
+                  close()
+                  Unset
+
+            val payload: Optional[Data] = raw(Counsels.size(message))
+            val bulk: Optional[Data] = if open then raw(Counsels.bulk(message)) else Unset
+            if open then parcel = Parcel(message, payload, bulk)
             reading = false
 
           case _ =>

@@ -89,10 +89,11 @@ object LspService:
     def answer
       ( payload: Optional[Data] = Unset,
         version: Optional[Int]  = ask.version,
-        digest:  Optional[Text] = ask.digest )
+        digest:  Optional[Text] = ask.digest,
+        bulk:    Optional[Data] = Unset )
     :   Boolean =
 
-      settle() && link.liaison.post(Counsel.Answer(id, version, digest, Unset), payload)
+      settle() && link.liaison.post(Counsel.Answer(id, version, digest, Unset), payload, bulk)
 
     def fail(reason: Text, detail: Text = t""): Boolean =
       settle() && link.liaison.post(Counsel.Failed(id, reason, detail))
@@ -206,6 +207,13 @@ abstract class LspService(val tool: Text, val release: Text) extends Tool.Servic
   def notice(importance: Text, message: Text, show: Boolean = false): Boolean =
     say(Counsel.Notice(importance, message, show))
 
+  // What an editor was given of `aspect` has changed, and should be asked for again: for
+  // one document of a session, or for all.
+  def refresh(aspect: Text, session: Optional[Text] = Unset, path: Optional[Text] = Unset)
+  :   Boolean =
+
+    say(Counsel.Refresh(aspect, session, path))
+
   // ── one link ─────────────────────────────────────────────────────────────────────────────
 
   // A handler which fails does not take the link with it: the front is told, for its log.
@@ -224,8 +232,8 @@ abstract class LspService(val tool: Text, val release: Text) extends Tool.Servic
       var reading: Boolean = true
 
       while reading do liaison.receive() match
-        case Liaison.Parcel(message, payload) => hear(link, message, payload)
-        case _                                => reading = false
+        case Liaison.Parcel(message, payload, _) => hear(link, message, payload)
+        case _                                   => reading = false
 
     finally
       current.let: latest => if latest eq link then current = Unset

@@ -86,6 +86,9 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
   private val scalaOnly: Interest = symbols.copy(kinds = List(t"scala"))
   private val telOnly: Interest = symbols.copy(kinds = List(t"tel"))
 
+  private val numbers: Array[Int] =
+    Array.gather[Int]: numbers => List(0, 7, 0, 0, 8, 7, 9, 1).each(numbers.add(_))
+
   private def ask(id: Text, method: Text, budget: Int = 200): Counsel =
     Counsel.Ask(id, method, t"otter", path, 4, Unset, budget, Unset)
 
@@ -156,6 +159,9 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
       else if request.method == t"working" then
         request.progress(500, t"typing")
         request.answer().unit
+      else if request.method == t"tokens" then
+        refresh(t"tokens", request.session, request.path)
+        request.answer(Counsels.payload(Tokens(t"a81d", 2)), bulk = Counsels.bulk(numbers)).unit
       else
         super.ask(request)
 
@@ -180,7 +186,8 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
       settled:    Int,
       parting:    List[Optional[Text]],
       attached:   (Boolean, Boolean),
-      expired:    List[Optional[Counsel]] )
+      expired:    List[Optional[Counsel]],
+      tokens:     (Optional[Counsel], Optional[Tokens], Optional[Int]) )
 
   // What a hub's port for tools was seen to do.
   private case class Linked
@@ -210,9 +217,11 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
 
     override def parted(tool: Text): Unit = partings.add(tool).unit
 
-    override def heard(tool: Text, message: Counsel, payload: Optional[Data]): Unit =
-      val count: Int = payload.let(Counsels.findings(_)).lay(0)(_.findings.stdlib.length)
-      val what: Text = message.toString.tt.cut(t"(").head
+    override def heard(tool: Text, parcel: Liaison.Parcel): Unit =
+      val count: Int =
+        parcel.payload.let(Counsels.findings(_)).lay(0)(_.findings.stdlib.length)
+
+      val what: Text = parcel.message.toString.tt.cut(t"(").head
       events.put(t"heard $tool $what ${count.toString.tt}")
 
   def run(): Unit =
@@ -278,6 +287,15 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
         val again: Optional[Counsel] = front.message()
         val settled: Int = service.awaited
 
+        // An answer with a second frame, after a refresh.
+        far.post(ask(t"8", t"tokens"))
+        val refreshed: Optional[Counsel] = front.message()
+        val counted: Optional[Liaison.Parcel] = front.next()
+
+        val tokens: (Optional[Counsel], Optional[Tokens], Optional[Int]) =
+          ( refreshed, counted.let(_.payload).let(Counsels.tokens(_)),
+            counted.let(_.bulk).let(Counsels.numbers(_)).let(_.length) )
+
         // The link is lost: what was asked and not settled is cancelled, and the tool told.
         far.post(ask(t"7", t"later"))
         service.event()
@@ -305,7 +323,7 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
           ( unlinked, first, joined, events, echoed, unknown, crashed, awaited, cancelled,
             service.late, working, noticed, (answered, answer, twice),
             (published.let(_.message), published.let(_.payload).let(Counsels.findings(_))),
-            level, again, settled, parting, (linked, service.attached), expired )
+            level, again, settled, parting, (linked, service.attached), expired, tokens )
 
       test(m"nothing is said where there is no front to say it to"):
         told.unlinked
@@ -398,6 +416,11 @@ object LspTests extends Suite(m"Pyrocosm language server tests"):
         told.attached
 
       . assert(_ == (true, false))
+
+      test(m"the tool says what should be asked for again, and answers with a second frame"):
+        told.tokens
+
+      . assert(_ == (Counsel.Refresh(t"tokens", t"otter", path), Tokens(t"a81d", 2), 8))
 
       test(m"a request nobody settles in the time it could be wanted is given up"):
         told.expired
