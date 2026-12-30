@@ -29,9 +29,9 @@ import soundness.*
 import systems.javaBaseSystem
 
 // The names of the things the tools' daemons keep: a session of Flame, a run of fume or Flare,
-// a build of Fury. Each is called an animal, and no two on one machine are called the same,
-// whichever tools they belong to, because every daemon asks here for a name and none makes up
-// its own.
+// a build of Fury. Each is called an adjective and an animal, as `brave-otter`, and no two on
+// one machine are called the same, whichever tools they belong to, because every daemon asks
+// here for a name and none makes up its own.
 //
 // What is held is written in one small file, `names`, beside the hub's record under
 // `$XDG_RUNTIME_DIR/pyrocosm/swarm/`, which each daemon reads and writes under a lock,
@@ -40,10 +40,10 @@ import systems.javaBaseSystem
 // holder's — the process which asked — until that process gives it back or ends; the name of a
 // process which has gone is anybody's.
 //
-// A name is not issued twice while another has never been: one which has never been issued is
-// chosen, at random, before one which has been given back, and of those given back the one
-// issued longest ago. So what a name meant a moment ago is the last thing it will mean again.
-// Should every animal be held at once, an animal with a number after it is issued.
+// The two words are chosen apart, so that names differ in both: each is, of the words which the
+// fewest names now held have, one which has never been issued, or else the one issued longest
+// ago, at random where several are alike. So no animal is had by two names while another has
+// none, and no adjective either; and what a name meant a moment ago is not soon meant again.
 object Names:
   // One name, as the file records it: who holds it or last held it — the tool, and its
   // daemon's process and when that began (`Registry.alive`) — when it was issued, and whether
@@ -59,22 +59,37 @@ object Names:
         t"penguin", t"quokka", t"raccoon", t"salmon", t"tapir", t"urchin", t"vulture",
         t"walrus", t"yak", t"zebra" )
 
+  // And the few adjectives.
+  private val plain: List[Text] =
+    List
+      ( t"amber", t"brave", t"calm", t"daring", t"eager", t"fancy", t"gentle", t"happy",
+        t"icy", t"jolly", t"kind", t"lively", t"merry", t"noble", t"orange", t"proud",
+        t"quiet", t"rapid", t"silver", t"tidy", t"urban", t"vivid", t"witty", t"young",
+        t"zesty" )
+
   private def nonempty(line: Text): Boolean = line != t""
 
   // The animals: those of Nomenclature's lexicon, which has them as a resource.
   lazy val animals: List[Text] =
-    val read: List[Text] =
-      try
-        val stream: java.io.InputStream | Null =
-          classOf[Entry].getClassLoader.nn.getResourceAsStream("nomenclature/animals.txt")
-
-        if stream == null then Nil else
-          try
-            String(stream.readAllBytes(), "UTF-8").tt.cut(t"\n").map(_.trim).filter(nonempty(_))
-          finally stream.close()
-      catch case _: Exception => Nil
-
+    val read: List[Text] = lexicon("animals.txt")
     if read.nil then few else read
+
+  // The adjectives, from the same lexicon.
+  lazy val adjectives: List[Text] =
+    val read: List[Text] = lexicon("adjectives.txt")
+    if read.nil then plain else read
+
+  // The words of one of the lexicon's files.
+  private def lexicon(file: String): List[Text] =
+    try
+      val stream: java.io.InputStream | Null =
+        classOf[Entry].getClassLoader.nn.getResourceAsStream(s"nomenclature/$file")
+
+      if stream == null then Nil else
+        try
+          String(stream.readAllBytes(), "UTF-8").tt.cut(t"\n").map(_.trim).filter(nonempty(_))
+        finally stream.close()
+    catch case _: Exception => Nil
 
   // The machine's names, for the process this is.
   def machine(using Environment): Names = Names(_root_.pyrocosm.Registry.directory)
@@ -125,12 +140,14 @@ object Names:
 
 // The names kept under `directory`, for the process `pid`, which began at `started`; those two
 // are this process's own but in a test, which stands for a process which has gone. `words` are
-// what the names are drawn from.
+// the animals the names are drawn from, and `adjectives` what goes before each; with none, a name
+// is an animal alone.
 class Names
-  ( directory: Optional[Path on Linux],
-    words:     List[Text] = Names.animals,
-    pid:       Long       = java.lang.ProcessHandle.current.nn.pid,
-    started:   Long       = java.lang.System.currentTimeMillis ):
+  ( directory:  Optional[Path on Linux],
+    words:      List[Text] = Names.animals,
+    pid:        Long       = java.lang.ProcessHandle.current.nn.pid,
+    started:    Long       = java.lang.System.currentTimeMillis,
+    adjectives: List[Text] = Names.adjectives ):
 
   import Names.Entry
 
@@ -152,18 +169,34 @@ class Names
 
     table
 
-  // Writes the entries back: every one which is held, and of those which are not, the words,
-  // whose turn to be issued again depends on when they last were.
+  // How many names which are held no longer are remembered: enough for every word to have been
+  // issued among them, so that which was issued longest ago is known of each.
+  private lazy val remembered: Int =
+    words.count { _ => true }.max(adjectives.count { _ => true })
+
+  // Writes the entries back: every one which is held, and the latest of those which are not.
   private def write(table: Table): Unit =
     val lines: java.util.ArrayList[String] = java.util.ArrayList()
-    val known: java.util.HashSet[String] = java.util.HashSet()
-    words.each: word => known.add(word.s)
+    val free: java.util.ArrayList[Entry] = java.util.ArrayList()
+
+    table.values.nn.forEach: entry0 =>
+      val entry: Entry = entry0.nn
+      if !entry.held then free.add(entry)
+
+    free.sort { (left, right) => java.lang.Long.compare(right.nn.issued, left.nn.issued) }
+    val forgotten: java.util.HashSet[String] = java.util.HashSet()
+
+    var index: Int = remembered
+
+    while index < free.size do
+      forgotten.add(free.get(index).nn.name.s)
+      index += 1
 
     file.lay(Names.local.clear()): path => ()
 
     table.values.nn.forEach: entry0 =>
       val entry: Entry = entry0.nn
-      if entry.held || known.contains(entry.name.s) then
+      if !forgotten.contains(entry.name.s) then
         if file.absent then Names.local.put(entry.name.s, entry)
         else lines.add(Names.render(entry).s)
 
@@ -201,40 +234,73 @@ class Names
     val entry: Entry | Null = table.get(name)
     entry != null && entry.held
 
-  private def chosen(names: java.util.ArrayList[String]): String =
-    names.get(java.util.concurrent.ThreadLocalRandom.current.nn.nextInt(names.size)).nn
+  // The words of `candidates` in the order they are to be chosen in: those the fewest held names
+  // have, first; of those, the ones never issued, then those issued longest ago; and those alike
+  // in both in no order. `part` is which word of a name is meant.
+  private def ranked(candidates: List[Text], table: Table)(part: String => String)
+  :   java.util.ArrayList[String] =
+
+    val holding: java.util.HashMap[String, Int] = java.util.HashMap()
+    val latest: java.util.HashMap[String, Long] = java.util.HashMap()
+
+    table.values.nn.forEach: entry0 =>
+      val entry: Entry = entry0.nn
+      val word: String = part(entry.name.s)
+      if entry.held then holding.put(word, holding.getOrDefault(word, 0).nn + 1)
+      latest.put(word, latest.getOrDefault(word, 0L).nn.max(entry.issued))
+
+    val order: java.util.ArrayList[String] = java.util.ArrayList()
+    candidates.each: word => order.add(word.s)
+    java.util.Collections.shuffle(order)
+
+    order.sort: (left, right) =>
+      val held: Int =
+        java.lang.Integer.compare
+          ( holding.getOrDefault(left.nn, 0).nn, holding.getOrDefault(right.nn, 0).nn )
+
+      if held != 0 then held else
+        java.lang.Long.compare
+          ( latest.getOrDefault(left.nn, 0L).nn, latest.getOrDefault(right.nn, 0L).nn )
+
+    order
 
   // A name nothing on this machine holds, which is this process's until it gives it back or
   // ends: for a thing of `tool`'s.
   def issue(tool: Text): Text = within: table =>
-    val unused: java.util.ArrayList[String] = java.util.ArrayList()
-    words.each: word => if !table.containsKey(word.s) then unused.add(word.s)
+    // The words of a name are Nomenclature's, joined as its own names are, and have no hyphen.
+    val animals: java.util.ArrayList[String] = ranked(words, table): name =>
+      name.substring(name.lastIndexOf('-') + 1).nn
 
-    val known: java.util.HashSet[String] = java.util.HashSet()
-    words.each: word => known.add(word.s)
+    val describing: java.util.ArrayList[String] = ranked(adjectives, table): name =>
+      name.substring(0, name.lastIndexOf('-').max(0)).nn
 
-    // The word given back longest ago.
-    def oldest(): Optional[String] =
-      var found: Optional[Entry] = Unset
+    // The first name which is free, of the first animal there is one for.
+    def first(): Optional[String] =
+      var found: Optional[String] = Unset
+      var animal: Int = 0
 
-      table.values.nn.forEach: entry0 =>
-        val entry: Entry = entry0.nn
-        if !entry.held && known.contains(entry.name.s)
-            && found.lay(true)(entry.issued < _.issued)
-        then found = entry
+      while found.absent && animal < animals.size do
+        val word: String = animals.get(animal).nn
+        if describing.isEmpty && !held(table, word) then found = word
+        var adjective: Int = 0
 
-      found.let(_.name.s)
+        while found.absent && adjective < describing.size do
+          val name: String = describing.get(adjective).nn+"-"+word
+          if !held(table, name) then found = name
+          adjective += 1
 
-    // Every word is held: one of them, with the least number after it which makes it free.
+        animal += 1
+
+      found
+
+    // Every name is held: an animal with the least number after it which makes it free.
     def numbered(): String =
-      val all: java.util.ArrayList[String] = java.util.ArrayList()
-      words.each: word => all.add(word.s)
-      val base: String = if all.isEmpty then "name" else chosen(all)
+      val base: String = if animals.isEmpty then "name" else animals.get(0).nn
       var number: Int = 2
       while held(table, base+number) do number += 1
       base+number
 
-    val name: String = if !unused.isEmpty then chosen(unused) else oldest().or(numbered())
+    val name: String = first().or(numbered())
     val moment: Long = java.lang.System.currentTimeMillis
     table.remove(name)
     table.put(name, Entry(name.tt, tool, pid, started, moment, true))
