@@ -119,6 +119,7 @@ object Rendering:
     case Sort.Field         => Lsp.SymbolKind.Field
     case Sort.Test          => Lsp.SymbolKind.Method
     case Sort.Suite         => Lsp.SymbolKind.Class
+    case Sort.Keyword       => Lsp.SymbolKind.Key
 
   def completion(sort: Sort): Lsp.CompletionItemKind = sort match
     case Sort.Package       => Lsp.CompletionItemKind.Module
@@ -140,6 +141,7 @@ object Rendering:
     case Sort.Field         => Lsp.CompletionItemKind.Field
     case Sort.Test          => Lsp.CompletionItemKind.Method
     case Sort.Suite         => Lsp.CompletionItemKind.Class
+    case Sort.Keyword       => Lsp.CompletionItemKind.Keyword
 
   // ── from the parser ──────────────────────────────────────────────────────────────────────
 

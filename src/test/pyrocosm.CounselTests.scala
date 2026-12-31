@@ -485,6 +485,15 @@ object CounselTests extends Suite(m"Pyrocosm counsel tests"):
 
       . assert(_ == (Unset, Unset, 13, 24))
 
+      test(m"a keyword is a sort of what may be written, and the first kind of token"):
+        ( Legend.kind(Sort.Keyword), Legend.sorts.has(Sort.Keyword),
+          Counsels.candidates
+            ( Counsels.payload
+                ( Candidates(0, 1, false, List(Candidate(t"match", Sort.Keyword, t"match", 0))) ) )
+          . let(_.candidates.map(_.sort)) )
+
+      . assert(_ == (0, false, List(Sort.Keyword)))
+
       test(m"a modifier is a bit, and there are no more than an integer has"):
         ( Legend.modifiers.stdlib.length, Legend.bit(t"definition"), Legend.bit(t"capture"),
           Legend.bit(t"library"), Legend.bit(t"private") )

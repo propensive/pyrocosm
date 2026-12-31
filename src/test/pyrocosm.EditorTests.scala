@@ -173,7 +173,8 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
             ( Candidate(t"three", Sort.Def, t"three", 0, signature = t"def three: Int"),
               Candidate
                 ( t"two", Sort.Val, t"two", 1, deprecated = true,
-                  imports = List(Edit(17, 17, t"import example.two\n")) ) )
+                  imports = List(Edit(17, 17, t"import example.two\n")) ),
+              Candidate(t"then", Sort.Keyword, t"then", 2) )
 
         (Counsels.payload(Candidates(offset - 2, offset, false, candidates)), Unset)
       else if ask.method == Editors.Methods.inlay then
@@ -490,7 +491,7 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
 
           result == List(written, read)
 
-      test(m"a candidate replaces what was typed, in its rank, with what it imports"):
+      test(m"a candidate replaces what was typed, in its rank, with what it imports, word or name"):
         ( seen.prompted, seen.items.isIncomplete,
           seen.items.items.map: item =>
             ( item.label, item.kind, item.detail, item.textEdit, item.sortText,
@@ -504,7 +505,9 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
                     Lsp.TextEdit(range(4, 14, 16), t"three"), t"00000000", Unset, false ),
                   ( t"two", Lsp.CompletionItemKind.Value, Unset,
                     Lsp.TextEdit(range(4, 14, 16), t"two"), t"00000001",
-                    List(Lsp.TextEdit(range(2, 0, 0), t"import example.two\n")), true ) ) )
+                    List(Lsp.TextEdit(range(2, 0, 0), t"import example.two\n")), true ),
+                  ( t"then", Lsp.CompletionItemKind.Keyword, Unset,
+                    Lsp.TextEdit(range(4, 14, 16), t"then"), t"00000002", Unset, false ) ) )
 
       test(m"what is shown which is not written is where the tool put it"):
         (seen.hints.map(position(_)), seen.hints.map(_.kind))

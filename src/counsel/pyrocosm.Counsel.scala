@@ -115,9 +115,11 @@ case class Finding
 case class Findings(findings: List[Finding])
 
 // What a symbol is (§4.3), which the front makes LSP's kinds of symbol and of completion from.
+// A keyword is no symbol, and is here for what may be written, which a word of the language
+// is as much as a name.
 enum Sort:
   case Package, Class, Trait, Object, Enum, EnumCase, Type, OpaqueType, TypeParameter, Val, Var,
-    Def, Given, Extension, Constructor, Parameter, Field, Test, Suite
+    Def, Given, Extension, Constructor, Parameter, Field, Test, Suite, Keyword
 
 // What a fold is of.
 enum Folding:
@@ -311,12 +313,16 @@ case class Inlays(subjects: List[Subject], inlays: List[Inlay])
 // which is its place among `kinds`; and its modifiers, a bit for each of `modifiers`.
 object Legend:
   // A word is one of the first six. A name is a `term` or a `typal` where no more is known
-  // of it, and otherwise its sort, of which a test and a suite are not kinds of token.
+  // of it, and otherwise its sort, of which a test and a suite are not kinds of token; and
+  // a keyword is the first of the words, as a sort or not.
   val words: List[Text] =
     List(t"keyword", t"modifier", t"operator", t"string", t"number", t"comment", t"term", t"typal")
 
   val sorts: List[Sort] =
-    List(Sort.values.filter { sort => sort != Sort.Test && sort != Sort.Suite }*)
+    val others: scala.collection.immutable.Set[Sort] =
+      scala.collection.immutable.Set(Sort.Test, Sort.Suite, Sort.Keyword)
+
+    List(Sort.values.filter(!others.contains(_))*)
 
   val kinds: List[Text] = words + sorts.map(Counsels.word(_))
 
