@@ -199,6 +199,16 @@ object pyrocosm:
           val passages: Passageway = Passageway(hub)
           passages.serve()
 
+          // The language server (doc/lsp.md §3): the tools which contribute link to one port,
+          // and each editor's bytes come to another, by the daemon of the tool it launched.
+          val names: Names = Names.machine
+          val front: Front = Front(() => names.issue(Wire.tool), names.release(_))
+          val counsels: Counselway = Counselway(hub, front.hearing)
+          front.attach(counsels)
+          counsels.serve()
+          val editors: Editorway = Editorway(hub, front)
+          editors.serve()
+
           val preferred: Portal = Portal(hub, port, passages = passages)
 
           val proxy: Portal = if preferred.serve().present then preferred else
@@ -211,7 +221,9 @@ object pyrocosm:
             hub.web = port
             java.lang.System.err.nn.println(s"pyrocosm: serving http://localhost:$port/")
 
-          linger(hub)
+          linger(hub, () => editors.attended > 0)
+          editors.stop()
+          counsels.stop()
           proxy.stop()
           passages.stop()
           hub.stop()
@@ -222,8 +234,9 @@ object pyrocosm:
 
     java.lang.System.exit(0)
 
-  // Waits while any leaf is linked, and for `grace` after the last has gone.
-  private def linger(hub: Hub)(using Monitor): Unit =
+  // Waits while any leaf is linked or an editor is served, and for `grace` after the last
+  // has gone.
+  private def linger(hub: Hub, busy: () => Boolean)(using Monitor): Unit =
     var quiet: Instant over Unix = now()
     var lingering: Boolean = true
 
@@ -231,7 +244,7 @@ object pyrocosm:
       snooze(1.0*Second)
       val moment: Instant over Unix = now()
 
-      if !hub.leaves.nil then quiet = moment
+      if !hub.leaves.nil || busy() then quiet = moment
       else if moment - quiet > grace then lingering = false
 
   // Copies the journal to standard output, which is the log file, as it grows; the fine

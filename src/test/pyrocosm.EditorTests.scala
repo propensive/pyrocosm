@@ -567,6 +567,68 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
 
       . assert(_ == (Nil, 0))
 
+    suite(m"The hub's door for editors"):
+      val through: (Boolean, List[Text], Int, Boolean, Boolean) = Filing.temporary: scratch =>
+        supervise:
+          val runtime: Text = subdirectory(scratch, t"door")
+          val work: Text = subdirectory(scratch, t"work")
+          val file: java.nio.file.Path = java.nio.file.Path.of(work.s, "example.One.scala").nn
+          java.nio.file.Files.writeString(file, source.s)
+          val uri: Text = file.toUri.nn.toString.tt
+
+          given Environment = name =>
+            if name == t"XDG_RUNTIME_DIR" then runtime
+            else Optional(java.lang.System.getenv(name.s)).let(_.tt)
+
+          val port: Int = Port[Tcp]().number
+          val hub: Hub = Swarm.hub(t"0.1.0", Nil, port).or(panic(m"another process is the hub"))
+          val front: Front = Front(Names.fixed)
+          val counsels: Counselway = Counselway(hub, front.hearing)
+          front.attach(counsels)
+          val door: Editorway = Editorway(hub, front)
+          door.serve()
+
+          val (near, far) = Liaison.pair()
+          val tool: Scripted = Scripted(near, t"", t"")
+          async(counsels.attend(far))
+          near.post(Counsel.Register(t"fever", t"0.1.0", List(t"fever", t"daemon"), interests))
+          eventually(counsels.registration(t"fever").present)
+
+          // A tool's daemon, whose node finds the door in the hub's advert, and carries an
+          // editor's bytes to it and back.
+          val gamma: Swarm = Swarm.start(t"gamma", t"0.1.0", () => Nil, Nil, port)
+          val toBridge: ji.PipedOutputStream = ji.PipedOutputStream()
+          val bridgeIn: ji.PipedInputStream = ji.PipedInputStream(toBridge, 65536)
+          val toEditor: ji.PipedOutputStream = ji.PipedOutputStream()
+          val editorIn: ji.PipedInputStream = ji.PipedInputStream(toEditor, 65536)
+          val bridging = async(Editorway.bridge(gamma, bridgeIn, toEditor))
+
+          val (names, attended) =
+            Lsp.Server.streams(editorIn, toBridge).session: connection ?=>
+              connection.initialize()
+              connection.initialized()
+              connection.open(uri, t"scala", source)
+              val names: List[Text] = connection.symbols(uri).map(_.name)
+              val attended: Int = door.attended
+              connection.shutdown()
+              connection.exit()
+              (names, attended)
+
+          val bridged: Boolean = safely(bridging.await(10.0*Second)).or(false)
+          val left: Boolean = eventually(door.attended == 0 && front.attended == 0)
+          val advertised: Boolean = hub.self.services.exists(_.name == Editorway.service)
+          near.close()
+          Swarm.stop(t"gamma")
+          door.stop()
+          counsels.stop()
+          hub.stop()
+          (advertised, names, attended, bridged, left)
+
+      test(m"the hub advertises the door, and an editor's bytes are carried through a daemon"):
+        through
+
+      . assert(_ == (true, List(t"One"), 1, true, true))
+
     suite(m"What a tool answers, as an editor has it"):
       val mirror: Mirror = Mirror(source, 1)
       val placing: Placing = Placing(mirror, Shift.none)
