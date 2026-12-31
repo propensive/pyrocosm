@@ -163,23 +163,9 @@ object Tool:
     document.lay(Nil: List[Text]): tel =>
       tel.fields(keyword).to[List].map(_.primaryAtom).filter(_ != t"")
 
-  // An entry as an absolute path: itself if it starts with `/`, and under `base` otherwise. It
-  // is written by hand, so it may name the base itself (`.`), a directory above it
-  // (`../shared`), or end in a `/`: its `.`s and empty names are dropped and each `..` takes
-  // the name before it, as far as `/`, since a path is not decoded from a text which has them.
-  def absolute(base: Text, entry: Text): Path on Linux =
-    val written: Text = if entry.starts(t"/") then entry else base + t"/" + entry
-
-    def recur(names: List[Text], done: List[Text]): List[Text] = names match
-      case name :: more =>
-        if name == t"" || name == t"." then recur(more, done)
-        else if name == t".." then recur(more, done.skip(1))
-        else recur(more, name :: done)
-
-      case _ =>
-        done.reverse
-
-    unsafely((t"/" + recur(written.cut(t"/"), Nil).join(t"/")).as[Path on Linux])
+  // An entry as an absolute path: itself if it starts with `/`, and under `base` otherwise
+  // (`Filing.resolve`, which is where every path a person wrote is resolved).
+  def absolute(base: Text, entry: Text): Path on Linux = Filing.resolve(base, entry)
 
   // Where a setting's value was written: on the invocation, which is its flag, a system
   // property or an environment variable; in the project's configuration file; or in one of the

@@ -469,11 +469,24 @@ a scheme of its own.
 What a tool makes of its settings follows rules which are Pyrocosm's, so that one answer holds
 in every tool:
 
-- **A relative path is relative to where it was written.** A value from a configuration file
-  resolves against the root of the project the command runs in, whether the file is the
-  project's or the user's, so that a configuration means the same from every directory beneath
-  the root. A value from a flag, a system property or an environment variable resolves against
-  the invocation's working directory, as anything else typed there does. The cascade gives a
+- **A relative path is relative to where it was written**, and to nowhere else. There are
+  three places, and one function which resolves a path against any of them
+  (`Filing.resolve`, which reads `.` and `..` as a person writes them):
+  1. A path written in a file is from that file's own directory (`Filing.beside`): a
+     stylesheet a presentation names, a source a document quotes, a module's sources in a
+     build file. It is so whether or not the file is in a project.
+  2. A configuration is the one exception. A value from a file beneath `.pyrocosm/`, or from
+     the user's own, resolves against the root of the project the command runs in, so that a
+     configuration means the same from every directory beneath the root, and does not speak
+     of the hidden directory it is kept in.
+  3. A value from a flag, an operand, a system property or an environment variable resolves
+     against the invocation's working directory, as anything else typed there does. The
+     invocation brings that directory with it, and the path is resolved as the command
+     arrives: what is kept afterwards is absolute.
+
+  Nothing is resolved against the directory the process was started in. A daemon's is wherever
+  the first command which needed it happened to be run, and means nothing to the commands
+  which come after. The cascade gives a
   value and not its source, so `Tool#sourced(setting)` gives both (`Tool.Sourced`, with a
   `Tool.Origin` of `Invocation`, `Project` or `User`), by asking the invocation's sources
   apart from the files'; and `Project.resolve` takes what it gives. `Tool#path(setting,

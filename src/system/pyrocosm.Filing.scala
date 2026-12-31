@@ -114,6 +114,46 @@ object Filing:
       temporaryDirectory[Path on Linux].open[Scratch](Read & Write): handle ?=>
         block(handle.stem)
 
+  // A path somebody wrote, as an absolute one: itself if it starts with `/`, and from the
+  // directory `base` otherwise. It is written by hand, so it may name the base itself (`.`), a
+  // directory above it (`../shared`), or end in a `/`: its `.`s and empty names are dropped
+  // and each `..` takes the name before it, as far as `/`, since a path is not decoded from a
+  // text which has them. This is the one place a relative path becomes an absolute one, and
+  // `base` is always given: the directory of the file the path is written in (`beside`), the
+  // root of the project a configuration speaks of, or the directory a command was run in,
+  // which the command brings with it. It is never the directory the process was started in,
+  // which for a daemon is wherever its first command happened to be run.
+  def resolve(base: Text, entry: Text): Path on Linux =
+    val written: Text = if entry.starts(t"/") then entry else base + t"/" + entry
+
+    def recur(names: List[Text], done: List[Text]): List[Text] = names match
+      case name :: more =>
+        if name == t"" || name == t"." then recur(more, done)
+        else if name == t".." then
+          done match
+            case _ :: above => recur(more, above)
+            case _          => recur(more, Nil)
+        else recur(more, name :: done)
+
+      case _ =>
+        done.reverse
+
+    unsafely((t"/" + recur(written.cut(t"/"), Nil).join(t"/")).as[Path on Linux])
+
+  def resolve(base: Path on Linux, entry: Text): Path on Linux = resolve(base.encode, entry)
+
+  // A path written in the file `file`, which is from that file's own directory: a stylesheet a
+  // presentation names, or a source a document quotes. A file which is at the root has the
+  // root for its directory.
+  def beside(file: Text, entry: Text): Path on Linux =
+    val directory: List[Text] = file.cut(t"/").reverse match
+      case _ :: above => above.reverse
+      case _          => Nil
+
+    resolve(directory.join(t"/"), entry)
+
+  def beside(file: Path on Linux, entry: Text): Path on Linux = beside(file.encode, entry)
+
   // `path` with `root/` removed from its front, if it is beneath it: how a tool names a file
   // of a project to its user.
   def relative(root: Text, path: Text): Text =
