@@ -273,6 +273,43 @@ object McpTests extends Suite(m"Pyrocosm MCP tests"):
 
       . assert(_ == (List(t"mcpPort"), true))
 
+    suite(m"Whom the service answers"):
+      def asked(headers: (Text, Text)*): Int =
+        val said: List[Http.Header] =
+          List
+            ( Http.Header(t"content-type", t"application/json"),
+              Http.Header(t"accept", t"application/json, text/event-stream") ) +
+            List(headers*).map { (key, value) => Http.Header(key, value) }
+
+        val whole: Http.Request =
+          Http.Request
+            ( Http.Post, 1.1, Loopback.loopback, t"/mcp", said,
+              Loopback.spring(initialize.in[Data]) )
+
+        McpService(Greeter).answer(whole).let(_.status.code).or(0)
+
+      test(m"a request which names this machine, or says nothing of where it is from"):
+        ( asked(), asked(t"Host" -> t"localhost:8090"), asked(t"Host" -> t"127.0.0.1:8090"),
+          asked(t"Host" -> t"[::1]:8090"), asked(t"host" -> t"fury.localhost"),
+          asked(t"Host" -> t"localhost:8090", t"Origin" -> t"http://localhost:8090"),
+          asked(t"Host" -> t"localhost:8090", t"Origin" -> t"http://127.0.0.1:6274") )
+
+      . assert(_ == (200, 200, 200, 200, 200, 200, 200))
+
+      test(m"a request which asks for the server by another name is refused"):
+        ( asked(t"Host" -> t"example.com:8090"), asked(t"Host" -> t"localhost.example.com"),
+          asked(t"Host" -> t"192.0.2.7:8090"), asked(t"host" -> t"notlocalhost") )
+
+      . assert(_ == (403, 403, 403, 403))
+
+      test(m"a request a page from another site made is refused, whatever it asks for"):
+        ( asked(t"Host" -> t"localhost:8090", t"Origin" -> t"https://example.com"),
+          asked(t"Origin" -> t"http://localhost.example.com"),
+          asked(t"Host" -> t"localhost:8090", t"Origin" -> t"null"),
+          asked(t"Host" -> t"localhost:8090", t"origin" -> t"http://example.com:8090") )
+
+      . assert(_ == (403, 403, 403, 403))
+
     suite(m"As a front-end's fallback"):
       test(m"a request for another path is declined"):
         service.answer(request(Http.Get, t"/favicon.ico", Unset, t"")).absent

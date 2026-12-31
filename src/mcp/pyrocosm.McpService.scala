@@ -87,10 +87,14 @@ abstract class McpService() extends Tool.Service:
   // The port the service is serving on, while it is.
   override def bound: Optional[Int] = listening
 
+  // A request is answered only for whoever is at this machine (`Locality`), however it came:
+  // read from the server's own port, passed by the hub, or chained from a front-end.
+  //
   // Answers a request for `/mcp`, and nothing else: a front-end chains this after its own
   // pages, and the service serves it alone.
   def respond(request: Http.Request)(using Monitor, Probate): Optional[Http.Response] =
-    if request.target.cut(t"?").head != McpService.path then Unset else handle(request)
+    if request.target.cut(t"?").head != McpService.path then Unset
+    else Locality.refusal(request).or(handle(request))
 
   // As `respond`, for a host holding no monitor: each request is supervised on its own, which
   // serves the calls and listings an agent makes by POST; the server-to-client stream a GET

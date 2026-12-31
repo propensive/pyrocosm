@@ -114,41 +114,44 @@ class Portal
             ( header(t"cookie").let(Tongue.kept(_)).lay(List[Text]())(List(_)) +
               header(t"accept-language").lay(List[Text]())(Tongue.accepted(_)) )
 
-        path match
-          case t"/" | t"/index.html" =>
-            Http.Ok
-              ( List(Http.Header(t"content-type", t"text/html; charset=utf-8")),
-                Http.Body.Fixed(landing(reader).in[Data]) )
+        // Every request to the hub is one of this machine's own (`Locality`), whichever
+        // tool it is for: the hub is the one door to them all.
+        Locality.refusal(request0).or:
+          path match
+            case t"/" | t"/index.html" =>
+              Http.Ok
+                ( List(Http.Header(t"content-type", t"text/html; charset=utf-8")),
+                  Http.Body.Fixed(landing(reader).in[Data]) )
 
-          case t"/pyrocosm.css" =>
-            Http.Ok
-              ( List(Http.Header(t"content-type", t"text/css; charset=utf-8")),
-                Http.Body.Fixed(stylesheet.in[Data]) )
+            case t"/pyrocosm.css" =>
+              Http.Ok
+                ( List(Http.Header(t"content-type", t"text/css; charset=utf-8")),
+                  Http.Body.Fixed(stylesheet.in[Data]) )
 
-          case t"/mcp" =>
-            aggregator.answer(request0)
+            case t"/mcp" =>
+              aggregator.answer(request0)
 
-          case _ =>
-            val tool: Text = path.cut(t"/").at(Sec).or(t"")
+            case _ =>
+              val tool: Text = path.cut(t"/").at(Sec).or(t"")
 
-            val passed: Optional[Passageway] =
-              passages.let: passages =>
-                if passages.arrived(tool, Mount.served) then passages else Unset
+              val passed: Optional[Passageway] =
+                passages.let: passages =>
+                  if passages.arrived(tool, Mount.served) then passages else Unset
 
-              . or(Unset)
+                . or(Unset)
 
-            passed match
-              case passages: Passageway =>
-                if websocket(request0) then socket(passages, tool, request0)
-                else relay(passages, tool, request0)
+              passed match
+                case passages: Passageway =>
+                  if websocket(request0) then socket(passages, tool, request0)
+                  else relay(passages, tool, request0)
 
-              case _ => upstream(tool) match
-                case port: Int =>
-                  if websocket(request0) then tunnel(tool, port, request0)
-                  else forward(tool, port, request0)
+                case _ => upstream(tool) match
+                  case port: Int =>
+                    if websocket(request0) then tunnel(tool, port, request0)
+                    else forward(tool, port, request0)
 
-                case _ =>
-                  Http.Response(Http.NotFound)(t"No tool named $tool is running on this machine")
+                  case _ =>
+                    Http.Response(Http.NotFound)(t"No tool named $tool is running on this machine")
 
     service = started
     bound = started.let(_.port)

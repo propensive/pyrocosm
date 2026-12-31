@@ -671,6 +671,15 @@ page whose content had yet to change) and gone to when its page is confirmed; a 
 page already shown is the browser's own fragment navigation. A `Local` destination travels over
 the swarm as an external URL, as an internal one does.
 
+**The servers are this machine's own.** Every HTTP server here is bound to the machine's
+loopback address, and answers a request only as this machine names itself (`Locality`): a
+request whose `Host` is not `localhost`, a name beneath it or a loopback address is refused,
+and so is one whose `Origin` is a page from anywhere else. A request which says neither is
+answered, as a client which is no browser sends. The hub asks this of every request, whichever
+tool it is for, and a front-end or an MCP server which has a port of its own asks it too. It
+is what MCP's streamable HTTP transport requires of a server, and the servers carry out what
+they are asked, so it is asked of all of them.
+
 **One origin, and one server.** The hub serves the machine's one web origin, on 8090 (or a
 port of its own while that is taken, which it advertises either way): every tool's front-end
 under it at `/<tool>/`, a page at `/` naming the tools, and the stylesheet. It is also the

@@ -697,6 +697,9 @@ extends pyrocosm.Frontend:
   // another tool's card, or the fallback's. The request is whole, however it came: read from
   // this front-end's own server, or passed by the machine's hub.
   private def respond(request0: Http.Request): Http.Response =
+    Locality.refusal(request0).or(admit(request0))
+
+  private def admit(request0: Http.Request): Http.Response =
     val target: Text = strip(request0.target)
     val path: Text = target.cut(t"?").at(Prim).or(t"/")
 
@@ -859,7 +862,10 @@ extends pyrocosm.Frontend:
       val request0: Http.Request = caps.unsafe.unsafeAssumePure(summon[Http.Request])
       val target: Text = strip(request0.target)
 
-      if target.cut(t"?").at(Prim).or(t"/") != t"/socket" then respond(request0) else
+      // A socket is refused here as a page is in `respond`: a browser opens one for any page.
+      if target.cut(t"?").at(Prim).or(t"/") != t"/socket" || !Locality.admitted(request0)
+      then respond(request0)
+      else
         // The key is the client's to send: a request to upgrade without one is a bad request.
         def keyless: Http.Response = Http.Response(Http.BadRequest)(t"No Sec-WebSocket-Key")
         def unsessioned: Http.Response = Http.Response(Http.NotFound)(t"No session")
