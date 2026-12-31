@@ -38,8 +38,8 @@ import soundness.{Service as _, *}
 // **Not as the design has it yet.** What an editor is told can be answered is what is
 // registered when it first asks, and is not added to when a tool registers later; if nothing
 // is registered then, it is told of everything, and what nobody answers is answered with
-// nothing. A token's delta, a candidate's resolution, a finding's other places and its
-// detail, and a definition which is a page are not written.
+// nothing. A token's delta, a finding's other places and its detail, and a definition which
+// is a page are not written.
 
 // Where what was said of one text is in another: `shift` takes an offset of the text a tool
 // answered for to the text of `mirror`, whose lines give its position.
@@ -282,15 +282,19 @@ object Rendering:
   // What is at an offset: its signature, or the type of what is there if that is all that is
   // known, and where it is from.
   def hover(hover: Hover, placing: Placing): Optional[Lsp.Hover] =
+    told(hover).let: content =>
+      val range: Optional[Lsp.Range] =
+        hover.start.let: start => hover.end.let(placing.strict(start, _))
+
+      Lsp.Hover(content, range)
+
+  // What is said of one subject, wherever it is shown.
+  private def told(hover: Hover): Optional[Lsp.MarkupContent] =
     val code: Text = if hover.signature == t"" then hover.typed else hover.signature
 
     if hover.subjects.nil || code == t"" then Unset else
       val origin: Text = hover.origin.lay(t""): origin => t"\n\n${plain(origin)}"
-
-      val range: Optional[Lsp.Range] =
-        hover.start.let: start => hover.end.let(placing.strict(start, _))
-
-      Lsp.Hover(Lsp.MarkupContent(value = t"${fenced(code)}$origin"), range)
+      Lsp.MarkupContent(value = t"${fenced(code)}$origin")
 
   // Where each subject is defined. A site in another file is placed by `elsewhere`, which
   // gives what an editor calls that file and where the site's offsets are in it now, or
@@ -334,8 +338,12 @@ object Rendering:
 
   // What may be written at a prompt. What a candidate replaces is exactly the text it was
   // found for: if that has changed, there is nothing to offer, and more typing will ask
-  // again. A candidate whose import has nowhere to go is left out.
-  def candidates(candidates: Candidates, placing: Placing): Optional[Lsp.CompletionList] =
+  // again. A candidate whose import has nowhere to go is left out. One which the tool can
+  // say more of keeps the name the tool knows it by, and the document it was offered for,
+  // for the editor to give back when it is about to be shown.
+  def candidates(candidates: Candidates, placing: Placing, uri: Optional[Text] = Unset)
+  :   Optional[Lsp.CompletionList] =
+
     placing.strict(candidates.start, candidates.end).let: replaced =>
       val items: List[Lsp.CompletionItem] = candidates.candidates.bind: candidate =>
         val imports: List[Optional[Lsp.TextEdit]] = candidate.imports.map: edit =>
@@ -352,6 +360,9 @@ object Rendering:
           val tags: Optional[List[Lsp.CompletionItemTag]] =
             unless(!candidate.deprecated)(List(Lsp.CompletionItemTag.Deprecated))
 
+          val kept: Optional[Json] = uri.let: uri =>
+            candidate.reference.let: reference => Editors.Kept(uri, reference).in[Json]
+
           List:
             Lsp.CompletionItem
               ( label               = candidate.label,
@@ -362,9 +373,15 @@ object Rendering:
                 sortText            = ("0".repeat((8 - rank.length).max(0)).nn+rank).tt,
                 filterText          = candidate.filter,
                 insertTextFormat    = format,
-                tags                = tags )
+                tags                = tags,
+                data                = kept )
 
       Lsp.CompletionList(candidates.partial, items)
+
+  // A candidate, with more said of it: its declaration, and where it is from. What it
+  // writes, and where, is as it was offered.
+  def chosen(item: Lsp.CompletionItem, hover: Hover): Lsp.CompletionItem =
+    told(hover).lay(item): content => item.copy(documentation = content)
 
   private def unless[value](absent: Boolean)(value: => value): Optional[value] =
     if absent then Unset else value
@@ -446,6 +463,11 @@ object Editors:
     val completion: Text = t"textDocument/completion"
     val signature: Text = t"textDocument/signatureHelp"
     val inlay: Text = t"textDocument/inlayHint"
+    val resolve: Text = t"completionItem/resolve"
+
+  // What a candidate keeps for the editor to give back: the document it was offered for,
+  // and the name the tool which offered it knows it by.
+  case class Kept(uri: Text, reference: Text)
 
   val stale: Text = t"stale"
 
@@ -533,9 +555,10 @@ object Editors:
     import Front.Outcome
 
     import Lsp.{changed, client, closed, complete, context, definition, declaration, document,
-        documentHighlights, documentSymbols, edits, foldingRanges, hover, inlayHints, negotiate,
-        opened, position, positions, range, ready, saved, selectionRanges, semanticTokens,
-        semanticTokensRange, signatureHelp, typeDefinition, workspace}
+        documentHighlights, documentSymbols, edits, foldingRanges, hover, inlayHints, item,
+        negotiate, opened, position, positions, range, ready, resolveCompletion, saved,
+        selectionRanges, semanticTokens, semanticTokensRange, signatureHelp, typeDefinition,
+        workspace}
 
     given stdio: Stdio =
       Stdio(ji.PrintStream(output, true), null, input, termcapDefinitions.basicTermcap)
@@ -581,6 +604,26 @@ object Editors:
 
           case Outcome.Unanswered =>
             Unset
+
+    // Asks the tool which offered a candidate to say more of it. Nothing of the answer is a
+    // place, so it is of no text; a candidate which keeps nothing, or whose document has
+    // been closed, or which the tool no longer knows, is given back as it was.
+    def chosen(offered: Lsp.CompletionItem)(using room: Lsp.Workspace): Lsp.CompletionItem =
+      val kept: Optional[Editors.Kept] = offered.data.let: data => safely(data.as[Editors.Kept])
+
+      val found: Optional[Lsp.CompletionItem] = kept.let: kept =>
+        session.document(kept.uri).let: held =>
+          val abandon: (() => Unit) => Unit = stop => room.onCancel(stop)
+          val query: Data = Counsels.payload(Pick(kept.reference))
+
+          front.ask(session, held, Methods.resolve, held.mirror.version, query, abandon) match
+            case Outcome.Answered(_, _, payload, _) =>
+              payload.let(Counsels.hover(_)).let(Rendering.chosen(offered, _))
+
+            case _ =>
+              Unset
+
+      found.or(offered)
 
     def offset(mirror: Mirror, position: Lsp.Position): Int =
       mirror.offset(position.line, position.character)
@@ -628,6 +671,10 @@ object Editors:
               gate(Methods.tokens, derived.semanticTokensProvider).let: options =>
                 options.copy(range = gate(Methods.ranged, true))
 
+            val prompted: Optional[Lsp.CompletionOptions] =
+              gate(Methods.completion, derived.completionProvider).let: options =>
+                options.copy(resolveProvider = gate(Methods.resolve, options.resolveProvider))
+
             derived.copy
               ( documentSymbolProvider    = gate(Methods.symbols, derived.documentSymbolProvider),
                 foldingRangeProvider      = gate(Methods.folds, derived.foldingRangeProvider),
@@ -641,7 +688,7 @@ object Editors:
                   gate(Methods.typeDefinition, derived.typeDefinitionProvider),
                 documentHighlightProvider =
                   gate(Methods.highlight, derived.documentHighlightProvider),
-                completionProvider        = gate(Methods.completion, derived.completionProvider),
+                completionProvider        = prompted,
                 signatureHelpProvider     = gate(Methods.signature, derived.signatureHelpProvider),
                 inlayHintProvider         = gate(Methods.inlay, derived.inlayHintProvider) )
 
@@ -741,11 +788,16 @@ object Editors:
           def query(mirror: Mirror): Data =
             Counsels.payload(Prompt(offset(mirror, at), typed, invoked))
 
+          val uri: Text = document.uri
+
           val found: Optional[Lsp.CompletionList] =
             reply(Methods.completion, query(_)): (payload, bulk, placing) =>
-              Counsels.candidates(payload).let(Rendering.candidates(_, placing))
+              Counsels.candidates(payload).let(Rendering.candidates(_, placing, uri))
 
           found.or(Lsp.CompletionList(isIncomplete = true))
+
+        resolveCompletion:
+          chosen(item)
 
         signatureHelp(t"(", t","):
           val at: Lsp.Position = position

@@ -51,7 +51,8 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
     List
       ( Editors.Methods.symbols, Editors.Methods.folds, Editors.Methods.selections,
         Editors.Methods.tokens, Editors.Methods.hover, Editors.Methods.definition,
-        Editors.Methods.highlight, Editors.Methods.completion, Editors.Methods.inlay )
+        Editors.Methods.highlight, Editors.Methods.completion, Editors.Methods.inlay,
+        Editors.Methods.resolve )
 
   private val publisher: Interest =
     Interest(publishing, t"publisher", List(t"scala"), Nil, false, 0)
@@ -83,6 +84,11 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
 
   private val hovered: Hover =
     Hover(List(subject), t"val two: Int", t"Int", 57, 60, t"example/core")
+
+  private val picked: Hover =
+    Hover
+      ( List(Subject(0, Sort.Def, Role.Use, t"example.One.three")), t"def three: Int", t"Int",
+        origin = t"example/core" )
 
   private val around: Chains =
     Chains(List(Nest(List(Extent(57, 60), Extent(45, 60), Extent(17, 60)))))
@@ -170,13 +176,19 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
 
         val candidates: List[Candidate] =
           List
-            ( Candidate(t"three", Sort.Def, t"three", 0, signature = t"def three: Int"),
+            ( Candidate
+                ( t"three", Sort.Def, t"three", 0, signature = t"def three: Int",
+                  reference = t"7.0" ),
               Candidate
                 ( t"two", Sort.Val, t"two", 1, deprecated = true,
                   imports = List(Edit(17, 17, t"import example.two\n")) ),
               Candidate(t"then", Sort.Keyword, t"then", 2) )
 
         (Counsels.payload(Candidates(offset - 2, offset, false, candidates)), Unset)
+      else if ask.method == Editors.Methods.resolve then
+        val reference: Text = query.let(Counsels.pick(_)).lay(t"-")(_.reference)
+        events.put(t"pick $reference")
+        if reference == t"7.0" then (Counsels.payload(picked), Unset) else (Unset, Unset)
       else if ask.method == Editors.Methods.inlay then
         (Counsels.payload(hinted), Unset)
       else
@@ -255,6 +267,8 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
       marks:      List[Lsp.DocumentHighlight],
       items:      Lsp.CompletionList,
       prompted:   Optional[Text],
+      chosen:     List[Lsp.CompletionItem],
+      picks:      List[Optional[Text]],
       hints:      List[Lsp.InlayHint],
       first:      Optional[(Text, Optional[Int], List[Lsp.Diagnostic])],
       changed:    Optional[Text],
@@ -341,6 +355,18 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
 
             val prompted: Optional[Text] = tool.event()
 
+            // The first candidate is one the tool can say more of, and the second is not;
+            // the third is the first again, by a name the tool does not know.
+            val unknown: List[Lsp.CompletionItem] =
+              items.items.stdlib.take(1).map(_.copy(data = Editors.Kept(uri, t"7.9").in[Json]))
+              . to(List)
+
+            val chosen: List[Lsp.CompletionItem] =
+              (items.items.stdlib.take(2).to(List) + unknown).map: item =>
+                connection.resolve.`completionItem/resolve`(item)
+
+            val picks: List[Optional[Text]] = List(tool.event(), tool.event())
+
             val hints: List[Lsp.InlayHint] =
               connection.inlayHints(uri, Lsp.Range(Lsp.Position(0, 0), Lsp.Position(5, 0)))
 
@@ -390,8 +416,8 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
 
             Seen
               ( initial.capabilities, opened, symbols, folds, tokens, hover, asked, links, marks,
-                items, prompted, hints, first, changed, moved, later, outline, refreshed, stale,
-                saved, withdrawn, nobody, cleared, front.attended )
+                items, prompted, chosen, picks, hints, first, changed, moved, later, outline,
+                refreshed, stale, saved, withdrawn, nobody, cleared, front.attended )
 
           counsels.stop()
           hub.stop()
@@ -403,9 +429,10 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
       test(m"an editor is told what the tools which have registered answer, and no more"):
         ( seen.able.hoverProvider, seen.able.documentSymbolProvider, seen.able.inlayHintProvider,
           seen.able.signatureHelpProvider.present, seen.able.declarationProvider,
-          seen.able.semanticTokensProvider.let(_.range) )
+          seen.able.semanticTokensProvider.let(_.range),
+          seen.able.completionProvider.let(_.resolveProvider) )
 
-      . assert(_ == (true, true, true, false, Unset, Unset))
+      . assert(_ == (true, true, true, false, Unset, Unset, true))
 
       test(m"the legend an editor is given has LSP's names where one fits, each once"):
         val kinds: List[Text] = seen.able.semanticTokensProvider.lay(Nil)(_.legend.tokenTypes)
@@ -508,6 +535,22 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
                     List(Lsp.TextEdit(range(2, 0, 0), t"import example.two\n")), true ),
                   ( t"then", Lsp.CompletionItemKind.Keyword, Unset,
                     Lsp.TextEdit(range(4, 14, 16), t"then"), t"00000002", Unset, false ) ) )
+
+      test(m"a candidate the tool knows is said more of when it is chosen, and no other is"):
+        ( seen.picks,
+          seen.chosen.map: item =>
+            (item.label, item.detail, item.documentation.let(_.value), item.textEdit) )
+
+      . assert: result =>
+          val replaced: Lsp.TextEdit = Lsp.TextEdit(range(4, 14, 16), t"three")
+          val more: Text = t"```scala\ndef three: Int\n```\n\nexample/core"
+
+          result ==
+            ( List(t"pick 7.0", t"pick 7.9"),
+              List
+                ( (t"three", t"def three: Int", more, replaced),
+                  (t"two", Unset, Unset, Lsp.TextEdit(range(4, 14, 16), t"two")),
+                  (t"three", t"def three: Int", Unset, replaced) ) )
 
       test(m"what is shown which is not written is where the tool put it"):
         (seen.hints.map(position(_)), seen.hints.map(_.kind))
