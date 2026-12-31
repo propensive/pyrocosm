@@ -1062,6 +1062,8 @@ project f pyrocosm
         summary  the build file has errors
       variant 5 no-targets
         summary  no module was named to build
+      variant 6 unknown-module
+        summary  the build file has no module of the name given
     error 25 uninitialized
       summary  A new project is not written from a template, by `fury init`
       source src/core/fury.Initializing.scala
