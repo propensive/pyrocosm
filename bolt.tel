@@ -195,6 +195,8 @@ project f pyrocosm
         summary  no session of that name exists to join
       variant 2 exists
         summary  a session of that name already exists, so it cannot be created
+      variant 3 name-taken
+        summary  the name is held by something of another tool's on this machine
     error 3 no-active-session
       summary  A submission arrived on a connection which has no active session
       source src/core/flame.Sessions.scala
@@ -269,6 +271,23 @@ project f pyrocosm
     error 7 configuration
       summary  A configuration file exists and is not a TEL document
       source src/client/flame_client.scala
+    error 8 unanswerable
+      summary  What an agent asked of the MCP server cannot be answered
+      source src/client/flame.Api.scala
+      variant 1 unknown-session
+        summary  no session has the name given
+      variant 2 no-workspace
+        summary  the workspace is not a directory, or is not written in full
+      variant 3 session-exists
+        summary  there is already a session of the name asked for
+      variant 4 name-taken
+        summary  the name asked for is held by something of another tool's on this machine
+      variant 5 session-held
+        summary  the session cannot be closed while a terminal or a page is in it
+      variant 6 unknown-input
+        summary  the session keeps no input of the number given
+      variant 7 unreadable-configuration
+        summary  the project's configuration file is not a TEL document
   subdivision 20 flame-launcher
 
   # flare
@@ -836,6 +855,48 @@ project f pyrocosm
         summary  the project's own code cannot be inspected
       variant 6 unread
         summary  members cannot be read into the API's model, a caution; carries the code of `Inspection.ReadError`
+    error 9 recording
+      summary  A presentation cannot be recorded
+      source src/client/fuel.Recorder.scala
+      variant 1 no-recording
+        summary  what is given to `--align` is not a recording, or there is none
+      variant 2 browser
+        summary  the browser cannot be installed
+      variant 3 unshown
+        summary  the browser does not show the presentation
+      variant 4 encoder
+        summary  there is no encoder, and none can be installed
+      variant 5 duration
+        summary  the recording's duration cannot be read
+      variant 6 encoding
+        summary  the encoder fails
+    error 10 unanswerable
+      summary  What an agent asked of the MCP server cannot be answered
+      source src/client/fuel.Answer.scala
+      variant 1 no-project
+        summary  there is no project at or above the workspace
+      variant 2 invalid-configuration
+        summary  the project's configuration has faults
+      variant 3 unknown-section
+        summary  the project has no section of the name given
+      variant 4 unknown-document
+        summary  the section has no document at the path given
+      variant 5 unknown-heading
+        summary  the document has no heading as the one given
+      variant 6 unknown-form
+        summary  a document is not answered in the form asked for
+      variant 7 unknown-language
+        summary  the language asked for is not one of the project's
+      variant 8 uncompiled
+        summary  the daemon has not compiled the project, whose API is asked of
+      variant 9 unknown-entity
+        summary  the API has no entity at the address given
+      variant 10 unknown-term
+        summary  the glossary has no term as the one given
+      variant 11 query
+        summary  the query is not one a search can read
+      variant 12 no-words
+        summary  the text to find has no words in it
   subdivision 28 fuel-launcher
 
   # fume
