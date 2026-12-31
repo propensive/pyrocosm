@@ -137,6 +137,72 @@ object CounselTests extends Suite(m"Pyrocosm counsel tests"):
   private val chains: Chains =
     Chains(List(Nest(List(Extent(4, 7), Extent(0, 20), Extent(0, 90))), Nest(Nil)))
 
+  private val greet: Subject =
+    Subject(0, Sort.Def, Role.Use, t"example.One.greet", t"3fa9c2d1", start = 120, end = 125)
+
+  private val local: Subject = Subject(1, Sort.Val, Role.Definition, name = t"count")
+
+  private val hover: Hover =
+    Hover
+      ( List(greet), t"def greet(name: Text): Text", t"Text", 120, 125, t"example/core" )
+
+  private val sites: Sites =
+    Sites
+      ( List(greet, local),
+        List
+          ( Site(0, 40, 90, 44, 49, t"/work/example/src/core/example.Two.scala", digest = t"5f2a"),
+            Site(1, 10, 25, 14, 19),
+            Site(0, url = t"https://example.com/api/example.One") ),
+        120,
+        125 )
+
+  private val marks: Marks =
+    Marks(List(Mark(14, 19, Access.Write), Mark(60, 65, Access.Read), Mark(80, 85)))
+
+  private val candidates: Candidates =
+    Candidates
+      ( start      = 130,
+        end        = 132,
+        partial    = true,
+        candidates =
+          List
+            ( Candidate
+                ( label     = t"greet",
+                  sort      = Sort.Def,
+                  insert    = t"greet($$1)",
+                  rank      = 0,
+                  ordinal   = 0,
+                  signature = t"(name: Text): Text",
+                  key       = t"example.One.greet",
+                  overload  = t"3fa9c2d1",
+                  snippet   = true,
+                  imports   = List(Edit(16, 16, t"import example.One.greet\n")),
+                  reference = t"c0" ),
+              Candidate(t"given", Sort.Given, t"given", 1, deprecated = true, filter = t"giv") ),
+        subjects   = List(greet),
+        receiver   = 0,
+        importsAt  = 16 )
+
+  private val alternatives: Alternatives =
+    Alternatives
+      ( List(greet, greet.copy(ordinal = 1, overload = t"77b0e4aa")),
+        List
+          ( Alternative(0, t"greet(name: Text): Text", List(Slot(t"name", 6, 16))),
+            Alternative
+              ( 1,
+                t"greet(name: Text, loud: Boolean): Text",
+                List(Slot(t"name", 6, 16), Slot(t"loud", 18, 31)) ),
+            Alternative(1, t"greet(): Text", Nil) ),
+        1,
+        1 )
+
+  private val inlays: Inlays =
+    Inlays
+      ( List(greet),
+        List
+          ( Inlay(19, t": Text", t"type", ordinal = 0, reference = t"h0"),
+            Inlay(126, t"name = ", t"parameter", true) ) )
+
   private val quads: Array[Int] =
     Array.gather[Int]: quads =>
       val numbers: List[Int] =
@@ -342,6 +408,69 @@ object CounselTests extends Suite(m"Pyrocosm counsel tests"):
         sent(Counsel.Reopen(t"brave-otter", path))
 
       . assert(_ == Counsel.Reopen(t"brave-otter", path))
+
+    suite(m"The payloads of the typer"):
+      test(m"a subject has its address and which declaration it is, or only its name"):
+        Counsels.hover(Counsels.payload(Hover(List(greet, local)))).let(_.subjects)
+
+      . assert(_ == List(greet, local))
+
+      test(m"a role and an access are each one word on the wire"):
+        (Counsels.word(Role.Definition), Counsels.word(Role.Use), Counsels.word(Access.Plain))
+
+      . assert(_ == (t"definition", t"use", t"plain"))
+
+      test(m"the offset asked about, and which definition is wanted of it"):
+        ( Counsels.spot(Counsels.payload(Spot(123))),
+          Counsels.spot(Counsels.payload(Spot(123, t"typeDefinition"))) )
+
+      . assert(_ == (Spot(123), Spot(123, t"typeDefinition")))
+
+      test(m"what is at an offset is read as it was written, and so is nothing's being there"):
+        (Counsels.hover(Counsels.payload(hover)), Counsels.hover(Counsels.payload(Hover(Nil))))
+
+      . assert(_ == (hover, Hover(Nil)))
+
+      test(m"where a symbol is defined: in another file, in the document, and on a page"):
+        Counsels.sites(Counsels.payload(sites))
+
+      . assert(_ == sites)
+
+      test(m"each place a symbol is named, and how it is used there"):
+        (Counsels.marks(Counsels.payload(marks)), Counsels.marks(Counsels.payload(Marks(Nil))))
+
+      . assert(_ == (marks, Marks(Nil)))
+
+      test(m"a prompt says what asked, and one which says nothing more was asked by the user"):
+        ( Counsels.prompt(Counsels.payload(Prompt(132, t".", false))),
+          Counsels.prompt(Counsels.payload(Prompt(132, again = true))) )
+
+      . assert(_ == (Prompt(132, t".", false, false), Prompt(132, Unset, true, true)))
+
+      test(m"candidates are read as they were written, each with the edits which import it"):
+        Counsels.candidates(Counsels.payload(candidates))
+
+      . assert(_ == candidates)
+
+      test(m"a candidate is asked about by its reference"):
+        Counsels.pick(Counsels.payload(Pick(t"c0")))
+
+      . assert(_ == Pick(t"c0"))
+
+      test(m"the declarations a call may be of, each with its parameters, and one with none"):
+        Counsels.alternatives(Counsels.payload(alternatives))
+
+      . assert(_ == alternatives)
+
+      test(m"what is shown but not written is read as it was written"):
+        Counsels.inlays(Counsels.payload(inlays))
+
+      . assert(_ == inlays)
+
+      test(m"one of the typer's payloads is not read as another"):
+        (Counsels.sites(Counsels.payload(hover)), Counsels.marks(Counsels.payload(candidates)))
+
+      . assert(_ == (Unset, Unset))
 
     suite(m"The legend"):
       test(m"a token is a word, a name of which no more is known, or a sort of symbol"):
