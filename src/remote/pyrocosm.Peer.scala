@@ -507,7 +507,10 @@ object Peer:
   // pinned fails its TLS handshake, so a different machine at a reused address never wins.
   private def nearest(hosts: List[Text], port: Int)(using Tls): Optional[(Text, Duplex)] =
     import probates.cancelProbate
-    import unsupervised.orphanMonitor
+
+    given Monitor =
+      scala.caps.unsafe.unsafeAssumePure:
+        scala.caps.unsafe.unsafeDiscardUses(unsupervised.orphanMonitor)
 
     val connectable: SecureEndpoint is Connectable = summon[SecureEndpoint is Connectable]
     val ordered: List[Text] = Machine.ordered(hosts)

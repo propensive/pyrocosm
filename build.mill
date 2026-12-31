@@ -20,7 +20,7 @@ object settings:
   // `org.scala-lang` artifact to it, since the pinned libraries name the release each was built
   // with. The fork stays TASTy-compatible across its patch releases, which is what every such
   // pin assumes.
-  val scalaVersion = "3.11.0-73957e0a02a6938a-pro-1.12.0"
+  val scalaVersion = "3.11.0-1290e9d4f654750c-pro-1.13.2"
 
   // This build's version. A release's version is declared once, by its tag: the release
   // (release.sh in propensive/.github) and a snapshot (snapshot.sh) both name it in
@@ -295,18 +295,17 @@ trait Project extends Module:
 trait Component(dependencies: PublishModule*) extends Fork:
   override def scalacOptions = settings.scalaOptions ++ settings.predef
 
-  // Concatenate the beneficence index fragments rather than letting last-one-wins truncate
-  // them, exactly as the flame, fume and Soundness builds do.
+  // Concatenate the fragments of the index of test suites rather than letting last-one-wins
+  // truncate them, exactly as the flame, fume and Soundness builds do.
   override def assemblyRules = super.assemblyRules ++ Seq(
-    mill.javalib.Assembly.Rule.AppendPattern("META-INF/givens/.*"),
     mill.javalib.Assembly.Rule.AppendPattern("META-INF/services/.*"))
   def moduleId: String = moduleDir.last
   def moduleDeps: Seq[PublishModule] = dependencies
   def sources = Task.Sources(moduleDir)
 
-  // The beneficence plugin indexes givens and test suites into `META-INF`; fume discovers the
-  // suites through that index and nothing else.
-  override def scalacPluginMvnDeps = Task(Seq(settings.component(deps.soundness())("beneficence-plugin")))
+  // Probably's plugin indexes test suites into `META-INF`; fume discovers the suites through
+  // that index and nothing else.
+  override def scalacPluginMvnDeps = Task(Seq(settings.component(deps.soundness())("probably-plugin")))
 
 trait Publishing extends Fork, SonatypeCentralPublishModule:
   // A `Task.Input` reading `Task.env`, not a plain value: `PYROCOSM_RELEASE_VERSION` is how a
