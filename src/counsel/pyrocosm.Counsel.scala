@@ -161,6 +161,150 @@ case class Portion
 
 case class Tokens(stamp: Text, count: Int)
 
+// Whether a name is where its symbol is defined, or a use of it (§4.3).
+enum Role:
+  case Definition, Use
+
+// How a name which is marked is used there: read, written to, or neither is known.
+enum Access:
+  case Plain, Read, Write
+
+// A symbol an answer is about (§4.3): its number within the answer, by which the answer's
+// items and a tool's additions refer to it; what it is, and whether this is its definition or
+// a use of it; its address, in Fuel's form, if it has one, which a local value has not, and
+// which of several declarations of that name it is, a short hash of its erased types; its
+// name, where an address does not say enough; and where it is in the document, in the
+// answer's basis, if it is anywhere.
+case class Subject
+  ( ordinal:  Int,
+    sort:     Sort,
+    role:     Role,
+    key:      Optional[Text] = Unset,
+    overload: Optional[Text] = Unset,
+    name:     Optional[Text] = Unset,
+    start:    Optional[Int]  = Unset,
+    end:      Optional[Int]  = Unset )
+
+// The payload of the query of `hover`, of `documentHighlight`, and of `definition`,
+// `declaration` and `typeDefinition`, which say which of the three they are: the offset asked
+// about.
+case class Spot(offset: Int, which: Optional[Text] = Unset)
+
+// The payload of the answer to `hover`, and to `completionItem/resolve` (§4.7): the symbol
+// there, which is the one subject; the extent of the name asked about, which a candidate has
+// not; its signature and its type, both Scala code; and the module or the release it is of.
+// With no subject, nothing is there.
+case class Hover
+  ( subjects:  List[Subject],
+    signature: Text           = t"",
+    typed:     Text           = t"",
+    start:     Optional[Int]  = Unset,
+    end:       Optional[Int]  = Unset,
+    origin:    Optional[Text] = Unset )
+
+// Where a subject is defined: the subject's number; the file, which is the document asked
+// about if none is named; the extent of the whole definition, and of its name; and the basis
+// those are of, where the file is another, which is a version of the session's buffer if it
+// is open there, the digest of the file as it was read if not, and neither for a file which
+// does not change. A tool which knows no file gives a page's address.
+case class Site
+  ( ordinal:   Int,
+    start:     Optional[Int]  = Unset,
+    end:       Optional[Int]  = Unset,
+    nameStart: Optional[Int]  = Unset,
+    nameEnd:   Optional[Int]  = Unset,
+    path:      Optional[Text] = Unset,
+    version:   Optional[Int]  = Unset,
+    digest:    Optional[Text] = Unset,
+    url:       Optional[Text] = Unset )
+
+// The payload of the answer to `definition` and its kin: the symbols at the offset, the
+// extent of the name asked about, and where each is defined. (Not targets, of a `Target`,
+// which Soundness exports.)
+case class Sites
+  ( subjects: List[Subject],
+    sites:    List[Site],
+    start:    Optional[Int] = Unset,
+    end:      Optional[Int] = Unset )
+
+// The payload of the answer to `documentHighlight`: each place the symbol at the offset is
+// named in the document, and how it is used there.
+case class Mark(start: Int, end: Int, access: Access = Access.Plain)
+case class Marks(marks: List[Mark])
+
+// The payload of the query of `completion` and of `signatureHelp`: the offset; the character
+// whose typing asked, if one did; whether the user asked; and, of a signature's help, whether
+// it was already showing.
+case class Prompt
+  ( offset:  Int,
+    trigger: Optional[Text] = Unset,
+    invoked: Boolean        = true,
+    again:   Boolean        = false )
+
+// Something which may be written at a prompt: the subject it is, if it is one; what is shown,
+// and what it is; what is written, and whether that is a snippet; its place among the others,
+// the least first; its signature, as Scala code; its address; what is typed to find it, if
+// not its label; the edits which import it; and a reference by which more is asked of it.
+case class Candidate
+  ( label:      Text,
+    sort:       Sort,
+    insert:     Text,
+    rank:       Int,
+    ordinal:    Optional[Int]  = Unset,
+    signature:  Text           = t"",
+    key:        Optional[Text] = Unset,
+    overload:   Optional[Text] = Unset,
+    snippet:    Boolean        = false,
+    filter:     Optional[Text] = Unset,
+    deprecated: Boolean        = false,
+    imports:    List[Edit]     = Nil,
+    reference:  Optional[Text] = Unset )
+
+// The payload of the answer to `completion`: the extent a candidate replaces; whether more
+// typing may find candidates which are not here; the candidates; the subjects, of which one
+// may be the type of the receiver; and where an import may be put.
+case class Candidates
+  ( start:      Int,
+    end:        Int,
+    partial:    Boolean,
+    candidates: List[Candidate],
+    subjects:   List[Subject] = Nil,
+    receiver:   Optional[Int] = Unset,
+    importsAt:  Optional[Int] = Unset )
+
+// The payload of the query of `completionItem/resolve`: a candidate's reference.
+case class Pick(reference: Text)
+
+// A parameter of a signature, and its extent within the signature's label.
+case class Slot(name: Text, start: Int, end: Int)
+
+// One of the declarations a call may be of: its subject, its signature as it is shown, and
+// its parameters. (Not a choice, which the model has.)
+case class Alternative(ordinal: Int, label: Text, slots: List[Slot])
+
+// The payload of the answer to `signatureHelp`: a subject for each declaration; each
+// declaration; which of them the call is of, as far as is known; and which of its parameters
+// the offset is in. With no alternative, no call is there.
+case class Alternatives
+  ( subjects:     List[Subject],
+    alternatives: List[Alternative],
+    active:       Int = 0,
+    argument:     Int = 0 )
+
+// What is shown in the text which is not written there: where; what; which kind of thing it
+// tells (`type`, `parameter`, `given`, `capture`); whether it stands before the offset or
+// after; the subject it is of, if it is of one; and a reference by which more is asked of it.
+case class Inlay
+  ( offset:    Int,
+    label:     Text,
+    kind:      Text,
+    before:    Boolean        = false,
+    ordinal:   Optional[Int]  = Unset,
+    reference: Optional[Text] = Unset )
+
+// The payload of the answer to `inlayHint`, whose query is a `Portion`.
+case class Inlays(subjects: List[Subject], inlays: List[Inlay])
+
 // The kinds and the modifiers of a token (§4.8): one legend everywhere, so that the same
 // numbers colour code in an editor, in a terminal and on the web. A token is four integers:
 // its start, as the distance from the start of the token before it; its length; its kind,
@@ -326,6 +470,13 @@ object Counsels:
   given foldingEncodable: Folding is Tel.Encodable = scalar
   given foldingDecodable: Folding is Tel.Decodable = parsed(t"folding")(named(Folding.values))
 
+  given roleSchematic: Role is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given roleEncodable: Role is Tel.Encodable = scalar
+  given roleDecodable: Role is Tel.Decodable = parsed(t"role")(named(Role.values))
+  given accessSchematic: Access is Tels.Schematic over Tels.Type = () => Tels.Scalar(Array.empty)
+  given accessEncodable: Access is Tel.Encodable = scalar
+  given accessDecodable: Access is Tel.Decodable = parsed(t"access")(named(Access.values))
+
   // The channel's schema, derived from the enum.
   lazy val schema: Tels = Tels.tels[Counsel](t"pyrocosm-counsel")
 
@@ -424,6 +575,44 @@ object Counsels:
 
   def tokens(payload: Data): Optional[Tokens] =
     try Bintel.read[Tokens](payload) catch case _: Exception => Unset
+
+  // The payloads of what is asked of the typer, each way.
+  def payload(spot: Spot): Data = unsafely(spot.bintel)
+  def payload(hover: Hover): Data = unsafely(hover.bintel)
+  def payload(sites: Sites): Data = unsafely(sites.bintel)
+  def payload(marks: Marks): Data = unsafely(marks.bintel)
+  def payload(prompt: Prompt): Data = unsafely(prompt.bintel)
+  def payload(candidates: Candidates): Data = unsafely(candidates.bintel)
+  def payload(pick: Pick): Data = unsafely(pick.bintel)
+  def payload(alternatives: Alternatives): Data = unsafely(alternatives.bintel)
+  def payload(inlays: Inlays): Data = unsafely(inlays.bintel)
+
+  def spot(payload: Data): Optional[Spot] =
+    try Bintel.read[Spot](payload) catch case _: Exception => Unset
+
+  def hover(payload: Data): Optional[Hover] =
+    try Bintel.read[Hover](payload) catch case _: Exception => Unset
+
+  def sites(payload: Data): Optional[Sites] =
+    try Bintel.read[Sites](payload) catch case _: Exception => Unset
+
+  def marks(payload: Data): Optional[Marks] =
+    try Bintel.read[Marks](payload) catch case _: Exception => Unset
+
+  def prompt(payload: Data): Optional[Prompt] =
+    try Bintel.read[Prompt](payload) catch case _: Exception => Unset
+
+  def candidates(payload: Data): Optional[Candidates] =
+    try Bintel.read[Candidates](payload) catch case _: Exception => Unset
+
+  def pick(payload: Data): Optional[Pick] =
+    try Bintel.read[Pick](payload) catch case _: Exception => Unset
+
+  def alternatives(payload: Data): Optional[Alternatives] =
+    try Bintel.read[Alternatives](payload) catch case _: Exception => Unset
+
+  def inlays(payload: Data): Optional[Inlays] =
+    try Bintel.read[Inlays](payload) catch case _: Exception => Unset
 
   // Integers as a raw frame, four bytes each, the most significant first; and back, if the
   // frame is of whole integers. A file's tokens travel so (`Legend`), four integers each.
