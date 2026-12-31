@@ -161,7 +161,9 @@ object Front:
     val count: juca.AtomicLong = juca.AtomicLong(0L)
     () => t"editor-${count.incrementAndGet().toString.tt}"
 
-class Front(naming: () => Text = Front.numbered):
+// `naming` gives each session its name, and `released` is told of each name which is done
+// with.
+class Front(naming: () => Text = Front.numbered, released: Text => Unit = name => ()):
   import Front.{Document, Outcome, Outlet, Session}
 
   private val sessions: juc.ConcurrentHashMap[Text, Session] = juc.ConcurrentHashMap()
@@ -199,7 +201,7 @@ class Front(naming: () => Text = Front.numbered):
   def end(session: Session): Unit =
     session.outlet = Unset
     session.documents.each: document => closed(session, document.uri)
-    sessions.remove(session.name, session).unit
+    if sessions.remove(session.name, session) then released(session.name)
 
   def attended: Int = sessions.size
 
