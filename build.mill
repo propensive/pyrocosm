@@ -234,7 +234,10 @@ object settings:
   // The hub process: the swarm's, and the web's, for the one origin it serves every tool's
   // front-end under (scintillate serves it, telekinesis and perihelion reach the tools).
   def hubDeps(soundness: String) =
-    swarmDeps(soundness) ++ webDeps(soundness) ++ Seq("telekinesis-jvm").map(component(soundness))
+    swarmDeps(soundness) ++ webDeps(soundness) ++ Seq(
+      "telekinesis-jvm",
+      "exegesis-core")  // the language server's front, which speaks to editors
+    . map(component(soundness))
 
   // A tool's MCP server as a service of its daemon: synesthesia is the server, which
   // scintillate serves.
