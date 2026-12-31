@@ -24,7 +24,7 @@ package pyrocosm
 
 import java.io as ji
 
-import soundness.*
+import soundness.{operands as _, *}
 
 // Soundness has a `words` of its own, of a text, which the umbrella's wildcard would give this
 // file in place of the one here, of a command line.

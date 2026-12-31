@@ -102,7 +102,9 @@ abstract class McpService() extends Tool.Service:
   def answer(request: Http.Request): Optional[Http.Response] =
     import threads.platformThreads
     import probates.cancelProbate
-    unsafely(supervise(respond(request)))
+    // The threads a request is served on are the machine's, and no more this service's to
+    // account for than they are whoever's serves it.
+    scala.caps.unsafe.unsafeDiscardUses(unsafely(supervise(respond(request))))
 
   // The server as the machine's hub reaches it, with no port of its own: a request for its
   // path is answered as one read from a socket would be. Vouched pure, as the service is for
