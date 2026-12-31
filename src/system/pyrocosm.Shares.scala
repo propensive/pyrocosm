@@ -135,7 +135,10 @@ object Shares:
     // alive for, and which is nobody's child: it waits, and is waited for, under the orphan
     // monitor.
     private def attach(): Optional[Hold] =
-      given Monitor = scala.caps.unsafe.unsafeAssumePure(unsupervised.orphanMonitor)
+      given Monitor =
+        scala.caps.unsafe.unsafeAssumePure:
+          scala.caps.unsafe.unsafeDiscardUses(unsupervised.orphanMonitor)
+
       val ready: Promise[Optional[Hold]] = Promise()
       val release: Promise[Unit] = Promise()
 

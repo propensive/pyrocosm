@@ -892,7 +892,9 @@ extends pyrocosm.Frontend:
     // The server is under no supervisor, and is stopped through its handle below: a `supervise`
     // block which ended while it was stopping would wait for it to stop accepting connections,
     // having cancelled the task which was to close its socket.
-    val unsupervised: Monitor = soundness.unsupervised.orphanMonitor
+    val unsupervised: Monitor =
+      caps.unsafe.unsafeAssumePure:
+        caps.unsafe.unsafeDiscardUses(soundness.unsupervised.orphanMonitor)
     // Whoever waits to hear where it is bound is told, or told that it is not: a promise
     // once fulfilled keeps what it was first offered.
     try

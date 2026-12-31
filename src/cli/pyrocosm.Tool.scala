@@ -22,7 +22,7 @@
                                                                                                   */
 package pyrocosm
 
-import soundness.*
+import soundness.{operands as _, *}
 
 import charsets.utf8Charset
 import codepages.utf8Codepage
