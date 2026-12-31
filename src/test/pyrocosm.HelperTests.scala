@@ -121,6 +121,21 @@ object HelperTests extends Suite(m"Pyrocosm helper tests"):
 
       . assert(_ == (t"1\n", true, t"1", true))
 
+      test(m"a path somebody wrote is resolved from the directory it is written against"):
+        ( Filing.resolve(t"/a/b", t"c.css").encode, Filing.resolve(t"/a/b", t"../c.css").encode,
+          Filing.resolve(t"/a/b", t"./c/../d/").encode, Filing.resolve(t"/a/b", t"/etc/c").encode,
+          Filing.resolve(t"/a", t"../../c").encode )
+
+      . assert(_ == (t"/a/b/c.css", t"/a/c.css", t"/a/b/d", t"/etc/c", t"/c"))
+
+      test(m"a path written in a file is from that file's directory, above it too"):
+        ( Filing.beside(t"/site/talk/slides.tel", t"local.css").encode,
+          Filing.beside(t"/site/talk/slides.tel", t"../site.css").encode,
+          Filing.beside(t"/slides.tel", t"site.css").encode,
+          Filing.beside(t"/site/talk/slides.tel", t"/etc/site.css").encode )
+
+      . assert(_ == (t"/site/talk/local.css", t"/site/site.css", t"/site.css", t"/etc/site.css"))
+
       test(m"a command is run in the directory it is given"):
         Filing.temporary: (directory: Path on Linux) =>
           Filing.replace(unsafely(directory / "here.txt"), t"")
