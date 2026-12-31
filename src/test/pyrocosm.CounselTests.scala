@@ -486,11 +486,11 @@ object CounselTests extends Suite(m"Pyrocosm counsel tests"):
       . assert(_ == (Unset, Unset, 13, 24))
 
       test(m"a keyword is a sort of what may be written, and the first kind of token"):
+        val word: Candidate = Candidate(t"match", Sort.Keyword, t"match", 0)
+        val sent: Data = Counsels.payload(Candidates(0, 1, false, List(word)))
+
         ( Legend.kind(Sort.Keyword), Legend.sorts.has(Sort.Keyword),
-          Counsels.candidates
-            ( Counsels.payload
-                ( Candidates(0, 1, false, List(Candidate(t"match", Sort.Keyword, t"match", 0))) ) )
-          . let(_.candidates.map(_.sort)) )
+          Counsels.candidates(sent).let(_.candidates.map(_.sort)) )
 
       . assert(_ == (0, false, List(Sort.Keyword)))
 
