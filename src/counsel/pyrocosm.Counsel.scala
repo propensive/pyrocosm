@@ -307,6 +307,19 @@ case class Inlay
 // The payload of the answer to `inlayHint`, whose query is a `Portion`.
 case class Inlays(subjects: List[Subject], inlays: List[Inlay])
 
+// A part of what an inlay shows: its text, and the subject it names, if it names one.
+case class Part(text: Text, ordinal: Optional[Int] = Unset)
+
+// The payload of the answer to `inlayHint/resolve`, whose query is a `Pick` of the inlay's
+// reference: what the inlay shows, in parts; the subjects the parts name, and where each
+// is defined, as a definition's sites are; and the edits which write what is shown into the
+// source, of the text the answer is of, if it can be written there as it is shown.
+case class Inlaid
+  ( subjects: List[Subject],
+    parts:    List[Part],
+    sites:    List[Site] = Nil,
+    edits:    List[Edit] = Nil )
+
 // The kinds and the modifiers of a token (§4.8): one legend everywhere, so that the same
 // numbers colour code in an editor, in a terminal and on the web. A token is four integers:
 // its start, as the distance from the start of the token before it; its length; its kind,
@@ -592,6 +605,7 @@ object Counsels:
   def payload(pick: Pick): Data = unsafely(pick.bintel)
   def payload(alternatives: Alternatives): Data = unsafely(alternatives.bintel)
   def payload(inlays: Inlays): Data = unsafely(inlays.bintel)
+  def payload(inlaid: Inlaid): Data = unsafely(inlaid.bintel)
 
   def spot(payload: Data): Optional[Spot] =
     try Bintel.read[Spot](payload) catch case _: Exception => Unset
@@ -619,6 +633,9 @@ object Counsels:
 
   def inlays(payload: Data): Optional[Inlays] =
     try Bintel.read[Inlays](payload) catch case _: Exception => Unset
+
+  def inlaid(payload: Data): Optional[Inlaid] =
+    try Bintel.read[Inlaid](payload) catch case _: Exception => Unset
 
   // Integers as a raw frame, four bytes each, the most significant first; and back, if the
   // frame is of whole integers. A file's tokens travel so (`Legend`), four integers each.

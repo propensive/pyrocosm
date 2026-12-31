@@ -400,7 +400,9 @@ object Rendering:
 
   // What is shown which is not written. Its label is as the tool wrote it, with whatever
   // stands between it and the text; one whose place a change has touched is left out.
-  def inlays(inlays: Inlays, placing: Placing): List[Lsp.InlayHint] =
+  def inlays(inlays: Inlays, placing: Placing, uri: Optional[Text] = Unset)
+  :   List[Lsp.InlayHint] =
+
     inlays.inlays.bind: inlay =>
       placing.point(inlay.offset).lay(Nil): position =>
         val kind: Optional[Lsp.InlayHintKind] =
@@ -408,7 +410,31 @@ object Rendering:
           else if inlay.kind == t"parameter" then Lsp.InlayHintKind.Parameter
           else Unset
 
-        List(Lsp.InlayHint(position, inlay.label, kind))
+        val kept: Optional[Json] = uri.let: uri =>
+          inlay.reference.let: reference => Editors.Kept(uri, reference).in[Json]
+
+        List(Lsp.InlayHint(position, inlay.label, kind, data = kept))
+
+  // What is shown, with more said of it: in parts, each of which names something leading
+  // to where that is defined, if it is known where that now is. (Not yet the edits which
+  // write it into the source: an `InlayHint` of Exegesis's has nowhere for them.)
+  def inlaid
+    ( hint:      Lsp.InlayHint,
+      inlaid:    Inlaid,
+      uri:       Text,
+      placing:   Placing,
+      elsewhere: Site => Optional[(Text, Placing)] )
+  :   Lsp.InlayHint =
+
+    def defined(ordinal: Int): Optional[Lsp.Location] =
+      val found: List[Site] = inlaid.sites.filter(_.ordinal == ordinal)
+      val targets: List[Lsp.Target] = sites(Sites(Nil, found), uri, placing, false, elsewhere)
+      if targets.nil then Unset else targets.stdlib.head.location
+
+    val parts: List[Lsp.InlayHintLabelPart] = inlaid.parts.map: part =>
+      Lsp.InlayHintLabelPart(part.text, location = part.ordinal.let(defined(_)))
+
+    if parts.nil then hint else hint.copy(parts = parts)
 
   // ── what is said unasked ─────────────────────────────────────────────────────────────────
 
@@ -464,9 +490,11 @@ object Editors:
     val signature: Text = t"textDocument/signatureHelp"
     val inlay: Text = t"textDocument/inlayHint"
     val resolve: Text = t"completionItem/resolve"
+    val inlaid: Text = t"inlayHint/resolve"
 
-  // What a candidate keeps for the editor to give back: the document it was offered for,
-  // and the name the tool which offered it knows it by.
+  // What a candidate, or something shown which is not written, keeps for the editor to give
+  // back: the document it was offered for, and the name the tool which offered it knows it
+  // by.
   case class Kept(uri: Text, reference: Text)
 
   val stale: Text = t"stale"
@@ -556,9 +584,9 @@ object Editors:
 
     import Lsp.{changed, client, closed, complete, context, definition, declaration, document,
         documentHighlights, documentSymbols, edits, foldingRanges, hover, inlayHints, item,
-        negotiate, opened, position, positions, range, ready, resolveCompletion, saved,
-        selectionRanges, semanticTokens, semanticTokensRange, signatureHelp, typeDefinition,
-        workspace}
+        negotiate, opened, position, positions, range, ready, resolveCompletion,
+        resolveInlayHint, saved, selectionRanges, semanticTokens, semanticTokensRange,
+        signatureHelp, typeDefinition, workspace}
 
     given stdio: Stdio =
       Stdio(ji.PrintStream(output, true), null, input, termcapDefinitions.basicTermcap)
@@ -605,25 +633,52 @@ object Editors:
           case Outcome.Unanswered =>
             Unset
 
-    // Asks the tool which offered a candidate to say more of it. Nothing of the answer is a
-    // place, so it is of no text; a candidate which keeps nothing, or whose document has
-    // been closed, or which the tool no longer knows, is given back as it was.
-    def chosen(offered: Lsp.CompletionItem)(using room: Lsp.Workspace): Lsp.CompletionItem =
-      val kept: Optional[Editors.Kept] = offered.data.let: data => safely(data.as[Editors.Kept])
+    // Asks the tool which gave something a reference to say more of it, by what the editor
+    // gave back of it, and makes of the answer what `render` does, which is given the
+    // document, the version the answer is of, and the answer. Nothing, if nothing was kept,
+    // or its document has been closed, or the tool no longer knows it.
+    def more[result](data: Optional[Json], method: Text)
+      ( render: (Front.Document, Optional[Int], Data) => Optional[result] )
+      ( using room: Lsp.Workspace )
+    :   Optional[result] =
 
-      val found: Optional[Lsp.CompletionItem] = kept.let: kept =>
+      val kept: Optional[Editors.Kept] = data.let: data => safely(data.as[Editors.Kept])
+
+      kept.let: kept =>
         session.document(kept.uri).let: held =>
           val abandon: (() => Unit) => Unit = stop => room.onCancel(stop)
           val query: Data = Counsels.payload(Pick(kept.reference))
 
-          front.ask(session, held, Methods.resolve, held.mirror.version, query, abandon) match
-            case Outcome.Answered(_, _, payload, _) =>
-              payload.let(Counsels.hover(_)).let(Rendering.chosen(offered, _))
+          front.ask(session, held, method, held.mirror.version, query, abandon) match
+            case Outcome.Answered(answered, _, payload, _) =>
+              payload.let(render(held, answered, _))
 
             case _ =>
               Unset
 
+    // More of a candidate. Nothing of the answer is a place, so it is of no text; a
+    // candidate of which no more is said is given back as it was.
+    def chosen(offered: Lsp.CompletionItem)(using room: Lsp.Workspace): Lsp.CompletionItem =
+      val found: Optional[Lsp.CompletionItem] =
+        more(offered.data, Methods.resolve): (held, answered, payload) =>
+          Counsels.hover(payload).let(Rendering.chosen(offered, _))
+
       found.or(offered)
+
+    // More of what is shown which is not written. Its places are of the text the tool
+    // answered for, and are moved to the present one: if what took that text to this is not
+    // known, no more is said, and none of them is guessed.
+    def detailed(shown: Lsp.InlayHint)(using room: Lsp.Workspace): Lsp.InlayHint =
+      val found: Optional[Lsp.InlayHint] =
+        more(shown.data, Methods.inlaid): (held, answered, payload) =>
+          val now: Mirror = held.mirror
+
+          answered.let(now.shift(_)).let: shift =>
+            Counsels.inlaid(payload).let: inlaid =>
+              val placing: Placing = Placing(now, shift)
+              Rendering.inlaid(shown, inlaid, held.uri, placing, elsewhere(session))
+
+      found.or(shown)
 
     def offset(mirror: Mirror, position: Lsp.Position): Int =
       mirror.offset(position.line, position.character)
@@ -675,6 +730,10 @@ object Editors:
               gate(Methods.completion, derived.completionProvider).let: options =>
                 options.copy(resolveProvider = gate(Methods.resolve, options.resolveProvider))
 
+            // That more is said of what is shown is all an inlay's options say.
+            val hinted: Optional[Lsp.InlayHintOptions] =
+              gate(Methods.inlay, gate(Methods.inlaid, derived.inlayHintOptions))
+
             derived.copy
               ( documentSymbolProvider    = gate(Methods.symbols, derived.documentSymbolProvider),
                 foldingRangeProvider      = gate(Methods.folds, derived.foldingRangeProvider),
@@ -690,7 +749,8 @@ object Editors:
                   gate(Methods.highlight, derived.documentHighlightProvider),
                 completionProvider        = prompted,
                 signatureHelpProvider     = gate(Methods.signature, derived.signatureHelpProvider),
-                inlayHintProvider         = gate(Methods.inlay, derived.inlayHintProvider) )
+                inlayHintProvider         = gate(Methods.inlay, derived.inlayHintProvider),
+                inlayHintOptions          = hinted )
 
         ready:
           session.outlet = Told(client, workspace.capabilities)
@@ -813,11 +873,16 @@ object Editors:
           def query(mirror: Mirror): Data =
             Counsels.payload(Portion(offset(mirror, wanted.start), offset(mirror, wanted.end)))
 
+          val uri: Text = document.uri
+
           val found: Optional[List[Lsp.InlayHint]] =
             reply(Methods.inlay, query(_)): (payload, bulk, placing) =>
-              Counsels.inlays(payload).let(Rendering.inlays(_, placing))
+              Counsels.inlays(payload).let(Rendering.inlays(_, placing, uri))
 
           found.or(Nil)
+
+        resolveInlayHint:
+          detailed(item)
 
     catch case _: Exception => ()
     finally front.end(session)

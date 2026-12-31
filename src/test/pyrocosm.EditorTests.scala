@@ -52,7 +52,7 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
       ( Editors.Methods.symbols, Editors.Methods.folds, Editors.Methods.selections,
         Editors.Methods.tokens, Editors.Methods.hover, Editors.Methods.definition,
         Editors.Methods.highlight, Editors.Methods.completion, Editors.Methods.inlay,
-        Editors.Methods.resolve )
+        Editors.Methods.resolve, Editors.Methods.inlaid )
 
   private val publisher: Interest =
     Interest(publishing, t"publisher", List(t"scala"), Nil, false, 0)
@@ -96,7 +96,19 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
   private val marked: Marks = Marks(List(Mark(35, 38, Access.Write), Mark(57, 60, Access.Read)))
 
   private val hinted: Inlays =
-    Inlays(Nil, List(Inlay(38, t": Int", t"type"), Inlay(57, t"x = ", t"parameter", true)))
+    Inlays
+      ( Nil,
+        List
+          ( Inlay(38, t": Int", t"type", reference = t"h0"),
+            Inlay(57, t"x = ", t"parameter", true) ) )
+
+  // The type which is shown names a class, which is here taken to be defined where `two`
+  // is.
+  private val detailed: Inlaid =
+    Inlaid
+      ( List(Subject(0, Sort.Class, Role.Use, t"scala.Int")),
+        List(Part(t": "), Part(t"Int", 0)),
+        List(Site(0, 31, 42, 35, 38)) )
 
   private val found: Findings =
     Findings
@@ -191,6 +203,10 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
         if reference == t"7.0" then (Counsels.payload(picked), Unset) else (Unset, Unset)
       else if ask.method == Editors.Methods.inlay then
         (Counsels.payload(hinted), Unset)
+      else if ask.method == Editors.Methods.inlaid then
+        val reference: Text = query.let(Counsels.pick(_)).lay(t"-")(_.reference)
+        events.put(t"detail $reference")
+        if reference == t"h0" then (Counsels.payload(detailed), Unset) else (Unset, Unset)
       else
         (Unset, Unset)
 
@@ -270,6 +286,8 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
       chosen:     List[Lsp.CompletionItem],
       picks:      List[Optional[Text]],
       hints:      List[Lsp.InlayHint],
+      shown:      List[Lsp.InlayHint],
+      detailed:   Optional[Text],
       first:      Optional[(Text, Optional[Int], List[Lsp.Diagnostic])],
       changed:    Optional[Text],
       moved:      Optional[(Text, Optional[Int], List[Lsp.Diagnostic])],
@@ -370,6 +388,12 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
             val hints: List[Lsp.InlayHint] =
               connection.inlayHints(uri, Lsp.Range(Lsp.Position(0, 0), Lsp.Position(5, 0)))
 
+            // The first is one the tool can say more of, and the second is not.
+            val more: List[Lsp.InlayHint] = hints.map: hint =>
+              connection.resolve.`inlayHint/resolve`(hint)
+
+            val detailed: Optional[Text] = tool.event()
+
             // What a tool says of the first version is shown there, and moves with a change
             // which the tool has not yet heard of.
             val said: Counsel =
@@ -416,7 +440,8 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
 
             Seen
               ( initial.capabilities, opened, symbols, folds, tokens, hover, asked, links, marks,
-                items, prompted, chosen, picks, hints, first, changed, moved, later, outline,
+                items, prompted, chosen, picks, hints, more, detailed, first, changed, moved,
+                later, outline,
                 refreshed, stale, saved, withdrawn, nobody, cleared, front.attended )
 
           counsels.stop()
@@ -430,9 +455,10 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
         ( seen.able.hoverProvider, seen.able.documentSymbolProvider, seen.able.inlayHintProvider,
           seen.able.signatureHelpProvider.present, seen.able.declarationProvider,
           seen.able.semanticTokensProvider.let(_.range),
-          seen.able.completionProvider.let(_.resolveProvider) )
+          seen.able.completionProvider.let(_.resolveProvider),
+          seen.able.inlayHintOptions.let(_.resolveProvider) )
 
-      . assert(_ == (true, true, true, false, Unset, Unset, true))
+      . assert(_ == (true, true, true, false, Unset, Unset, true, true))
 
       test(m"the legend an editor is given has LSP's names where one fits, each once"):
         val kinds: List[Text] = seen.able.semanticTokensProvider.lay(Nil)(_.legend.tokenTypes)
@@ -559,6 +585,19 @@ object EditorTests extends Suite(m"Pyrocosm language server front tests"):
           result ==
             ( List((3, 9, t": Int"), (4, 14, t"x = ")),
               List(Lsp.InlayHintKind.Type, Lsp.InlayHintKind.Parameter) )
+
+      test(m"more is said of what is shown, in parts, one of which leads to what it names"):
+        ( seen.detailed, seen.shown.map(position(_)),
+          seen.shown.map: hint =>
+            hint.parts.let(_.map { part => (part.value, part.location) }) )
+
+      . assert: result =>
+          val named: Lsp.Location =
+            Lsp.Location(seen.first.lay(t"")(_(0)), range(3, 6, 9))
+
+          result ==
+            ( t"detail h0", List((3, 9, t": Int"), (4, 14, t"x = ")),
+              List(List((t": ", Unset), (t"Int", named)), Unset) )
 
       test(m"what a tool publishes is shown, with the tool as its source"):
         seen.first.let: (_, version, reports) =>

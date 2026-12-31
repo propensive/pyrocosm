@@ -467,6 +467,20 @@ object CounselTests extends Suite(m"Pyrocosm counsel tests"):
 
       . assert(_ == inlays)
 
+      test(m"and more of it, in parts, with where what a part names is defined, and an edit"):
+        val named: Subject = Subject(0, Sort.Class, Role.Use, t"gossamer.Text")
+
+        val inlaid: Inlaid =
+          Inlaid
+            ( List(named),
+              List(Part(t": "), Part(t"Text", 0)),
+              List(Site(0, 4, 20, 10, 14, t"/work/gossamer.Text.scala", Unset, t"a81d")),
+              List(Edit(19, 19, t": Text")) )
+
+        Counsels.inlaid(Counsels.payload(inlaid)) == inlaid
+
+      . assert(_ == true)
+
       test(m"one of the typer's payloads is not read as another"):
         (Counsels.sites(Counsels.payload(hover)), Counsels.marks(Counsels.payload(candidates)))
 
