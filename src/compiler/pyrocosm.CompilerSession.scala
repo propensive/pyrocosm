@@ -45,6 +45,11 @@ import anthology.Toolchain
 // `alive` with false: when a compile crashes, or a probe dies of an `Error`, since the
 // compiler's context may then be half-updated; and when its compiler has had `runLimit` runs.
 object CompilerSession:
+  // The monitor of what is nobody's child: a session's thread, and what waits on it. It is
+  // the JVM's, and is not a session's, nor a user of one's, to account for.
+  private def orphans: Monitor =
+    caps.unsafe.unsafeAssumePure(caps.unsafe.unsafeDiscardUses(unsupervised.orphanMonitor))
+
   // dotc's typer and erasure recurse deeply, and the thread is one per session, so the
   // reservation costs nothing per compile.
   val stack: Memory = 64.mib
@@ -119,7 +124,7 @@ object CompilerSession:
     if lane.current then body else
       import strategies.throwUnsafely
       import probates.cancelProbate
-      given Monitor = caps.unsafe.unsafeAssumePure(unsupervised.orphanMonitor)
+      given Monitor = CompilerSession.orphans
 
       // The caller waits for the body, which so retains nothing longer than the caller does.
       val block: () -> result = caps.unsafe.unsafeAssumePure { () => body }
@@ -136,7 +141,7 @@ object CompilerSession:
 
     import strategies.throwUnsafely
     given (Compiler.Event is Loggable) = Loggable.silent[Compiler.Event]
-    given Monitor = caps.unsafe.unsafeAssumePure(unsupervised.orphanMonitor)
+    given Monitor = CompilerSession.orphans
 
     // The directory a compile's output is saved beneath is already text here, having been
     // taken from whatever kind of path the caller had, on the caller's thread.
@@ -209,7 +214,7 @@ final class CompilerSession private
     if lane.current then here() else
       import strategies.throwUnsafely
       import probates.cancelProbate
-      given Monitor = caps.unsafe.unsafeAssumePure(unsupervised.orphanMonitor)
+      given Monitor = CompilerSession.orphans
       val job: () -> result = caps.unsafe.unsafeAssumePure { () => here() }
       val task = mutex { if retired() then Unset else lane.submit(job) }
       task.lay(otherwise)(_.await())
