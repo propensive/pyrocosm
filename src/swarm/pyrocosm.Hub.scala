@@ -87,16 +87,21 @@ extends Swarm(Wire.tool, version, () => Nil, capabilities, swarmPort):
     advertise()
 
   // What else the hub's process serves, which its advert names with the web origin: the port
-  // a tool's daemon links to so that the hub can answer for it (`Passage.service`).
+  // a tool's daemon links to so that the hub can answer for it (`Passage.service`). Each is
+  // offered from the task which serves it, so one is added or taken away, and advertised,
+  // at a time: of two which were offered at once, one would otherwise be lost, or be left
+  // out of the advert which is sent last.
   @scala.caps.unsafe.untrackedCaptures
   @volatile
   private var offered: List[Service] = Nil
 
-  def offer(service: Service): Unit =
+  private val offering: Object = Object()
+
+  def offer(service: Service): Unit = offering.synchronized:
     offered = service :: offered.filter(_.name != service.name)
     advertise()
 
-  def withdraw(name: Text): Unit =
+  def withdraw(name: Text): Unit = offering.synchronized:
     offered = offered.filter(_.name != name)
     advertise()
 
