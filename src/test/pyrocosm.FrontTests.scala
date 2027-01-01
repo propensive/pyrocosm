@@ -117,6 +117,35 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
     thread.setDaemon(true)
     thread.start()
 
+  // A tool which keeps what it is told of a document, each as a word, and whether it was
+  // given the text with its opening.
+  private class Hearer(liaison: Liaison):
+    private val events: juc.LinkedBlockingQueue[Text] = juc.LinkedBlockingQueue()
+
+    def event(): Optional[Text] = Optional(events.poll(5L, juc.TimeUnit.SECONDS))
+    def quiet(): Boolean = Optional(events.poll(400L, juc.TimeUnit.MILLISECONDS)).absent
+
+    private val thread: Thread = Thread(new Runnable:
+      def run(): Unit =
+        var reading: Boolean = true
+
+        while reading do liaison.receive() match
+          case parcel: Liaison.Parcel => parcel.message match
+            case _: Counsel.Opened =>
+              val text: Text = parcel.payload.lay(t"bare")(Counsels.text(_))
+              events.put(t"opened $text")
+
+            case _: Counsel.Changed => events.put(t"changed")
+            case _: Counsel.Saved   => events.put(t"saved")
+            case _: Counsel.Closed  => events.put(t"closed")
+            case _                  => ()
+
+          case _ =>
+            reading = false)
+
+    thread.setDaemon(true)
+    thread.start()
+
   // An editor's outlet which keeps what it is told of work, each as a line.
   private class Watcher extends Front.Outlet:
     private val told: juc.LinkedBlockingQueue[Text] = juc.LinkedBlockingQueue()
@@ -456,6 +485,83 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
         (sent.sent, sent.under)
 
       . assert(_ == (Nil, 0))
+
+    suite(m"A tool which does not ask for a document's text"):
+      val heard: (List[Optional[Text]], List[Optional[Text]], List[Optional[Text]], Boolean) =
+        Filing.temporary: scratch =>
+          supervise:
+            val runtime: Text = subdirectory(scratch, t"front")
+            val work: Text = subdirectory(scratch, t"work")
+            val file: java.nio.file.Path = java.nio.file.Path.of(work.s, "example.One.scala").nn
+            val uri: Text = file.toUri.nn.toString.tt
+
+            given Environment = name =>
+              if name == t"XDG_RUNTIME_DIR" then runtime
+              else Optional(java.lang.System.getenv(name.s)).let(_.tt)
+
+            val port: Int = Port[Tcp]().number
+            val hub: Hub = Swarm.hub(t"0.1.0", Nil, port).or(panic(m"another process is the hub"))
+            val front: Front = Front(Names.fixed)
+            val counsels: Counselway = Counselway(hub, front.hearing)
+            front.attach(counsels)
+
+            def linked(name: Text, interests: List[Interest]): (Liaison, Hearer) =
+              val (near, far) = Liaison.pair()
+              val hearer: Hearer = Hearer(near)
+              async(counsels.attend(far))
+              near.post(Counsel.Register(name, t"0.1.0", List(name, t"daemon"), interests))
+              eventually(counsels.registration(name).present)
+              (near, hearer)
+
+            def observing(text: Boolean): List[Interest] =
+              List(Interest(t"textDocument/didSave", t"observer", List(t"scala"), Nil, text, 0))
+
+            // One which answers, and says nothing of wanting text, as one which answers
+            // need not; one which observes and wants the text; and one which observes and
+            // does not, which also says configurations.
+            val (_, fever) = linked(t"fever", answering)
+            val (_, flare) = linked(t"flare", observing(true))
+            val (fury, builder) = linked(t"fury", saying + observing(false))
+            val session: Front.Session = front.begin()
+
+            front.opened(session, uri, t"scala", 1, source)
+            front.changed(session, uri, 2, List(Edit(0, 0, t"// note\n")))
+            front.saved(session, uri)
+
+            def three(hearer: Hearer): List[Optional[Text]] =
+              List(hearer.event(), hearer.event(), hearer.event())
+
+            val answers: List[Optional[Text]] = three(fever)
+            val observes: List[Optional[Text]] = three(flare)
+            val opened: Optional[Text] = builder.event()
+            val saved: Optional[Text] = builder.event()
+
+            // Asked to open the document to it again, it is given no more of it than before.
+            fury.post(Counsel.Reopen(t"otter", Front.path(uri)))
+            val again: Optional[Text] = builder.event()
+            front.closed(session, uri)
+            val closed: Optional[Text] = builder.event()
+            val quiet: Boolean = builder.quiet()
+
+            front.end(session)
+            counsels.stop()
+            hub.stop()
+            (answers, observes, List(opened, saved, again, closed), quiet)
+
+      test(m"a tool which answers for a document is given its text and each change"):
+        heard(0)
+
+      . assert(_ == List(t"opened $source", t"changed", t"saved"))
+
+      test(m"a tool which observes a document and asks for its text is given the same"):
+        heard(1)
+
+      . assert(_ == List(t"opened $source", t"changed", t"saved"))
+
+      test(m"one which does not is told of its opening, saving and closing, and no text"):
+        (heard(2), heard(3))
+
+      . assert(_ == (List(t"opened bare", t"saved", t"opened bare", t"closed"), true))
 
     suite(m"The hub's succession"):
       def hub(version: Text, starter: Optional[Text] = t"fury 0.15.0")

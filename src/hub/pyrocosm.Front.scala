@@ -338,6 +338,18 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
     registration.interests.stdlib.exists: interest =>
       interest.kinds.has(kind) && (answers(interest) || interest.role == Front.observer)
 
+  // The tools which are given a document's text, and each change to it: whichever answers
+  // for it, and whichever observes it and asks for its text. A tool which observes and
+  // does not is told that the document is opened, saved and closed, and nothing of what
+  // is typed in it.
+  private def readers(kind: Text): List[Text] =
+    port.lay(Nil): counsels => counsels.registered.filter(reads(_, kind)).map(_.tool)
+
+  private def reads(registration: Counselway.Registration, kind: Text): Boolean =
+    registration.interests.stdlib.exists: interest =>
+      val observes: Boolean = interest.role == Front.observer && interest.text
+      interest.kinds.has(kind) && (answers(interest) || observes)
+
   // Whether an interest is in answering something an editor asks first: which the front's
   // own method, asked of whoever says configurations, is not.
   private def answers(interest: Interest): Boolean =
@@ -385,10 +397,13 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
   private def open(session: Session, document: Document, tool: Text): Unit =
     val mirror: Mirror = document.mirror
 
+    val text: Optional[Data] =
+      if !readers(document.kind).has(tool) then Unset else Counsels.payload(mirror.text)
+
     say
       ( tool,
         Counsel.Opened(session.name, document.path, document.kind, mirror.version, Unset),
-        Counsels.payload(mirror.text) )
+        text )
 
     . unit
 
@@ -411,7 +426,7 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
       val changed: Optional[Mirror] = document.update(_.changed(version, edits))
 
       changed.let: mirror =>
-        audience(document.kind).each: tool =>
+        readers(document.kind).each: tool =>
           say(tool, Counsel.Changed(session.name, document.path, version, edits))
 
         if mirror.findings > 0 then session.outlet.let(_.diagnostics(uri, mirror))
