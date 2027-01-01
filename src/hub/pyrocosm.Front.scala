@@ -65,12 +65,110 @@ object Front:
   val patience: Long = 5000L
 
   // What a session's editor is told unasked: a document's diagnostics, as its mirror now has
-  // them; that something it was given should be asked for again; and something to show the
-  // user, or to log. Each returns at once.
+  // them; that something it was given should be asked for again; something to show the
+  // user, or to log; and how far work which no request asked for has got, on a token which
+  // is the front's own. Each returns at once.
   trait Outlet:
     def diagnostics(uri: Text, mirror: Mirror): Unit
     def refresh(aspect: Text): Unit
     def notice(importance: Text, message: Text, show: Boolean): Unit
+
+    def activity(token: Text, title: Text, permille: Optional[Int], stage: Text, done: Boolean)
+    :   Unit
+
+  object Progress:
+    private val creating: Int = 0
+    private val begun: Int = 1
+    private val refused: Int = 2
+
+    // One piece of work, as an editor has been told of it: whether its token is being made,
+    // is made, or was refused; what was last said of it while its token was being made; and
+    // whether it ended then.
+    private final class Shown:
+      val phase: juca.AtomicInteger = juca.AtomicInteger(creating)
+      val ended: juca.AtomicBoolean = juca.AtomicBoolean(false)
+
+      val latest: juca.AtomicReference[Optional[(Optional[Int], Text)]] =
+        juca.AtomicReference(Unset)
+
+  // What one editor is shown of work which no request asked for (§3.8): a build, a run.
+  // The editor makes a token before anything is reported on it, which it is asked to do,
+  // and may refuse; so the first that is said of a piece of work has the token made and the
+  // work begun, on a task of its own, and what is said meanwhile is kept, the latest of it,
+  // until that is done. What is said after it is reported at once, and the work's end ends
+  // it. Work the editor would make no token for is not spoken of again.
+  //
+  // What the editor is in fact sent is the subclass's: `create` waits for the editor's
+  // answer, and the rest return at once.
+  abstract class Progress:
+    private val shown: juc.ConcurrentHashMap[Text, Progress.Shown] = juc.ConcurrentHashMap()
+
+    protected def create(token: Text): Boolean
+
+    protected def begin
+      ( token: Text, title: Text, percentage: Optional[Int], message: Optional[Text] )
+    :   Unit
+
+    protected def report(token: Text, percentage: Optional[Int], message: Optional[Text]): Unit
+    protected def finish(token: Text): Unit
+
+    // Does `work` on a task of its own.
+    protected def detached(work: () => Unit): Unit
+
+    // How many pieces of work the editor is being shown, or is being asked to show.
+    def under: Int = shown.size
+
+    private def percentage(permille: Optional[Int]): Optional[Int] =
+      permille.let: permille => (permille/10).max(0).min(100)
+
+    private def message(stage: Text): Optional[Text] = if stage == t"" then Unset else stage
+
+    def activity(token: Text, title: Text, permille: Optional[Int], stage: Text, done: Boolean)
+    :   Unit =
+
+      val first: Progress.Shown = Progress.Shown()
+      val before: Progress.Shown | Null = shown.putIfAbsent(token, first)
+
+      // The token is made, and the work begun on it; then what was said meanwhile is said.
+      def make(): Unit =
+        val made: Boolean = try create(token) catch case _: Exception => false
+
+        first.synchronized:
+          if !made then
+            if first.ended.get() then shown.remove(token, first).unit
+            else first.phase.set(Progress.refused)
+          else
+            begin(token, title, percentage(permille), message(stage))
+            val kept: Optional[(Optional[Int], Text)] = Optional(first.latest.get())
+            kept.let: (permille, stage) => told(token, permille, stage)
+
+            if first.ended.get() then
+              finish(token)
+              shown.remove(token, first).unit
+            else
+              first.phase.set(Progress.begun)
+
+      // What is said of work whose token is made, or is being made, or was refused.
+      def later(before: Progress.Shown): Unit = before.synchronized:
+        before.phase.get() match
+          case Progress.begun =>
+            if !done then told(token, permille, stage) else
+              finish(token)
+              shown.remove(token, before).unit
+
+          case Progress.refused =>
+            if done then shown.remove(token, before).unit
+
+          case _ =>
+            if done then before.ended.set(true) else before.latest.set((permille, stage))
+
+      // Work which is over before anything was shown of it is not shown.
+      if before != null then later(before)
+      else if done then shown.remove(token, first).unit
+      else detached(make)
+
+    private def told(token: Text, permille: Optional[Int], stage: Text): Unit =
+      report(token, percentage(permille), message(stage))
 
   // One open document of a session: what the editor calls it, the file's path, by which the
   // tools know it, its kind, and its mirror, which each change makes another of.
@@ -179,6 +277,10 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
   private val sessions: juc.ConcurrentHashMap[Text, Session] = juc.ConcurrentHashMap()
   private val awaited: juc.ConcurrentHashMap[Text, Awaited] = juc.ConcurrentHashMap()
   private val asked: juca.AtomicLong = juca.AtomicLong(0L)
+
+  // The work which tools have said is under way and not that it is done: by the front's
+  // own token for it, the tool whose work it is and its title.
+  private val working: juc.ConcurrentHashMap[Text, (Text, Text)] = juc.ConcurrentHashMap()
 
   @volatile
   private var port: Optional[Counselway] = Unset
@@ -433,11 +535,16 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
 
         if configures(registration, document.kind) then configure(session, document)
 
-  // A tool's link has gone: what it was asked has failed, and what it published is
-  // withdrawn.
+  // A tool's link has gone: what it was asked has failed, what it published is withdrawn,
+  // and the work it said was under way is over, as far as anybody will be told.
   private def parted(tool: Text): Unit =
     awaited.forEach: (id, waiting) =>
       if waiting.nn.tool == tool then waiting.nn.outcome.complete(Outcome.Unanswered)
+
+    working.forEach: (token, work) =>
+      if work.nn(0) == tool && working.remove(token.nn, work.nn) then
+        every.each: session =>
+          session.outlet.let(_.activity(token.nn, work.nn(1), Unset, t"", true))
 
     every.each: session =>
       session.documents.each: document =>
@@ -499,6 +606,13 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
 
     case Counsel.Notice(importance, message, show) =>
       every.each: session => session.outlet.let(_.notice(importance, message, show))
+
+    // Work which no request asked for (§3.8) is shown to every editor, on a token which is
+    // the front's: the tool's own, after the tool's name, so that two tools' are two.
+    case Counsel.Activity(token, title, permille, stage, done) =>
+      val own: Text = t"$tool/$token"
+      if done then working.remove(own).unit else working.put(own, (tool, title)).unit
+      every.each: session => session.outlet.let(_.activity(own, title, permille, stage, done))
 
     case _ =>
       ()

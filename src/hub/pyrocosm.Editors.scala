@@ -554,6 +554,46 @@ object Editors:
       if show then client.`window/showMessage`(kind, message)
       else client.`window/logMessage`(kind, message)
 
+    // Work which no request asked for is shown only by an editor which said it shows it.
+    private val shows: Boolean =
+      val found: Optional[Json] = List(t"window", t"workDoneProgress").fuse(able.json):
+        safely(state.as[Map[Text, Json]]).let(_.at(next)).or(Json.ast(Json.Ast(Json.JsonNull)))
+
+      found.let { json => safely(json.as[Boolean]) }.or(false)
+
+    private object progress extends Front.Progress:
+      protected def create(token: Text): Boolean =
+        unsafely(client.createProgress(token.in[Json]))
+        true
+
+      protected def begin
+        ( token: Text, title: Text, percentage: Optional[Int], message: Optional[Text] )
+      :   Unit =
+
+        val begun: Lsp.WorkDoneProgress =
+          Lsp.WorkDoneProgressBegin(title, message = message, percentage = percentage)
+
+        client.progress(token.in[Json], begun)
+
+      protected def report(token: Text, percentage: Optional[Int], message: Optional[Text])
+      :   Unit =
+
+        val reported: Lsp.WorkDoneProgress =
+          Lsp.WorkDoneProgressReport(message = message, percentage = percentage)
+
+        client.progress(token.in[Json], reported)
+
+      protected def finish(token: Text): Unit =
+        val ended: Lsp.WorkDoneProgress = Lsp.WorkDoneProgressEnd()
+        client.progress(token.in[Json], ended)
+
+      protected def detached(work: () => Unit): Unit = async(work()).unit
+
+    def activity(token: Text, title: Text, permille: Optional[Int], stage: Text, done: Boolean)
+    :   Unit =
+
+      if shows then progress.activity(token, title, permille, stage, done)
+
   // Where a site in another file is (§5.5): in the session's own text of it, if it is open
   // there, by the version or the saved text the tool read; and otherwise in the file, which
   // must be the text the tool read, if it said which that was. A site of a buffer nobody

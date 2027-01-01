@@ -117,6 +117,57 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
     thread.setDaemon(true)
     thread.start()
 
+  // An editor's outlet which keeps what it is told of work, each as a line.
+  private class Watcher extends Front.Outlet:
+    private val told: juc.LinkedBlockingQueue[Text] = juc.LinkedBlockingQueue()
+
+    def next(): Optional[Text] = Optional(told.poll(5L, juc.TimeUnit.SECONDS))
+    def diagnostics(uri: Text, mirror: Mirror): Unit = ()
+    def refresh(aspect: Text): Unit = ()
+    def notice(importance: Text, message: Text, show: Boolean): Unit = ()
+
+    def activity(token: Text, title: Text, permille: Optional[Int], stage: Text, done: Boolean)
+    :   Unit =
+
+      val far: Text = permille.lay(t"-")(_.toString.tt)
+      told.put(t"$token|$title|$far|$stage|${if done then t"done" else t"going"}")
+
+  // What an editor would be sent of work, each as a line; its token is made when `make` is
+  // called, as an editor answers in its own time, and `willing` is whether it is made.
+  private class Sent(willing: Boolean) extends Front.Progress:
+    private val lines: juc.ConcurrentLinkedQueue[Text] = juc.ConcurrentLinkedQueue()
+    private val waiting: juc.ConcurrentLinkedQueue[() => Unit] = juc.ConcurrentLinkedQueue()
+
+    def sent: List[Text] =
+      var all: List[Text] = Nil
+      lines.forEach: line => all ::= line.nn
+      all.reverse
+
+    def make(): Unit =
+      var work: (() => Unit) | Null = waiting.poll()
+
+      while work != null do
+        work()
+        work = waiting.poll()
+
+    private def far(percentage: Optional[Int]): Text = percentage.lay(t"-")(_.toString.tt)
+
+    protected def create(token: Text): Boolean =
+      lines.add(t"create $token")
+      willing
+
+    protected def begin
+      ( token: Text, title: Text, percentage: Optional[Int], message: Optional[Text] )
+    :   Unit =
+
+      lines.add(t"begin $token $title ${far(percentage)} ${message.or(t"-")}").unit
+
+    protected def report(token: Text, percentage: Optional[Int], message: Optional[Text]): Unit =
+      lines.add(t"report $token ${far(percentage)} ${message.or(t"-")}").unit
+
+    protected def finish(token: Text): Unit = lines.add(t"end $token").unit
+    protected def detached(work: () => Unit): Unit = waiting.add(work).unit
+
   // What the tools were seen to be told.
   private case class Seen
     ( answering:  (Boolean, Boolean),
@@ -285,3 +336,123 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
         seen.unknown
 
       . assert(_ == (t"opened otter 1", t"asked configuration otter", true, true))
+
+    suite(m"Work which no request asked for"):
+      val shown: (Optional[Text], Optional[Text], Optional[Text], Optional[Text]) =
+        Filing.temporary: scratch =>
+          supervise:
+            val runtime: Text = subdirectory(scratch, t"front")
+
+            given Environment = name =>
+              if name == t"XDG_RUNTIME_DIR" then runtime
+              else Optional(java.lang.System.getenv(name.s)).let(_.tt)
+
+            val port: Int = Port[Tcp]().number
+            val hub: Hub = Swarm.hub(t"0.1.0", Nil, port).or(panic(m"another process is the hub"))
+            val front: Front = Front(Names.fixed)
+            val counsels: Counselway = Counselway(hub, front.hearing)
+            front.attach(counsels)
+
+            def linked(name: Text): Liaison =
+              val (near, far) = Liaison.pair()
+              async(counsels.attend(far))
+              near.post(Counsel.Register(name, t"0.1.0", List(name, t"daemon"), saying))
+              eventually(counsels.registration(name).present)
+              near
+
+            val fury: Liaison = linked(t"fury")
+            val fume: Liaison = linked(t"fume")
+            val session: Front.Session = front.begin()
+            val watcher: Watcher = Watcher()
+            session.outlet = watcher
+
+            // Two tools' work, each on a token the tool calls `1`; one ends, and the other's
+            // tool is lost.
+            fury.post(Counsel.Activity(t"1", t"Building plays/hamlet", 250, t"plays/yorick", false))
+            val begun: Optional[Text] = watcher.next()
+            fume.post(Counsel.Activity(t"1", t"Running", Unset, t"", false))
+            val other: Optional[Text] = watcher.next()
+            fury.post(Counsel.Activity(t"1", t"Building plays/hamlet", 1000, t"", true))
+            val ended: Optional[Text] = watcher.next()
+            fume.close()
+            val lost: Optional[Text] = watcher.next()
+
+            front.end(session)
+            counsels.stop()
+            hub.stop()
+            (begun, other, ended, lost)
+
+      test(m"a tool's work is shown to an editor on a token which has the tool's name"):
+        shown(0)
+
+      . assert(_ == t"fury/1|Building plays/hamlet|250|plays/yorick|going")
+
+      test(m"two tools which call their work the same are shown as two"):
+        shown(1)
+
+      . assert(_ == t"fume/1|Running|-||going")
+
+      test(m"work which its tool says is done is ended"):
+        shown(2)
+
+      . assert(_ == t"fury/1|Building plays/hamlet|1000||done")
+
+      test(m"work whose tool is lost is ended"):
+        shown(3)
+
+      . assert(_ == t"fume/1|Running|-||done")
+
+      test(m"a token is made before work is begun on it, and what is said then is reported"):
+        val sent: Sent = Sent(true)
+        sent.activity(t"fury/1", t"Building", 100, t"one", false)
+        sent.make()
+        sent.activity(t"fury/1", t"Building", 555, t"two", false)
+        sent.activity(t"fury/1", t"Building", 1000, t"", true)
+        (sent.sent, sent.under)
+
+      . assert: result =>
+          val expected: List[Text] =
+            List
+              ( t"create fury/1", t"begin fury/1 Building 10 one", t"report fury/1 55 two",
+                t"end fury/1" )
+
+          result == (expected, 0)
+
+      test(m"what is said while a token is being made is kept, the latest of it, and its end"):
+        val sent: Sent = Sent(true)
+        sent.activity(t"fury/1", t"Building", Unset, t"", false)
+        sent.activity(t"fury/1", t"Building", 300, t"two", false)
+        sent.activity(t"fury/1", t"Building", 600, t"three", false)
+        val before: List[Text] = sent.sent
+        sent.activity(t"fury/1", t"Building", 1000, t"", true)
+        sent.make()
+        (before, sent.sent, sent.under)
+
+      . assert: result =>
+          val expected: List[Text] =
+            List
+              ( t"create fury/1", t"begin fury/1 Building - -", t"report fury/1 60 three",
+                t"end fury/1" )
+
+          result == (Nil, expected, 0)
+
+      test(m"an editor which makes no token is told no more of the work, until other work"):
+        val sent: Sent = Sent(false)
+        sent.activity(t"fury/1", t"Building", 100, t"one", false)
+        sent.make()
+        sent.activity(t"fury/1", t"Building", 500, t"two", false)
+        val during: Int = sent.under
+        sent.activity(t"fury/1", t"Building", 1000, t"", true)
+        sent.activity(t"fury/2", t"Building", 100, t"one", false)
+        sent.make()
+        (sent.sent, during, sent.under)
+
+      . assert(_ == (List(t"create fury/1", t"create fury/2"), 1, 1))
+
+      test(m"work which is over before anything was shown of it is not shown"):
+        val sent: Sent = Sent(true)
+        sent.activity(t"fury/1", t"Building", 1000, t"", true)
+        sent.make()
+        (sent.sent, sent.under)
+
+      . assert(_ == (Nil, 0))
