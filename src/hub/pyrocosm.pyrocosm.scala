@@ -151,6 +151,66 @@ object pyrocosm:
     registry.rouse()
     running
 
+  // How many times a hub of this JVM's Pyrocosm is started in place of an older one, for
+  // one asking: a daemon of an older Pyrocosm may start its own in the moment the hub is
+  // gone, and a hub which was started twice over is then left as it is.
+  val attempts: Int = 2
+
+  // Has the machine's hub give way to one started from this JVM's classpath, if it is of an
+  // older Pyrocosm than this JVM's (`Succession`), for the daemon whose node is `swarm`. A
+  // hub which has no door for editors is stopped; one which has is asked to retire, and
+  // left if it attends an editor, or cannot be asked. The daemons which find the hub gone
+  // start none meanwhile, since it is marked as stopped on purpose until the new one is
+  // registered. Whether a hub was replaced.
+  def succeed(swarm: Swarm)(using Monitor, Probate, Environment): Boolean =
+    val tool: Text = swarm.node.tool
+    var replaced: Boolean = false
+    var tries: Int = 0
+    var going: Boolean = true
+
+    // The hub this daemon is linked to is the new one, or is waited for to be.
+    def linked(): Unit =
+      val limit: Long = java.lang.System.currentTimeMillis + (patience.value*1000.0).toLong
+
+      def joined: Boolean =
+        record.lay(true): record => swarm.hub.lay(false)(_.pid == record.pid)
+
+      while !joined && java.lang.System.currentTimeMillis < limit do Thread.sleep(100L)
+
+    // The hub is asked to retire, with the mark set before it is asked, so that no daemon
+    // which sees it go starts another; and is waited for to be gone.
+    def retired(hub: Registry.Record): Boolean =
+      if Editorway.retire(swarm, hub.pid, () => registry.rest()) then
+        val found: java.util.Optional[java.lang.ProcessHandle] =
+          java.lang.ProcessHandle.of(hub.pid).nn
+
+        if found.isPresent then
+          val gone: java.util.concurrent.CompletableFuture[java.lang.ProcessHandle] =
+            found.get.nn.onExit.nn
+
+          try gone.get(Editorway.leaving, java.util.concurrent.TimeUnit.MILLISECONDS)
+          catch case _: Exception => ()
+
+        true
+      else
+        registry.rouse()
+        false
+
+    while going && tries < attempts do
+      going = record.lay(false): hub =>
+        Succession.standing(version, hub) match
+          case Succession.Standing.Current   => false
+          case Succession.Standing.Frontless => true
+          case Succession.Standing.Fronted   => retired(hub)
+
+      if going then
+        tries += 1
+        going = restart(tool, swarm.version)
+        replaced = replaced || going
+        linked()
+
+    replaced
+
   // The classpath this JVM loaded Pyrocosm from, for the hub to be loaded from too: every jar
   // and directory of the loader of this class and its parents, where they are URL class loaders
   // — a launcher such as Burdock's loads a tool's libraries through one, from a cache, and
@@ -221,7 +281,7 @@ object pyrocosm:
             hub.web = port
             java.lang.System.err.nn.println(s"pyrocosm: serving http://localhost:$port/")
 
-          linger(hub, () => editors.attended > 0)
+          linger(hub, () => editors.attended > 0, () => editors.retired)
           editors.stop()
           counsels.stop()
           proxy.stop()
@@ -235,17 +295,26 @@ object pyrocosm:
     java.lang.System.exit(0)
 
   // Waits while any leaf is linked or an editor is served, and for `grace` after the last
-  // has gone.
-  private def linger(hub: Hub, busy: () => Boolean)(using Monitor): Unit =
+  // has gone; and no longer once the hub has said that it retires, which it looks at each
+  // tenth of a second.
+  private def linger(hub: Hub, busy: () => Boolean, retired: () => Boolean)(using Monitor)
+  :   Unit =
+
     var quiet: Instant over Unix = now()
     var lingering: Boolean = true
+    var looks: Int = 0
 
-    while lingering do
-      snooze(1.0*Second)
-      val moment: Instant over Unix = now()
+    while lingering && !retired() do
+      snooze(0.1*Second)
+      looks += 1
 
-      if !hub.leaves.nil || busy() then quiet = moment
-      else if moment - quiet > grace then lingering = false
+      if looks%10 == 0 then
+        val moment: Instant over Unix = now()
+
+        if !hub.leaves.nil || busy() then quiet = moment
+        else if moment - quiet > grace then lingering = false
+
+    if retired() then java.lang.System.err.nn.println("pyrocosm: the hub retires for a newer")
 
   // Copies the journal to standard output, which is the log file, as it grows; the fine
   // detail — a beat each second each way — is left out, as `log` leaves it out.

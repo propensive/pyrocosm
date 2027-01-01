@@ -456,3 +456,87 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
         (sent.sent, sent.under)
 
       . assert(_ == (Nil, 0))
+
+    suite(m"The hub's succession"):
+      def hub(version: Text, starter: Optional[Text] = t"fury 0.15.0")
+      :   _root_.pyrocosm.Registry.Record =
+
+        _root_.pyrocosm.Registry.Record(t"pyrocosm", version, 1L, 0L, 1, t"", Unset, starter)
+
+      test(m"a version is newer by its numbers, and a release is newer than what led to it"):
+        List
+          ( Succession.newer(t"0.30.1", t"0.30.0"),
+            Succession.newer(t"0.30.0", t"0.30.1"),
+            Succession.newer(t"0.31.0", t"0.30.9"),
+            Succession.newer(t"1.0.0", t"0.99.99"),
+            Succession.newer(t"0.30.10", t"0.30.9"),
+            Succession.newer(t"0.30.1-3ed95434815d", t"0.30.0"),
+            Succession.newer(t"0.30.1", t"0.30.1-3ed95434815d"),
+            Succession.newer(t"0.30.1-3ed95434815d", t"0.30.1"),
+            Succession.newer(t"0.30.1", t"0.30.1") )
+
+      . assert(_ == List(true, false, true, true, true, true, true, false, false))
+
+      test(m"of two builds which are not releases, with the same numbers, neither is newer"):
+        ( Succession.newer(t"0.30.1-3ed95434815d", t"0.30.1-abb4483ad56c"),
+          Succession.newer(t"0.30.1-abb4483ad56c", t"0.30.1-3ed95434815d"),
+          Succession.newer(t"0.30.1-3ed95434815d-dirty", t"0.30.1-3ed95434815d") )
+
+      . assert(_ == (false, false, false))
+
+      test(m"a version which cannot be read is newer than nothing, and nothing than it"):
+        ( Succession.newer(t"unknown", t"0.30.0"), Succession.newer(t"0.30.1", t"unknown"),
+          Succession.newer(t"0.30", t"0.29.0"), Succession.newer(t"0.30.1", t"0.x.0") )
+
+      . assert(_ == (false, false, false, false))
+
+      test(m"a hub as new as a daemon, or newer, or not to be compared with it, is left"):
+        List
+          ( Succession.standing(t"0.30.1", hub(t"0.30.1")),
+            Succession.standing(t"0.30.1", hub(t"0.31.0")),
+            Succession.standing(t"0.30.1-3ed95434815d", hub(t"0.30.1-abb4483ad56c")),
+            Succession.standing(t"0.30.1", hub(t"unknown")),
+            Succession.standing(t"unknown", hub(t"0.29.0")),
+            Succession.standing(t"unknown", hub(t"0.21.0", Unset)) )
+
+        . count(_ == Succession.Standing.Current)
+
+      . assert(_ == 6)
+
+      test(m"an older hub from before there was a door for editors is stopped unasked"):
+        List
+          ( Succession.standing(t"0.30.1", hub(t"0.30.0")),
+            Succession.standing(t"0.30.1-3ed95434815d", hub(t"0.30.0")),
+            Succession.standing(t"0.31.0", hub(t"0.29.4")),
+            Succession.standing(t"0.30.1", hub(t"0.30.0-0cf369036ba4")),
+            Succession.standing(t"0.30.1", hub(t"0.21.0", Unset)),
+            Succession.standing(t"0.30.1", hub(t"0.41.0", Unset)) )
+
+        . count(_ == Succession.Standing.Frontless)
+
+      . assert(_ == 6)
+
+      test(m"an older hub which may have editors is asked"):
+        List
+          ( Succession.standing(t"0.30.1", hub(t"0.30.1-3ed95434815d")),
+            Succession.standing(t"0.31.0", hub(t"0.30.1")),
+            Succession.standing(t"0.30.2-3ed95434815d", hub(t"0.30.1")) )
+
+        . count(_ == Succession.Standing.Fronted)
+
+      . assert(_ == 3)
+
+      test(m"a door which attends nobody retires, and then admits nobody"):
+        val door: Editorway.Attendance[Text] = Editorway.Attendance()
+        val first: Boolean = door.admit(t"otter")
+        door.leave(t"otter")
+        (first, door.retire(), door.retired, door.admit(t"stoat"), door.size)
+
+      . assert(_ == (true, true, true, false, 0))
+
+      test(m"a door which attends somebody does not retire, and admits others"):
+        val door: Editorway.Attendance[Text] = Editorway.Attendance()
+        door.admit(t"otter")
+        (door.retire(), door.retired, door.admit(t"stoat"), door.size)
+
+      . assert(_ == (false, false, true, 2))
