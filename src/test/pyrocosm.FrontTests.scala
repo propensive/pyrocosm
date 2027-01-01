@@ -119,7 +119,8 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
 
   // What the tools were seen to be told.
   private case class Seen
-    ( opened:     Optional[Text],
+    ( answering:  (Boolean, Boolean),
+      opened:     Optional[Text],
       asked:      Optional[Text],
       told:       Optional[Text],
       changed:    Optional[Text],
@@ -167,8 +168,12 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
             eventually(counsels.registration(name).lay(false)(_ != before.or(Unset)))
             (near, scribe)
 
-          val (answers, fever) = linked(t"fever", answering)
+          // An editor is answered once a tool which answers it has registered, which one
+          // that only says configurations does not.
           val (says, fury) = linked(t"fury", saying)
+          val unanswered: Boolean = front.answering
+          val (answers, fever) = linked(t"fever", answering)
+          val able: (Boolean, Boolean) = (unanswered, front.answering)
           val session: Front.Session = front.begin()
 
           // The document is opened to the tool which answers for it, and whoever says
@@ -223,8 +228,13 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
           hub.stop()
 
           Seen
-            ( opened, asked, told, changed, untold, same, again, renewed, unbelieved, reopened,
-              retold, reasked, third, unknown )
+            ( able, opened, asked, told, changed, untold, same, again, renewed, unbelieved,
+              reopened, retold, reasked, third, unknown )
+
+      test(m"a tool which only says configurations does not make an editor answerable"):
+        seen.answering
+
+      . assert(_ == (false, true))
 
       test(m"a document which is opened is opened to the tool which answers for it"):
         seen.opened

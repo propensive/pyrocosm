@@ -234,10 +234,12 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
 
   private def follows(registration: Counselway.Registration, kind: Text): Boolean =
     registration.interests.stdlib.exists: interest =>
-      val answers: Boolean =
-        interest.role == Front.primary && interest.method != Front.configuration
+      interest.kinds.has(kind) && (answers(interest) || interest.role == Front.observer)
 
-      interest.kinds.has(kind) && (answers || interest.role == Front.observer)
+  // Whether an interest is in answering something an editor asks first: which the front's
+  // own method, asked of whoever says configurations, is not.
+  private def answers(interest: Interest): Boolean =
+    interest.role == Front.primary && interest.method != Front.configuration
 
   // Whether a tool is given the configuration of a document of a kind: it has an interest
   // for that kind whose keys have it.
@@ -263,12 +265,13 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
         registration.interests.stdlib.exists: interest =>
           interest.method == method && interest.role == Front.primary
 
-  // Whether any tool answers anything first; and the same, once one does or `patience`
-  // milliseconds have passed: an editor is told what can be answered when it first asks,
-  // which may be a moment before the tool which was started for it has said so.
+  // Whether any tool answers anything an editor asks first; and the same, once one does or
+  // `patience` milliseconds have passed: an editor is told what can be answered when it
+  // first asks, which may be a moment before the tool which was started for it has said so.
+  // A tool which only says configurations answers nothing an editor asks.
   def answering: Boolean =
     port.lay(false): counsels =>
-      counsels.registered.stdlib.exists(_.interests.stdlib.exists(_.role == Front.primary))
+      counsels.registered.stdlib.exists(_.interests.stdlib.exists(answers(_)))
 
   def expect(patience: Long): Boolean =
     val limit: Long = java.lang.System.currentTimeMillis + patience
