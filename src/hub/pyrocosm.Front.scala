@@ -41,11 +41,17 @@ import soundness.{Service as _, *}
 // **Not as the design has it yet.** A request is asked for the version the editor has, and
 // its answer, which may be of another, is moved to that one: the front does not yet choose
 // an earlier version a level has reached (§3.7, step 13), so it waits longer for an answer
-// than a tool's budget. Nothing is asked of an embellisher, nobody is asked for a
-// configuration, and a tool which stops answering is not started again.
+// than a tool's budget. Nothing is asked of an embellisher, and a tool which stops answering
+// is not started again. A document's configuration is asked for and passed on (§3.6), but
+// the Fever which answers for a document is not chosen by it: there is one.
 object Front:
   val primary: Text = t"primary"
   val observer: Text = t"observer"
+
+  // The front's own method, which is asked of whichever tool says what a document is
+  // compiled with (§3.6); the key of an interest whose tool is given what that tool says;
+  // and what that tool says should be asked for again.
+  val configuration: Text = Counsels.configuration
 
   // The kinds of document (§3.5), by what an editor calls its language, or how its name ends.
   val scala: Text = t"scala"
@@ -71,6 +77,10 @@ object Front:
   final class Document(val uri: Text, val path: Text, val kind: Text, opened: Mirror):
     @volatile
     private var held: Mirror = opened
+
+    // What the document is compiled with, as it was last said (§3.6).
+    @volatile
+    var configured: Optional[Counsel.Configured] = Unset
 
     private val reached: juc.ConcurrentHashMap[Grade, Integer] = juc.ConcurrentHashMap()
 
@@ -216,14 +226,30 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
     port.lay(false)(_.tell(tool, message, payload))
 
   // The tools which are told of the events of a document of a kind: whichever answers
-  // anything first for it, and whichever observes it.
+  // anything of LSP's first for it, and whichever observes it. A tool which says its
+  // configuration and no more is asked for that by the document's path, and is told nothing
+  // of what is typed in it.
   private def audience(kind: Text): List[Text] =
     port.lay(Nil): counsels => counsels.registered.filter(follows(_, kind)).map(_.tool)
 
   private def follows(registration: Counselway.Registration, kind: Text): Boolean =
     registration.interests.stdlib.exists: interest =>
-      val told: Boolean = interest.role == Front.primary || interest.role == Front.observer
-      interest.kinds.has(kind) && told
+      val answers: Boolean =
+        interest.role == Front.primary && interest.method != Front.configuration
+
+      interest.kinds.has(kind) && (answers || interest.role == Front.observer)
+
+  // Whether a tool is given the configuration of a document of a kind: it has an interest
+  // for that kind whose keys have it.
+  private def configurable(registration: Counselway.Registration, kind: Text): Boolean =
+    registration.interests.stdlib.exists: interest =>
+      interest.kinds.has(kind) && interest.keys.has(Front.configuration)
+
+  // Whether a tool says the configuration of a document of a kind.
+  private def configures(registration: Counselway.Registration, kind: Text): Boolean =
+    registration.interests.stdlib.exists: interest =>
+      val says: Boolean = interest.role == Front.primary && interest.method == Front.configuration
+      interest.kinds.has(kind) && says
 
   // The tool which answers a method first for a kind of document, and its interest.
   def primary(method: Text, kind: Text): Optional[(Text, Interest)] =
@@ -270,6 +296,7 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
     val document: Document = new Document(uri, path, Front.kind(uri, language), mirror)
     session.keep(document)
     audience(document.kind).each(open(session, document, _))
+    configure(session, document)
 
   // The editor's text has changed. A change which is not of the text the mirror has means
   // the two have parted, which neither should: nothing is known of the document then, and
@@ -301,6 +328,44 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
       audience(document.kind).each: tool => say(tool, Counsel.Closed(session.name, document.path))
 
     . unit
+
+  // ── a document's configuration ───────────────────────────────────────────────────────────
+
+  // Asks whichever tool says what a document of this kind is compiled with for this
+  // document's configuration (§3.6), by its path. Nothing waits for the answer: the tool
+  // says the configuration itself, as it does again whenever it changes, and that is heard
+  // as anything a tool says is (`heard`). If nobody says one, or the tool knows nothing of
+  // the path, the document has none, and whoever answers for it does without.
+  private def configure(session: Session, document: Document): Unit =
+    primary(Front.configuration, document.kind).let: (tool, interest) =>
+      val id: Text = t"${session.name}/${asked.incrementAndGet().toString.tt}"
+      val version: Int = document.mirror.version
+
+      say
+        ( tool,
+          Counsel.Ask
+            ( id, Front.configuration, session.name, document.path, version, Unset,
+              interest.budget, Unset ) )
+
+    . unit
+
+  // A document's configuration has been said: it is kept, and given to each tool which
+  // takes one, unless it is what was said before.
+  private def configured
+    ( tool: Text, session: Session, document: Document, said: Counsel.Configured )
+  :   Unit =
+
+    val current: Counsel.Configured = said.copy(session = session.name, path = document.path)
+
+    if document.configured != current then
+      document.configured = current
+
+      port.let: counsels =>
+        counsels.registered.each: registration =>
+          if registration.tool != tool && configurable(registration, document.kind)
+          then say(registration.tool, current)
+
+      . unit
 
   // ── a request ────────────────────────────────────────────────────────────────────────────
 
@@ -352,11 +417,18 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
     . unit
 
   // A tool has registered, or has a new link in place of an older: it knows nothing of what
-  // is open, and is told of each document it follows, as it is now (§3.9).
+  // is open, and is told of each document it follows, as it is now (§3.9), and then of that
+  // document's configuration, if it takes one and one is known. A tool which says
+  // configurations is asked for that of each document which is open.
   private def registered(registration: Counselway.Registration): Unit =
     every.each: session =>
       session.documents.each: document =>
         if follows(registration, document.kind) then open(session, document, registration.tool)
+
+        if configurable(registration, document.kind)
+        then document.configured.let(say(registration.tool, _))
+
+        if configures(registration, document.kind) then configure(session, document)
 
   // A tool's link has gone: what it was asked has failed, and what it published is
   // withdrawn.
@@ -400,6 +472,23 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
 
     case Counsel.Reopen(session, path) =>
       spoken(session, path).each: (session, document) => open(session, document, tool)
+
+    case said: Counsel.Configured =>
+      val session: Optional[Text] = if said.session == t"" then Unset else said.session
+
+      spoken(session, said.path).each: (session, document) =>
+        port.let(_.registration(tool)).let: registration =>
+          if configures(registration, document.kind) then configured(tool, session, document, said)
+
+    // What a document is compiled with is the front's own to ask for again, of whoever said
+    // that it has changed: for one file, or for every document.
+    case Counsel.Refresh(Front.configuration, session, path) =>
+      val wanted: List[Session] = session.lay(every): name =>
+        Optional(sessions.get(name)).lay(Nil)(List(_))
+
+      wanted.each: session =>
+        session.documents.each: document =>
+          if path.lay(true)(_ == document.path) then configure(session, document)
 
     case Counsel.Refresh(aspect, session, _) =>
       session.lay(every) { name => Optional(sessions.get(name)).lay(Nil)(List(_)) }.each:

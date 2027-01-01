@@ -1,0 +1,277 @@
+                                                                                                  /*
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃                                                                                                  ┃
+┃    Pyrocosm, version 0.1.0.                                                                      ┃
+┃    © Copyright 2026 Jon Pretty, Propensive OÜ.                                                   ┃
+┃                                                                                                  ┃
+┃    The primary distribution site is:                                                             ┃
+┃                                                                                                  ┃
+┃        https://propensive.dev/pyrocosm/                                                          ┃
+┃                                                                                                  ┃
+┃    Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file     ┃
+┃    except in compliance with the License. You may obtain a copy of the License at                ┃
+┃                                                                                                  ┃
+┃        https://www.apache.org/licenses/LICENSE-2.0                                               ┃
+┃                                                                                                  ┃
+┃    Unless required by applicable law or agreed to in writing,  software distributed under the    ┃
+┃    License is distributed on an "AS IS" BASIS,  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,    ┃
+┃    either express or implied. See the License for the specific language governing permissions    ┃
+┃    and limitations under the License.                                                            ┃
+┃                                                                                                  ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+                                                                                                  */
+package pyrocosm
+
+import java.util.concurrent as juc
+
+import soundness.*
+
+import Fixtures.subdirectory
+import environments.javaBaseEnvironment
+import errorDiagnostics.stackTracesDiagnostics
+import probates.cancelProbate
+import proscenium.List
+import strategies.throwUnsafely
+import threads.platformThreads
+import workingDirectories.javaBaseWorkingDirectory
+
+// A document's configuration (doc/lsp.md §3.6), as the front has it, without an editor's
+// protocol: a tool which says what documents are compiled with, and a tool which answers for
+// them and takes what the first says, each scripted and linked in memory to the port of a
+// hub in this JVM.
+object FrontTests extends Suite(m"Pyrocosm language server configuration tests"):
+  private val source: Text = t"package example\n\nobject One\n"
+  private val symbols: Text = t"textDocument/documentSymbol"
+
+  private val answering: List[Interest] =
+    List(Interest(symbols, t"primary", List(t"scala"), List(Counsels.configuration), false, 50))
+
+  private val saying: List[Interest] =
+    List(Interest(Counsels.configuration, t"primary", List(t"scala"), Nil, false, 100))
+
+  private object Names:
+    val fixed: () => Text = () => t"otter"
+
+  private def eventually(condition: => Boolean): Boolean =
+    var waits: Int = 0
+
+    while !condition && waits < 100 do
+      Thread.sleep(50L)
+      waits += 1
+
+    condition
+
+  private def configuration(session: Text, path: Text, stamp: Text): Counsel.Configured =
+    Counsel.Configured
+      ( session, path, t"/work/build.tel", t"example/core", t"jvm", t"scala", t"3.11.0",
+        List(t"-deprecation"), List(t"/work/lib.jar"), List(path), Unset, true, stamp )
+
+  // A tool which records what it is told, each as a line. Asked for a configuration, it
+  // says one of its `stamp`, as whatever says configurations does, before it answers; or,
+  // if it does not know the file, that it does not.
+  private class Scribe(liaison: Liaison, first: Text):
+    private val events: juc.LinkedBlockingQueue[Text] = juc.LinkedBlockingQueue()
+
+    @volatile
+    var stamp: Text = first
+
+    @volatile
+    var knowing: Boolean = true
+
+    def event(): Optional[Text] = Optional(events.poll(5L, juc.TimeUnit.SECONDS))
+
+    // Whether nothing more is told in a while.
+    def quiet(): Boolean = Optional(events.poll(400L, juc.TimeUnit.MILLISECONDS)).absent
+
+    private val thread: Thread = Thread(new Runnable:
+      def run(): Unit =
+        var reading: Boolean = true
+
+        while reading do liaison.receive() match
+          case parcel: Liaison.Parcel => parcel.message match
+            case Counsel.Opened(session, _, _, version, _) =>
+              events.put(t"opened $session ${version.toString.tt}")
+
+            case Counsel.Changed(_, _, version, _) =>
+              events.put(t"changed ${version.toString.tt}")
+
+            case Counsel.Closed(session, _) =>
+              events.put(t"closed $session")
+
+            case said: Counsel.Configured =>
+              events.put(t"configured ${said.session} ${said.module} ${said.stamp}")
+
+            case ask: Counsel.Ask =>
+              events.put(t"asked ${ask.method} ${ask.session}")
+
+              if !knowing then liaison.post(Counsel.Failed(ask.id, t"unknown", t"")).unit else
+                liaison.post(configuration(ask.session, ask.path, stamp))
+                liaison.post(Counsel.Answer(ask.id, ask.version, Unset, Unset)).unit
+
+            case _ =>
+              ()
+
+          case _ =>
+            reading = false)
+
+    thread.setDaemon(true)
+    thread.start()
+
+  // What the tools were seen to be told.
+  private case class Seen
+    ( opened:     Optional[Text],
+      asked:      Optional[Text],
+      told:       Optional[Text],
+      changed:    Optional[Text],
+      untold:     Boolean,
+      same:       Boolean,
+      again:      Optional[Text],
+      renewed:    Optional[Text],
+      unbelieved: (Boolean, Optional[Text]),
+      reopened:   Optional[Text],
+      retold:     Optional[Text],
+      reasked:    Optional[Text],
+      third:      Optional[Text],
+      unknown:    (Optional[Text], Optional[Text], Boolean, Boolean) )
+
+  def run(): Unit =
+    suite(m"A document's configuration"):
+      val seen: Seen = Filing.temporary: scratch =>
+        supervise:
+          val runtime: Text = subdirectory(scratch, t"front")
+          val work: Text = subdirectory(scratch, t"work")
+          val file: java.nio.file.Path = java.nio.file.Path.of(work.s, "example.One.scala").nn
+          val other: java.nio.file.Path = java.nio.file.Path.of(work.s, "example.Two.scala").nn
+          val uri: Text = file.toUri.nn.toString.tt
+          val path: Text = Front.path(uri)
+
+          given Environment = name =>
+            if name == t"XDG_RUNTIME_DIR" then runtime
+            else Optional(java.lang.System.getenv(name.s)).let(_.tt)
+
+          val port: Int = Port[Tcp]().number
+          val hub: Hub = Swarm.hub(t"0.1.0", Nil, port).or(panic(m"another process is the hub"))
+          val front: Front = Front(Names.fixed)
+          val counsels: Counselway = Counselway(hub, front.hearing)
+          front.attach(counsels)
+
+          // A tool is linked, and has registered, under a name.
+          def linked(name: Text, interests: List[Interest], stamp: Text = t"stamp-1")
+          :   (Liaison, Scribe) =
+
+            val (near, far) = Liaison.pair()
+            val before: Optional[Counselway.Registration] = counsels.registration(name)
+            val scribe: Scribe = Scribe(near, stamp)
+            async(counsels.attend(far))
+            near.post(Counsel.Register(name, t"0.1.0", List(name, t"daemon"), interests))
+            eventually(counsels.registration(name).lay(false)(_ != before.or(Unset)))
+            (near, scribe)
+
+          val (answers, fever) = linked(t"fever", answering)
+          val (says, fury) = linked(t"fury", saying)
+          val session: Front.Session = front.begin()
+
+          // The document is opened to the tool which answers for it, and whoever says
+          // configurations is asked for its own, which the first is then given.
+          front.opened(session, uri, t"scala", 1, source)
+          val opened: Optional[Text] = fever.event()
+          val asked: Optional[Text] = fury.event()
+          val told: Optional[Text] = fever.event()
+
+          // What is typed is not told to a tool which only says configurations.
+          front.changed(session, uri, 2, List(Edit(0, 0, t"// note\n")))
+          val changed: Optional[Text] = fever.event()
+          val untold: Boolean = fury.quiet()
+
+          // Said again as it was, for every session which has the file, it is not given
+          // again; asked for again, and otherwise than it was, it is.
+          says.post(configuration(t"", path, t"stamp-1"))
+          val same: Boolean = fever.quiet()
+          fury.stamp = t"stamp-2"
+          says.post(Counsel.Refresh(Counsels.configuration, Unset, Unset))
+          val again: Optional[Text] = fury.event()
+          val renewed: Optional[Text] = fever.event()
+
+          // A tool which does not say configurations is not believed when it says one.
+          answers.post(configuration(t"otter", path, t"stamp-9"))
+
+          val unbelieved: (Boolean, Optional[Text]) =
+            (fever.quiet(), session.document(uri).let(_.configured).let(_.stamp))
+
+          // A newer link of the tool which answers is told of the document, and then of
+          // its configuration, as it stands.
+          val (_, newer) = linked(t"fever", answering)
+          val reopened: Optional[Text] = newer.event()
+          val retold: Optional[Text] = newer.event()
+
+          // A newer link of the tool which says configurations is asked for each document
+          // which is open.
+          val (_, successor) = linked(t"fury", saying, t"stamp-3")
+          val reasked: Optional[Text] = successor.event()
+          val third: Optional[Text] = newer.event()
+
+          // A file it knows nothing of has no configuration, and nothing is said of one.
+          successor.knowing = false
+          front.opened(session, other.toUri.nn.toString.tt, t"scala", 1, t"val four = 4\n")
+
+          val unknown: (Optional[Text], Optional[Text], Boolean, Boolean) =
+            ( newer.event(), successor.event(), newer.quiet(),
+              session.document(other.toUri.nn.toString.tt).let(_.configured).absent )
+
+          front.end(session)
+          counsels.stop()
+          hub.stop()
+
+          Seen
+            ( opened, asked, told, changed, untold, same, again, renewed, unbelieved, reopened,
+              retold, reasked, third, unknown )
+
+      test(m"a document which is opened is opened to the tool which answers for it"):
+        seen.opened
+
+      . assert(_ == t"opened otter 1")
+
+      test(m"whoever says what documents are compiled with is asked for the document's own"):
+        seen.asked
+
+      . assert(_ == t"asked configuration otter")
+
+      test(m"what it says is given to the tool which takes a configuration"):
+        seen.told
+
+      . assert(_ == t"configured otter example/core stamp-1")
+
+      test(m"a tool which only says configurations is told nothing of what is typed"):
+        (seen.changed, seen.untold)
+
+      . assert(_ == (t"changed 2", true))
+
+      test(m"a configuration said again as it was is not given again"):
+        seen.same
+
+      . assert(_ == true)
+
+      test(m"a configuration which may have changed is asked for again, and given if it has"):
+        (seen.again, seen.renewed)
+
+      . assert(_ == (t"asked configuration otter", t"configured otter example/core stamp-2"))
+
+      test(m"a tool which does not say configurations is not believed when it says one"):
+        seen.unbelieved
+
+      . assert(_ == (true, t"stamp-2"))
+
+      test(m"a newer link of a tool is told of a document, and then of its configuration"):
+        (seen.reopened, seen.retold)
+
+      . assert(_ == (t"opened otter 2", t"configured otter example/core stamp-2"))
+
+      test(m"a newer link of whoever says configurations is asked for each open document"):
+        (seen.reasked, seen.third)
+
+      . assert(_ == (t"asked configuration otter", t"configured otter example/core stamp-3"))
+
+      test(m"a file whose configuration nobody knows has none"):
+        seen.unknown
+
+      . assert(_ == (t"opened otter 1", t"asked configuration otter", true, true))

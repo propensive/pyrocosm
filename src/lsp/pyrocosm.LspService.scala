@@ -225,6 +225,12 @@ abstract class LspService(val tool: Text, val release: Text) extends Tool.Servic
   def notice(importance: Text, message: Text, show: Boolean = false): Boolean =
     say(Counsel.Notice(importance, message, show))
 
+  // What a document is compiled with (§3.6), from the tool which is asked for it: said when
+  // it is asked for, before the request is answered, and whenever it is otherwise than it
+  // was said to be. A tool which cannot say which documents that is of says instead that
+  // configurations should be asked for again (`refresh`, of `Counsels.configuration`).
+  def configure(configuration: Counsel.Configured): Boolean = say(configuration)
+
   // What an editor was given of `aspect` has changed, and should be asked for again: for
   // one document of a session, or for all.
   def refresh(aspect: Text, session: Optional[Text] = Unset, path: Optional[Text] = Unset)

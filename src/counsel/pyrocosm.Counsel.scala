@@ -367,7 +367,10 @@ enum Counsel:
   case Saved(session: Text, path: Text, version: Int, digest: Text)
   case Closed(session: Text, path: Text)
 
-  // From the front: a document's configuration, which is Fury's to say (§3.6).
+  // A document's configuration (§3.6). From the tool which says it, which is Fury, to the
+  // front, when it is asked for (`Counsels.configuration`) and whenever it is otherwise; and
+  // from the front to each tool which takes one. A tool which says it for every session
+  // which has the file names no session (``).
   case Configured
     ( session:   Text,
       path:      Text,
@@ -444,7 +447,8 @@ enum Counsel:
 
   // From a tool: something an editor was given has changed, and should be asked for again
   // (`tokens`, and later `lenses`, `hints`, `values`, `diagnostics`), for one document of a
-  // session, or for all.
+  // session, or for all. Of `configuration`, it is the front which asks again: whoever says
+  // what documents are compiled with says so when that may have changed.
   case Refresh(aspect: Text, session: Optional[Text], path: Optional[Text])
 
   // From either: the link is alive.
@@ -527,6 +531,10 @@ object Counsels:
   // The service a hub which fronts a language server advertises, with the port the tools'
   // links are made to (§3.4); a hub without it fronts none.
   val service: Text = t"counsel"
+
+  // The front's own method, by which it asks what a document is compiled with (§3.6); the
+  // key of an interest whose tool is given that; and the aspect which is asked for again.
+  val configuration: Text = t"configuration"
 
   // The length of the payload a message announces, if it announces one; and the message as
   // it announces a payload of that length, or none.
