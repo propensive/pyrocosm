@@ -1173,7 +1173,9 @@ object GalleryWeb extends Tool.Web:
 
   def serve(port: Int)(using Monitor, Probate): Unit =
     val session = GallerySession()
-    val running: WebFrontend = caps.unsafe.unsafeAssumePure(WebFrontend(port))
+    val running: WebFrontend =
+      caps.unsafe.unsafeAssumePure(WebFrontend(port, fallback = unanswering))
+
     frontend = running
     running.run(session.interface)(session.handle)
 
@@ -1250,6 +1252,11 @@ object Working:
 
       Exit.Ok
 
+// What the gallery's front-end answers of a request which is not its own: nothing, as it would
+// by default. It is said, since the compiler does not accept that default here: it reads the
+// default's type as one of a request whose body's capture is its own (Proscala 1.13.2).
+private val unanswering: Http.Request -> Optional[Http.Response] = _ => Unset
+
 // `gallery` or `gallery terminal` runs the interface in the terminal — or, where its output is
 // not a terminal, prints its main panel plainly and ends (`Frontends.console`); `gallery serve` serves it
 // as a web page from the daemon (`Tool`'s, in the background, until `gallery serve stop`), and
@@ -1263,7 +1270,7 @@ object Working:
 // rather than the body of the `cli` block: that block runs on a connection's task and may
 // retain only what is durable, a rule the inline body's closures (`safely`'s boundary, the
 // supervised sessions) were failing under, where a method's are typed on their own.
-object gallery uses surveillance.Watcher:
+object gallery uses soundness.threads, surveillance.Watcher:
   def main(args: Array[String]): Unit =
     // A failure which escapes a command is reported, with its code, and not passed over: the
     // executive below takes this as its backstop.
@@ -1343,11 +1350,11 @@ object gallery uses surveillance.Watcher:
 
           if repl then
             Out.println(t"Serving the Pyrocosm REPL $where")
-            WebFrontend(port).serve: () => Repl()
+            WebFrontend(port, fallback = unanswering).serve: () => Repl()
           else
             val session = GallerySession()
             Out.println(t"Serving the Pyrocosm gallery $where")
-            WebFrontend(port).run(session.interface)(session.handle)
+            WebFrontend(port, fallback = unanswering).run(session.interface)(session.handle)
 
         Exit.Ok
 
