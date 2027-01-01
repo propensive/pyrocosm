@@ -1128,6 +1128,7 @@ project f pyrocosm
     error 25 uninitialized
       summary  A new project is not written from a template, by `fury init`
       source src/core/fury.Initializing.scala
+      source src/core/fury.Template.scala
       variant 1 unknown-template
         summary  there is no template of the name given
       variant 2 occupied
@@ -1136,6 +1137,42 @@ project f pyrocosm
         summary  a file of the template is in the directory already, and none is written over
       variant 4 unwritten
         summary  a file of the template is not in this Fury, or could not be written
+      variant 5 unknown-parameter
+        summary  the template has no option of the name given
+      variant 6 unknown-value
+        summary  a choice was given a value it does not have, or none, or a switch was given one
+      variant 7 unaccepted
+        summary  a value is not accepted by the pattern of its variable
+      variant 8 unvalued
+        summary  a variable which has no default was given no value
+      variant 9 path
+        summary  a file would be written outside the project, or two files at one path
+      variant 10 no-templates
+        summary  the directory named as a bundle has no templates
+      variant 11 document
+        summary  the `template.tel` of a template is missing, or is not one its schema accepts
+      variant 12 store
+        summary  the store of a template cannot be read
+      variant 13 undeclared-axis
+        summary  the store has an axis which neither a choice nor a switch declares
+      variant 14 no-axis
+        summary  a choice or a switch has no axis in the store
+      variant 15 values
+        summary  the values of a choice are not those of its axis
+      variant 16 switch
+        summary  the axis of a switch has values other than its off and its on
+      variant 17 parameter-name
+        summary  the name of a parameter is not one, or is an option of `fury init` itself
+      variant 18 duplicate
+        summary  two parameters of a template have one name
+      variant 19 pattern
+        summary  the pattern of a variable is not an RE2 regular expression
+      variant 20 default
+        summary  the default of a variable is not accepted by its pattern
+      variant 21 outstanding
+        summary  the store has work outstanding at the point chosen, or cannot derive it
+      variant 22 misnamed
+        summary  a template is not named as its directory is
 
   subdivision 34 fury-launcher
 
