@@ -282,6 +282,11 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
   // own token for it, the tool whose work it is and its title.
   private val working: juc.ConcurrentHashMap[Text, (Text, Text)] = juc.ConcurrentHashMap()
 
+  // The files no editor has open of which a tool has findings, each as the file then was:
+  // a build file which cannot be read is the cause of what is wrong with every source of
+  // its build, and is seldom the document an editor has open.
+  private val apart: juc.ConcurrentHashMap[Text, Mirror] = juc.ConcurrentHashMap()
+
   @volatile
   private var port: Optional[Counselway] = Unset
 
@@ -415,6 +420,7 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
     val mirror: Mirror = Mirror(text, version, if same then Front.digest(text) else Unset)
     val document: Document = new Document(uri, path, Front.kind(uri, language), mirror)
     session.keep(document)
+    apart.remove(path)
     audience(document.kind).each(open(session, document, _))
     configure(session, document)
 
@@ -567,6 +573,36 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
           document.update(_.withdrawn(tool)).let: mirror =>
             session.outlet.let(_.diagnostics(document.uri, mirror))
 
+    apart.forEach: (path, mirror) =>
+      val left: Mirror = mirror.nn.withdrawn(tool)
+
+      if left.findings != mirror.nn.findings then
+        if left.findings == 0 then apart.remove(path.nn) else apart.put(path.nn, left)
+        every.each: session => session.outlet.let(_.diagnostics(Front.uri(path.nn), left))
+
+  // What a tool has found in the saved text of a file which no editor has open is shown to
+  // every editor, as it would be in a document: where it is in the file as it is on disk,
+  // which is the text the tool read if its digest is the file's. Findings of any other text
+  // are of a file which has been written since, and are left out. A tool's findings take
+  // the place of its earlier ones, and those of another tool are kept while the file is
+  // unchanged.
+  private def unopened
+    ( tool: Text, path: Text, grade: Grade, digest: Text, findings: Findings )
+  :   Unit =
+
+    Front.stored(path).let: text =>
+      if Front.digest(text) == digest then
+        val before: Optional[Mirror] =
+          Optional(apart.get(path)).let: kept => if kept.anchor(digest).present then kept else Unset
+
+        val kept: Mirror = before.or(Mirror(text, 0, digest))
+
+        kept.published(tool, grade, Unset, digest, findings).let: mirror =>
+          if mirror.findings == 0 then apart.remove(path) else apart.put(path, mirror)
+          every.each: session => session.outlet.let(_.diagnostics(Front.uri(path), mirror))
+
+    . unit
+
   // The documents a tool speaks of: a session's, or every session's of that file.
   private def spoken(session: Optional[Text], path: Text): List[(Session, Document)] =
     val wanted: List[Session] =
@@ -589,9 +625,14 @@ class Front(naming: () => Text = Front.numbered, released: Text => Unit = name =
 
     case Counsel.Publish(session, path, grade, version, digest, _) =>
       parcel.payload.let(Counsels.findings(_)).let: findings =>
-        spoken(session, path).each: (session, document) =>
+        val documents: List[(Session, Document)] = spoken(session, path)
+
+        documents.each: (session, document) =>
           document.update(_.published(tool, grade, version, digest, findings)).let: mirror =>
             session.outlet.let(_.diagnostics(document.uri, mirror))
+
+        if documents.nil && session.absent && version.absent then
+          digest.let(unopened(tool, path, grade, _, findings))
 
       . unit
 
