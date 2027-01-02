@@ -161,6 +161,28 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
       val far: Text = permille.lay(t"-")(_.toString.tt)
       told.put(t"$token|$title|$far|$stage|${if done then t"done" else t"going"}")
 
+  // An editor's outlet which keeps what it is shown of each file: its name, and each finding
+  // as the tool which said it, its message, and where it begins.
+  private class Marked extends Front.Outlet:
+    private val told: juc.LinkedBlockingQueue[Text] = juc.LinkedBlockingQueue()
+
+    def next(): Optional[Text] = Optional(told.poll(5L, juc.TimeUnit.SECONDS))
+    def refresh(aspect: Text): Unit = ()
+    def notice(importance: Text, message: Text, show: Boolean): Unit = ()
+
+    def activity(token: Text, title: Text, permille: Optional[Int], stage: Text, done: Boolean)
+    :   Unit =
+
+      ()
+
+    def diagnostics(uri: Text, mirror: Mirror): Unit =
+      val name: Text = uri.s.substring(uri.s.lastIndexOf("/") + 1).nn.tt
+
+      val findings: List[Text] = mirror.diagnostics.map: placed =>
+        t"${placed.tool}: ${placed.finding.message} at ${placed.extent.start}"
+
+      told.put(t"$name [${findings.join(t"; ")}]")
+
   // What an editor would be sent of work, each as a line; its token is made when `make` is
   // called, as an editor answers in its own time, and `willing` is whether it is made.
   private class Sent(willing: Boolean) extends Front.Progress:
@@ -430,6 +452,65 @@ object FrontTests extends Suite(m"Pyrocosm language server configuration tests")
         shown(3)
 
       . assert(_ == t"fume/1|Running|-||done")
+
+      test(m"a file no editor has open is shown with what a tool found in it as it is saved"):
+        Filing.temporary: scratch =>
+          supervise:
+            val runtime: Text = subdirectory(scratch, t"apart")
+
+            given Environment = name =>
+              if name == t"XDG_RUNTIME_DIR" then runtime
+              else Optional(java.lang.System.getenv(name.s)).let(_.tt)
+
+            val port: Int = Port[Tcp]().number
+            val hub: Hub = Swarm.hub(t"0.1.0", Nil, port).or(panic(m"another process is the hub"))
+            val front: Front = Front(Names.fixed)
+            val counsels: Counselway = Counselway(hub, front.hearing)
+            front.attach(counsels)
+
+            val (fury, far) = Liaison.pair()
+            async(counsels.attend(far))
+            fury.post(Counsel.Register(t"fury", t"0.1.0", List(t"fury", t"daemon"), saying))
+            eventually(counsels.registration(t"fury").present)
+
+            val session: Front.Session = front.begin()
+            val marked: Marked = Marked()
+            session.outlet = marked
+
+            val text: Text = t"tel 1.0\n\nproject plays\n  modul hamlet\n"
+            val file: Text = t"$runtime/build.tel"
+            java.nio.file.Files.writeString(java.nio.file.Path.of(file.s), text.s)
+
+            def said(digest: Text, findings: List[Finding]): Unit =
+              fury.post
+                ( Counsel.Publish(Unset, file, Grade.Full, Unset, digest, Unset),
+                  Counsels.payload(Findings(findings)) )
+
+            val wrong: Finding =
+              Finding(Gravity.Error, t"no such keyword", line = 4, column = 3, endColumn = 8)
+
+            // Of another text than the file's, nothing is shown; of the file's, what was
+            // found; and then nothing, once the tool finds nothing.
+            said(t"another", List(wrong))
+            said(Front.digest(text), List(wrong))
+            val shown: Optional[Text] = marked.next()
+            said(Front.digest(text), Nil)
+            val mended: Optional[Text] = marked.next()
+
+            // What a tool found is withdrawn when the tool is lost.
+            said(Front.digest(text), List(wrong))
+            val again: Optional[Text] = marked.next()
+            fury.close()
+            val lost: Optional[Text] = marked.next()
+
+            front.end(session)
+            counsels.stop()
+            hub.stop()
+            (shown, mended, again, lost)
+
+      . assert:
+          _ == ( t"build.tel [fury: no such keyword at 25]", t"build.tel []",
+                 t"build.tel [fury: no such keyword at 25]", t"build.tel []" )
 
       test(m"a token is made before work is begun on it, and what is said then is reported"):
         val sent: Sent = Sent(true)
